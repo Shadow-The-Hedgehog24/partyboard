@@ -219,7 +219,7 @@ s32 m670_BowserFrame(void)
     if (m670State == 4) {
         Hu3DData[S16AT(m670S6, 0x2C)].pos.y -= 4.0f; /* the tower sinks with him, as in Mario Party 6 */
     }
-    Hu3DModelObjPosGet(S16AT(m670S6, 0x2C), "P00", &pb.pos);
+    Hu3DModelObjPosGet(S16AT(m670S6, 0x2C), (char *)"P00", &pb.pos);
     pb.rot = 0.0f;
     pbPut();
     if (mode >= BP_SEQ_MAIN) {

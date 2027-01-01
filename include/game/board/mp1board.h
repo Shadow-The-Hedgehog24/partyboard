@@ -107,14 +107,14 @@ void Mp1BowserVisitBeginEx(s32 player, s32 dir, float bowserScale, const Vec *bo
 void Mp1HostSceneBegin(s32 player, s32 dir, s32 hostId, float hostScale, const Vec *hostAt, const Vec *playerAt,
     s32 propId, float propScale, float propRotY, const Vec *propAt);
 /* the star sale's picture dir for this player (Yoshi, Wario), -1 = no scene; NULL = the board's own */
-SHARED_SYM extern s32 (*mp1StarBuyDirHook)(s32 player);
+extern s32 (*mp1StarBuyDirHook)(s32 player);
 typedef struct { /* a board's own star sale scene: begin / end it, where Toad and the player stand (the star's arc) */
     void (*begin)(s32 player);
     void (*end)(s32 player);
     Vec toadAt, playerAt;
 } Mp1StarSceneDef;
-SHARED_SYM extern const Mp1StarSceneDef *mp1StarSceneHook;
-SHARED_SYM extern s32 (*mp1BooDirHook)(s32 player); /* the same for the Boo (ovl 0x65) */
+extern const Mp1StarSceneDef *mp1StarSceneHook;
+extern s32 (*mp1BooDirHook)(s32 player); /* the same for the Boo (ovl 0x65) */
 void Mp1StarArcTo(const Vec *from, const Vec *to); /* the star (0x40) arcs from -> to on a scene (ovl 0x44 func_800F68A0) */
 void Mp1ModelArcTo(s32 id, const Vec *from, const Vec *to); /* the same arc (sound 0x44) with model id (0x15 fake star) */
 void Mp1ModelHop(s16 mdl, s32 n);                 /* hops a scene model n times (MP1 func_8004F00C 40, -5) */
@@ -168,7 +168,7 @@ typedef struct {
     BOOL (*fn)(void);
 } Mp1ComNode;
 /* node type 2 on a board whose spots are not Mp1StarDef's order (Eternal Star: flags 0x46-0x4C): TRUE = spot bought */
-SHARED_SYM extern BOOL (*mp1StarBoughtHook)(s32 spot);
+extern BOOL (*mp1StarBoughtHook)(s32 spot);
 s32 Mp1ComTreeRun(s32 player, const Mp1ComNode *tree, s32 (*work)(s32 k)); /* work = the board's boardWork[k] */
 s32 Mp1RankGet(s32 player);                         /* func_8004FEBC: others with more stars x 1000 + coins */
 

@@ -258,10 +258,10 @@ typedef struct {
     BOOL tower;                         /* Kamek's Tantalizing Tower: 6 / 10 coins on blue and red, a Star more at once, its own lists */
 } SmpBoardDef;
 
-SHARED_SYM extern s32 smpLakitu; /* a board with a Lakitu: his actor (smpboards.c) */
-SHARED_SYM extern const SmpBoardDef smpWhompDef;  /* smpwhomp.c */
-SHARED_SYM extern const SmpBoardDef smpPowderDef; /* smppowder.c */
-SHARED_SYM extern const SmpBoardDef smpMegaDef;   /* smpmega.c */
-SHARED_SYM extern const SmpBoardDef smpTowerDef;  /* smptower.c */
+extern s32 smpLakitu; /* a board with a Lakitu: his actor (smpboards.c) */
+extern const SmpBoardDef smpWhompDef;  /* smpwhomp.c */
+extern const SmpBoardDef smpPowderDef; /* smppowder.c */
+extern const SmpBoardDef smpMegaDef;   /* smpmega.c */
+extern const SmpBoardDef smpTowerDef;  /* smptower.c */
 
 #endif

@@ -3,6 +3,7 @@
  * Numbers are those of MP10's own code unless a line says "guess". Angles: 0 = towards the camera, up = towards the right. */
 #include "mp10/mp10mg.h"
 #include "mp10/m1007_data.h"
+#define Sleep Mp10Sleep
 
 #define SECONDS 20
 #define DAMAGE 1

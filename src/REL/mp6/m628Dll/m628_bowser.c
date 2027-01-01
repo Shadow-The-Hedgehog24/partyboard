@@ -66,8 +66,8 @@ void m628_BowserSide(u32 stage)
         GwPlayerConf[i * 5 + 3] = 1;
     }
     mdl = S16AT(U32AT(U32AT(U32AT(stage, 24), 0), 12), 0);
-    m628LeverL = &Hu3DModelObjPtrGet(mdl, "leverl")->mesh.base.rot.x;
-    m628LeverR = &Hu3DModelObjPtrGet(mdl, "leverr")->mesh.base.rot.x;
+    m628LeverL = &Hu3DModelObjPtrGet(mdl, (char *)"leverl")->mesh.base.rot.x;
+    m628LeverR = &Hu3DModelObjPtrGet(mdl, (char *)"leverr")->mesh.base.rot.x;
     *m628LeverL = *m628LeverR = 20.0f;
     pbCreate(M628_SCALE, 0, 1);
     if (pb.mdl >= 0) {

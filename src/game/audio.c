@@ -27,7 +27,7 @@
 
 static int HuSePlay(int seId, MSM_SEPARAM *param);
 
-s32 charVoiceGroupStat[8];
+SHARED_SYM s32 charVoiceGroupStat[8];
 static s32 sndFXBuf[64][2];
 #define CHAR_FX_RECENT_MAX 8
 static s32 charFxRecent[CHARNO_MAX][CHAR_FX_RECENT_MAX];

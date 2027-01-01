@@ -3,6 +3,7 @@
  * rounds. Numbers are those of MP10's own code unless a line says "guess". */
 #include "mp10/mp10mg.h"
 #include "mp10/m1008_data.h"
+#define Sleep Mp10Sleep
 
 #define ROUNDS 3
 #define MARKS 3

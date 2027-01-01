@@ -13,8 +13,8 @@ typedef struct espanim_s {
     /* 0x08 */ ANIMDATA *anim;
 } ESPANIM; // Size 0xC
 
-ESPRITE esprite[HUSPR_MAX];
-ESPANIM espanim[HUSPR_MAX];
+SHARED_SYM ESPRITE esprite[HUSPR_MAX];
+SHARED_SYM ESPANIM espanim[HUSPR_MAX];
 
 static HUSPRGRPID gid;
 

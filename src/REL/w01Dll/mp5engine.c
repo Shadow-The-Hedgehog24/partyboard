@@ -6,6 +6,7 @@
  * (MP4's board engine is MP5's ancestor: most calls are the same function under an older name).
  * See include/mp5board/mb5lib.h for the header side (MP5 names, numbers and the data / sound remaps). */
 #define MB5_ENGINE
+#include "datadir_enum.h"
 #include "mp5board/mb5.h"
 #include "mp5board/datanum/guide.h"
 #include "game/board/main.h"

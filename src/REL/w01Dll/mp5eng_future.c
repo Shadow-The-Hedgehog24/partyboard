@@ -5,6 +5,7 @@
  * Each one does what the MP5 decomp's (github.com/mariopartyrd/marioparty5 @721f6ce) src/game/board/<file>.c does,
  * with the MP4 piece that does the same job; the MP5 file and function are named above each block. */
 #define MB5_ENGINE /* MP4's own HuDataSelHeapReadNum / HuAudFXPlay here (mb5lib.h) */
+#include "datadir_enum.h"
 #include "mp5board/mb5.h"
 #include "mp5board/mb5future.h"
 #include "mp5board/mgtimer.h"

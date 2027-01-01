@@ -4,6 +4,7 @@
  * Numbers are those of MP10's own code unless a line says "guess". */
 #include "mp10/mp10mg.h"
 #include "mp10/m1005_data.h"
+#define Sleep Mp10Sleep
 
 #define ROUNDS 5
 #define SHEETS 6

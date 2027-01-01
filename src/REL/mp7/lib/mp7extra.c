@@ -323,13 +323,13 @@ void PSMTXMultVecArraySR(const Mtx m, const Vec *srcBase, Vec *dstBase, u32 coun
     }
 }
 
+#ifndef TARGET_PC
 double exp(double x)
 {
     return pow(2.718281828459045, x);
 }
 
 /* OSSemaphore = { s32 count; OSThreadQueue queue; } */
-#ifndef TARGET_PC
 typedef struct Mp7Semaphore_s {
     s32 count;
     OSThreadQueue queue;

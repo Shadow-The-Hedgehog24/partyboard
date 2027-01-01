@@ -176,7 +176,7 @@ static void m714CarCreate(void)
     Hu3DModelAttrSet(m714Car, HU3D_MOTATTR_LOOP);
     Hu3DModelAttrSet(m714Car, HU3D_ATTR_NOCULL);
     Hu3DModelScaleSet(m714Car, M714_CAR_SCALE, M714_CAR_SCALE, M714_CAR_SCALE);
-    Hu3DModelHookSet(m714Car, "g000i00-itemhook_A", bb.mdl);
+    Hu3DModelHookSet(m714Car, (char *)"g000i00-itemhook_A", bb.mdl);
     Hu3DModelLayerSet(m714Car, 3);
     Hu3DModelLayerSet(bb.mdl, 3);
     HuDataDirClose(DATADIR_M450);

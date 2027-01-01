@@ -11,7 +11,7 @@
 #ifndef GAME_BOWSER_DUEL_H
 #define GAME_BOWSER_DUEL_H
 
-SHARED_SYM extern void (*bowserDuelTick)(s32 human);
+extern void (*bowserDuelTick)(s32 human);
 
 static s32 bowserDuelCom;     /* the COM value the game gave Bowser's seat, 0 = not set up yet */
 static s32 bowserDuelWritten; /* what the seat's value was left at */

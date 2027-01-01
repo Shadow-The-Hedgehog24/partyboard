@@ -3,6 +3,7 @@
  * Numbers are those of MP10's own code unless a line says "guess". */
 #include "mp10/mp10mg.h"
 #include "mp10/m1010_data.h"
+#define Sleep Mp10Sleep
 
 #define DAMAGE 3
 #define PLAY_TIME 10

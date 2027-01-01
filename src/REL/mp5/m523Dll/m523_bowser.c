@@ -456,7 +456,7 @@ void m523_BowserFrame(void)
         Hu3DModelPosSet(m523Ufo, m523Pos.x, m523Pos.y, m523Pos.z);
         Hu3DModelRotSet(m523Ufo, m523Tilt, 0.0f, m523Roll);
         /* he sits where MP5's players do */
-        Hu3DModelObjPosGet(m523Ufo, "itemhook_ufo", &pos);
+        Hu3DModelObjPosGet(m523Ufo, (char *)"itemhook_ufo", &pos);
         k = bpDist(pos.x - m523Pos.x, pos.z - m523Pos.z);
         if (m523T < 3 || k > 300.0f) {
             pos.x = m523Pos.x;

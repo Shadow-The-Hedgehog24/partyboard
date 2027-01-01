@@ -18,8 +18,8 @@ GW_COMMON GwCommon;
 s16 GwMgTime;
 
 /* MP6 has these two as pointers; translated code uses them under these names (tools/mp6mg/make_m6.py RENAME) */
-HU3DMODEL *Mp6Hu3DData = Hu3DData;
-HUSPRITE *Mp6HuSprData = HuSprData;
+HU3DMODEL *Mp6Hu3DData = NULL;
+HUSPRITE *Mp6HuSprData = NULL;
 s32 Mp6OvlNo; /* omcurovl: the running game's number in MP6's overlay list */
 
 /* the translated library files' float return values (mp6recomp.h rc_f1): one name each, as every game has its own */
