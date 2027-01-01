@@ -1,3 +1,4 @@
+#include "version.h"
 #include "game/process.h"
 #include "dolphin/os.h"
 #include "game/memory.h"
