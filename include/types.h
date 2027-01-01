@@ -27,8 +27,8 @@ u32 PpcHostToAddr(const void *ptr);
 u32 PpcHostToBe32(const void *ptr);
 void *PpcAddrToHost(u32 addr);
 void *PpcResolvePtrOrHost(uintptr_t val);
-u32 PpcMesPtr(const void *str);
-u32 PpcInternMesPtr(const void *str);
+SHARED_SYM u32 PpcMesPtr(const void *str);
+SHARED_SYM u32 PpcInternMesPtr(const void *str);
 BOOL PpcPtrValidAlign(const void *ptr, u32 align);
 #ifdef __cplusplus
 }

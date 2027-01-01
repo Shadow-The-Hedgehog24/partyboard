@@ -1313,7 +1313,7 @@ void MB5Ev_Rocket(int playerNo)
         { 0, 1180, -1185 },
         { 1086, 1180, -811 }
     };
-    static playerRotTbl[3] = { 45, 0, -45 };
+    static int playerRotTbl[3] = { 45, 0, -45 };
     
     cameraP = MBCameraGet();
     masuId = GWPlayer[playerNo].space_curr;
