@@ -578,6 +578,43 @@ s32 fn_1_60F0(void)
     return var_r31;
 }
 
+/* v17z69 (Kyle): Bowser's handle comes up a bit on every one of his
+ * presses (8), not on 6 of them; the 6-step count the game checks still
+ * reaches 6 on the last press */
+/* v17z77 (Kyle: he slowly lifts it on each press): the rise takes
+ * M420_LIFT_FRAMES instead of snapping up in 4, and goes on from wherever
+ * the handle is (a press can come before the last rise is over), ending
+ * exactly on this press's height when the timer pauses it. */
+#define M420_LIFT_FRAMES 10
+void M420PumpLift(s32 n, s32 total)
+{
+    float from = 30.0f - (30.0f * (n - 1)) / total;
+    float to = 30.0f - (30.0f * n) / total;
+    float cur;
+
+    if (n < 1 || n > total) {
+        return;
+    }
+    cur = Hu3DMotionTimeGet(lbl_1_bss_9F0[0xF]);
+    if (cur > to && cur <= 30.0f) {
+        from = cur;
+    }
+    Hu3DMotionStartEndSet(lbl_1_bss_9F0[0xF], to, from);
+    Hu3DMotionTimeSet(lbl_1_bss_9F0[0xF], from);
+    Hu3DMotionSpeedSet(lbl_1_bss_9F0[0xF], (from - to) / M420_LIFT_FRAMES);
+    Hu3DModelAttrReset(lbl_1_bss_9F0[0xF], HU3D_MOTATTR_PAUSE);
+    Hu3DModelAttrReset(lbl_1_bss_9F0[0xF], HU3D_MOTATTR_LOOP);
+    Hu3DModelAttrSet(lbl_1_bss_9F0[0xF], HU3D_MOTATTR_REV);
+    lbl_1_bss_B8 = M420_LIFT_FRAMES;
+    lbl_1_bss_BC = (n * 6) / total;
+}
+
+/* the pump handle model (its motion: frame 30 = handle down, 0 = all the way up) */
+s16 M420PumpMdl(void)
+{
+    return lbl_1_bss_9F0[0xF];
+}
+
 void fn_1_6268(void)
 {
     float var_f31 = 0.0f;
@@ -585,6 +622,9 @@ void fn_1_6268(void)
 
     Hu3DMotionStartEndSet(lbl_1_bss_9F0[0xF], var_f31, var_f30);
     Hu3DMotionTimeSet(lbl_1_bss_9F0[0xF], var_f31);
+    if (m420Bowser) {
+        Hu3DMotionSpeedSet(lbl_1_bss_9F0[0xF], 1.0f); /* v17z77: M420PumpLift slowed it */
+    }
     Hu3DModelAttrReset(lbl_1_bss_9F0[0xF], HU3D_MOTATTR_PAUSE);
     Hu3DModelAttrReset(lbl_1_bss_9F0[0xF], HU3D_MOTATTR_LOOP);
     Hu3DModelAttrReset(lbl_1_bss_9F0[0xF], HU3D_MOTATTR_REV);
@@ -606,6 +646,11 @@ void fn_1_63EC(void)
 {
     float var_f31 = 5.0f * (6 - lbl_1_bss_BC);
     float var_f30 = 30.0f;
+
+    if (m420Bowser) {
+        var_f31 = Hu3DMotionTimeGet(lbl_1_bss_9F0[0xF]); /* v17z69: drop from where Bowser's handle is */
+        Hu3DMotionSpeedSet(lbl_1_bss_9F0[0xF], 1.0f);    /* v17z77: M420PumpLift slowed it */
+    }
 
     Hu3DMotionStartEndSet(lbl_1_bss_9F0[0xF], var_f31, var_f30);
     Hu3DMotionTimeSet(lbl_1_bss_9F0[0xF], var_f31);

@@ -24,6 +24,7 @@
 
 #include "dolphin.h"
 #include "ext_math.h"
+#include "game/bowser_mode.h"
 
 #ifndef __MWERKS__
 #include "game/frand.h"
@@ -41,6 +42,8 @@ static void fn_1_757C(void);
 static void fn_1_75D8(void);
 static void fn_1_7888(void);
 static void fn_1_8A60(void);
+static void BigBooVaultRob(void);
+static void BigBooStarsGive(s32 num);
 static void fn_1_98A0(void);
 static void fn_1_9B34(void);
 static void fn_1_9BDC(void);
@@ -250,6 +253,9 @@ static void fn_1_68D8(void) {
                 var_r30 += GWStarsGet(i);
             }
         }
+        if (BowserModeBooVault() > 0) {
+            var_r30 = BowserModeBooVault(); /* Bowser Mode: the Stars in his vault */
+        }
         var_r28 = 0;
         for (i = 0; i < 4; i++) {
             if (i != lbl_1_bss_282) {
@@ -312,6 +318,8 @@ static void fn_1_68D8(void) {
                 BoardModelAlphaSet(lbl_1_bss_274, 0xFF);
                 if (var_r27 == 0) {
                     fn_1_7888();
+                } else if (BowserModeBooVault() > 0) {
+                    BigBooVaultRob();
                 } else {
                     fn_1_8A60();
                 }
@@ -814,17 +822,11 @@ static void fn_1_8A60(void) {
     Vec sp7C[3];
     Vec sp58[3];
     Vec sp4C;
-    Vec sp40;
     float sp34[3];
     float sp28[3];
     float sp1C[3] = { 315.0f, 0.0f, 45.0f };
-    char sp10[12];
-    float var_f31;
-    float var_f30;
     s16 sp8[4];
     s16 var_r30;
-    s32 temp_r27;
-    s32 var_r28;
     s32 var_r29;
     s32 i;
 
@@ -916,8 +918,24 @@ static void fn_1_8A60(void) {
         HuPrcVSleep();
     }
     fn_1_7300();
+    BigBooStarsGive(var_r29);
+}
+
+/* the Stars (num) come down to the player: the end of fn_1_8A60, also used by BigBooVaultRob */
+static void BigBooStarsGive(s32 num) {
+    Vec sp7C[3];
+    Vec sp4C;
+    Vec sp40;
+    float sp34[3];
+    char sp10[12];
+    float var_f31;
+    float var_f30;
+    s32 stream;
+    s32 t;
+    s32 i;
+
     #if VERSION_ENG
-    sprintf(sp10, "%d", var_r29);
+    sprintf(sp10, "%d", num);
     BoardWinCreate(2, MAKE_MESSID(32, 11), 9);
     BOARD_WIN_INSERT_MES_SET_PTR(MAKE_MESSID_PTR(sp10), 0);
     #else
@@ -932,7 +950,7 @@ static void fn_1_8A60(void) {
     }
     BoardPlayerIdleSet(lbl_1_bss_282);
     BoardPlayerPosGet(lbl_1_bss_282, &sp4C);
-    for (i = 0; i < var_r29; i++) {
+    for (i = 0; i < num; i++) {
         BoardModelVisibilitySet(lbl_1_bss_13C[i], 1);
         sp7C[i] = sp4C;
         sp7C[i].y += 600.0f;
@@ -940,7 +958,7 @@ static void fn_1_8A60(void) {
         sp34[i] = 0.0f;
         BoardModelRotYSet(lbl_1_bss_13C[i], sp34[i]);
     }
-    for (i = 0; i < var_r29; i++) {
+    for (i = 0; i < num; i++) {
         var_f31 = -4.0f;
         HuAudFXPlay(0x338);
         HuAudFXPlay(0x353);
@@ -959,7 +977,7 @@ static void fn_1_8A60(void) {
                 var_f31 = -5.0f;
                 var_f30 = 1.0f;
                 HuAudFXPlay(0x339);
-                for (var_r28 = 0; var_r28 < 30; var_r28++) {
+                for (t = 0; t < 30; t++) {
                     var_f30 -= 0.033333335f;
                     sp40.x = sp40.y = sp40.z = var_f30;
                     BoardModelScaleSetV(lbl_1_bss_13C[i], &sp40);
@@ -983,17 +1001,17 @@ static void fn_1_8A60(void) {
             HuPrcVSleep();
         }
     }
-    temp_r27 = HuAudSStreamPlay(6);
+    stream = HuAudSStreamPlay(6);
     BoardPlayerMotionShiftSet(lbl_1_bss_282, 7, 0.0f, 10.0f, HU3D_MOTATTR_NONE);
     while (!BoardPlayerMotionEndCheck(lbl_1_bss_282)) {
         HuPrcVSleep();
     }
     HuPrcSleep(30);
-    while (HuAudSStreamStatGet(temp_r27) != 0) {
+    while (HuAudSStreamStatGet(stream) != 0) {
         HuPrcVSleep();
     }
     BoardAudSeqPause(0, 0, 1000);
-    for (i = 0; i < var_r29; i++) {
+    for (i = 0; i < num; i++) {
         BoardModelKill(lbl_1_bss_13C[i]);
     }
     BoardPlayerMotBlendSet(lbl_1_bss_282, 0xB4, 0xF);
@@ -1004,6 +1022,41 @@ static void fn_1_8A60(void) {
     BoardWinCreate(2, MAKE_MESSID(32, 10), 9);
     BoardWinWait();
     BoardWinKill();
+}
+
+/* QA7, Bowser Mode (the rule of Boo's house since v17z90): "a Star from everyone" would only move Stars inside the
+ * team. While Bowser's vault holds any, Big Boo takes up to three from there. The screen is dark when this starts. */
+static void BigBooVaultRob(void) {
+    Vec rot;
+    Vec offset;
+    s32 num = 0;
+    s32 i;
+
+    WipeCreate(WIPE_MODE_IN, WIPE_TYPE_NORMAL, 30);
+    while (WipeStatGet() != 0) {
+        HuPrcVSleep();
+    }
+    while (num < 3 && BowserModeBooVault() > 0) {
+        BowserModeBooVaultSteal(lbl_1_bss_282);
+        num++;
+    }
+    rot.x = 5.0f;
+    rot.y = 0.0f;
+    rot.z = 0.0f;
+    offset.x = 0.0f;
+    offset.y = 220.0f;
+    offset.z = -200.0f;
+    BoardCameraMotionStartEx(lbl_1_bss_14[4], &rot, &offset, 1400.0f, -1.0f, 30);
+    BoardCameraMotionWait();
+    lbl_1_bss_13A = 0;
+    for (i = 0; i < num; i++) {
+        lbl_1_bss_13C[i] = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BOARD, 8), NULL, 0);
+        BoardModelAttrSet(lbl_1_bss_13C[i], 0x40000002);
+        BoardModelVisibilitySet(lbl_1_bss_13C[i], 0);
+        lbl_1_bss_134[i] = fn_1_9F50();
+        Hu3DParManPosSet(lbl_1_bss_134[i], 0.0f, -570.0f, 0.0f); /* out of sight until its Star falls */
+    }
+    BigBooStarsGive(num);
 }
 
 static void fn_1_98A0(void) {

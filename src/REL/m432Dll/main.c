@@ -7,6 +7,7 @@
 #include "game/object.h"
 #include "game/objsub.h"
 #include "game/wipe.h"
+#include "game/bowser_mode.h"
 
 #include "game/gamework.h"
 #include "game/gamework_data.h"
@@ -16,6 +17,9 @@
 #include "game/printfunc.h"
 
 #include "game/hu3d.h"
+#include "game/EnvelopeExec.h"
+#include "game/ClusterExec.h"
+#include "game/ShapeExec.h"
 
 #include "game/esprite.h"
 #include "game/sprite.h"
@@ -488,6 +492,11 @@ void fn_1_1FC4(Vec *arg0, float *arg1, s32 arg2, s32 arg3)
     VECAdd((Vec *)&arg0, &sp18, (Vec *)&arg0);
 }
 
+/* v17z30: Dungeon Duos in Bowser Mode has 6 player objects (see below) */
+s32 m432Bowser;
+static s32 m432BowserCom;
+#define M432_OBJ (m432Bowser ? 6 : 4)
+
 s16 lbl_1_data_0[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
 s32 lbl_1_data_10[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
 float lbl_1_data_30[0xA] = { 70.0f, 70.0f, 70.0f, 70.0f, 70.0f, 70.0f, 70.0f, 70.0f, 70.0f, 100.0f };
@@ -702,6 +711,10 @@ void fn_1_2DD4(WorkPlayerOld *player)
     omSetRot(player->unk_00, 0.0f, player->unk_9C, 0.0f);
 }
 
+/* v17z87 (Kyle: the invisible partner knocks Bowser off platforms): the
+ * hidden partner never bumps into anyone and nobody bumps into him */
+static WorkPlayerOld *m432NoBump;
+
 void fn_1_2E34(WorkPlayerOld *player)
 {
     BOOL addTime;
@@ -710,11 +723,14 @@ void fn_1_2E34(WorkPlayerOld *player)
     if (player->unk_3C & 0x8) {
         return;
     }
+    if ((m432NoBump != NULL) && (player == m432NoBump)) {
+        return;
+    }
     if (NULL == lbl_1_bss_424) {
         return;
     }
     addTime = FALSE;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < M432_OBJ; i++) {
         WorkPlayerOld *player2 = lbl_1_bss_424(i);
         BOOL fixPos;
         float minDist;
@@ -723,6 +739,9 @@ void fn_1_2E34(WorkPlayerOld *player)
             continue;
         }
         if (player2->unk_3C & 0x8) {
+            continue;
+        }
+        if ((m432NoBump != NULL) && (player2 == m432NoBump)) {
             continue;
         }
         fixPos = FALSE;
@@ -1223,6 +1242,7 @@ typedef struct UnkM432DllStruct {
     s32 unk_18C;
     s32 unk_190;
     s32 unk_194;
+    s32 unk_198; /* v17z30: 0 = racing, 1 = waiting to take over, 2 = handed over */
 } UnkM432DllStruct;
 
 typedef struct UnkM432DllStruct2 {
@@ -1255,6 +1275,96 @@ s32 lbl_1_bss_3F4;
 float lbl_1_bss_3F0;
 UnkBss0Struct lbl_1_bss_0[2];
 
+/* ---- v17z30: Dungeon Duos, Bowser Mode -------------------------------------
+ * A relay race against Bowser. Left side: the heroes. Two of them start and
+ * open the doors and turn the platforms for each other; the other two wait
+ * just past the platforms, take over when their partner reaches them and do
+ * the warp pipes and the balloon pump. Right side: Bowser runs track A from
+ * his controller and an invisible minion (a COM) runs track B. Bowser opens
+ * his own doors by mashing B in front of them (v17z30b, Kyle's ask); the
+ * minion's doors open on their own and Bowser's platforms turn by themselves. Objects 4 and 5 are Bowser and the minion: players 4 and 5,
+ * characters no hero plays, never used to index GWPlayerCfg. */
+#define M432_BOWSER 4
+#define M432_MINION 5
+#define M432_BOWSER_PUMP 1.5f  /* v17z90: Bowser's pump strokes against a hero's */
+#define M432_BOWSER_SCALE 0.8f /* a guess, to be tuned on Kyle's TV */
+#define M432_DOOR_AUTO 0.25f   /* a minion's door opens in about 2 seconds */
+#define M432_LEVER_PRESS 0.625f /* Bowser's door: 40 presses of B (v17z30c, Kyle: twice the heroes' 20) */
+#define M432_LEVER_COM 0.1f    /* the computer playing Bowser: about 4 seconds */
+#define M432_LEVER_REACH 450.0f
+#define M432_SPIN_AUTO 0.3f    /* v17z61 (Kyle: too fast): each platform turns 0.3 degrees a frame, one full turn in 20 s.
+                                * Was 0.5 on every panel, and both of Bowser's lanes have a panel per platform, so 1.0 */
+#define M432_PARK_Z -10900.0f  /* where the second pair waits, past the platforms */
+static s32 m432FreeChr[2];
+static s32 m432Order[4];
+static s32 m432Swapped[2];
+static s32 m432Idle;
+/* v17z92 (Kyle: "switch to the volleyball Bowser, he needs the volleyball
+ * jump animations, and a pump animation"). Bowser is the Beach Volley Folly
+ * model (m433 file 97) now, as in The Great Deflate and Hop or Pop, with
+ * its idle, walk, run, spike jump, match won and match lost. His model
+ * copies whichever of its 11 motions the hidden character is showing
+ * (m432MotMap), so he jumps when it jumps and celebrates when it does.
+ * The pump is a stand-in: the first quarter second of his volleyball dig
+ * (m433 slot 5), moved back and forth by the pump stroke the way the game
+ * moves a hero's pump motion. A pose fitted to the handle, as Fish n' Drips
+ * has, needs measuring on the Deck. */
+#define M432_BMOT_IDLE 0
+#define M432_BMOT_WALK 1
+#define M432_BMOT_RUN 2
+#define M432_BMOT_JUMP 3
+#define M432_BMOT_PUMP 4
+#define M432_BMOT_WIN 5
+#define M432_BMOT_LOSE 6
+#define M432_BMOT_MAX 7
+#define M432_JUMP_START 22.0f /* the spike jump without its wind-up, as The Great Deflate plays it */
+#define M432_JUMP_HANG 30.0f  /* the frame he is held on while Lakitu carries him */
+/* v17z97: only if the fitted pump pose (m432PoseOk) cannot be used */
+#define M432_PUMP_F0 0.0f     /* the dig: arms low ... */
+#define M432_PUMP_F1 15.0f    /* ... to arms up */
+#define M432_RUN_SPEED 1.3f   /* his run cycle against 10 units a frame; a guess */
+static s16 m432BowserMdl = -1;
+static s16 m432BowserMot[M432_BMOT_MAX];
+static s32 m432BowserMotCur;
+static s32 m432BowserHid; /* the hidden character's motion last frame */
+/* the hidden character's motions (lbl_1_data_108): idle, walk, run, jump,
+ * landing, door lever, carried by Lakitu, crank, pump, won, lost */
+static const s8 m432MotMap[0xB] = {
+    M432_BMOT_IDLE, M432_BMOT_WALK, M432_BMOT_RUN, M432_BMOT_JUMP, -1, M432_BMOT_IDLE,
+    M432_BMOT_JUMP, M432_BMOT_IDLE, M432_BMOT_PUMP, M432_BMOT_WIN, M432_BMOT_LOSE,
+};
+static s32 m432ParkInit[6];
+static s32 m432ParkEnd[6];
+static Vec m432ParkPos[6];
+static s32 m432CoinsDone;
+
+static s32 M432IsCom(UnkM432DllStruct *p)
+{
+    if (p->unk_188 == M432_BOWSER) {
+        return m432BowserCom;
+    }
+    if (p->unk_188 >= 4) {
+        return 1;
+    }
+    return GWPlayerCfg[p->unk_188].iscom;
+}
+
+static s32 M432Diff(UnkM432DllStruct *p)
+{
+    if (p->unk_188 == M432_BOWSER) {
+        return 2;
+    }
+    if (p->unk_188 >= 4) {
+        return 3;
+    }
+    return GWPlayerCfg[p->unk_188].diff;
+}
+
+static s32 M432Hidden(UnkM432DllStruct *p)
+{
+    return m432Bowser && p->unk_188 >= 4;
+}
+
 void fn_1_5148(UnkM432DllStruct *arg0)
 {
     s32 var_r31;
@@ -1273,8 +1383,11 @@ UnkM432DllStruct *fn_1_51A8(s32 arg0)
     s32 var_r31;
     UnkM432DllStruct *var_r30;
 
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < M432_OBJ; var_r31++) {
         var_r30 = lbl_1_bss_410[var_r31]->data;
+        if (var_r30->unk_198 != 0) {
+            continue; /* v17z30: waiting or handed over */
+        }
         if (arg0 == var_r30->unk_184) {
             return var_r30;
         }
@@ -1299,7 +1412,7 @@ UnkM432DllBss0SubStruct *fn_1_5208(s32 arg0, UnkM432DllBss0SubStruct *arg1)
     return NULL;
 }
 
-inline void fn_1_52B8_inline(Vec *arg0, float arg8, float arg9, float argA)
+static inline void fn_1_52B8_inline(Vec *arg0, float arg8, float arg9, float argA)
 {
     arg0->x = arg8;
     arg0->y = arg9;
@@ -1573,6 +1686,16 @@ void fn_1_6F28(UnkBss0Struct *arg0)
         Hu3DModelRotSet(arg0->unk_04->model[25], 0.0f, 0.0f, 0.0f);
         Hu3DModelAttrReset(arg0->unk_04->model[25], HU3D_ATTR_DISPOFF);
     }
+    if (m432Bowser && (arg0->unk_08 != NULL)) {
+        /* v17z90 (Kyle): Lakitu is not seen while he fishes out Bowser's
+         * hidden partner; he shows again for anyone else */
+        if (((UnkM432DllStruct *)arg0->unk_08->data)->unk_188 > M432_BOWSER) {
+            Hu3DModelAttrSet(arg0->unk_04->mdlId[25], HU3D_ATTR_DISPOFF);
+        }
+        else {
+            Hu3DModelAttrReset(arg0->unk_04->mdlId[25], HU3D_ATTR_DISPOFF);
+        }
+    }
     switch (arg0->unk_1B4) {
         case 0:
             fn_1_40C0(&var_r30->unk_00);
@@ -1660,6 +1783,24 @@ void fn_1_7C1C(UnkBss0Struct *var_r31, UnkM432DllStruct *var_r30, UnkM432DllStru
 {
     float var_f31;
     float var_f30;
+    /* v17z82 (Kyle: Bowser still stuck, held back by his invisible partner):
+     * on Bowser's side only Bowser counts. Every "both of you" check for
+     * moving to the next room looks at Bowser twice instead. */
+    UnkM432DllStruct *c30 = var_r30;
+    UnkM432DllStruct *c29 = var_r29;
+    float z0 = var_r31->unk_1F0[0];
+    float z1 = var_r31->unk_1F0[1];
+
+    if (m432Bowser && (var_r31 == &lbl_1_bss_0[1])) {
+        c30 = fn_1_51A8(2);
+        if (c30 != NULL) {
+            c29 = c30;
+            z0 = z1 = c30->unk_00.unk_6C.z;
+        }
+        else {
+            c30 = var_r30;
+        }
+    }
 
     if ((var_r31->unk_7C == 0.0f) && ((0.0f < var_r31->unk_70) || (0.0f > var_r31->unk_74))) {
         if (0.0f < var_r31->unk_70) {
@@ -1689,10 +1830,10 @@ void fn_1_7C1C(UnkBss0Struct *var_r31, UnkM432DllStruct *var_r30, UnkM432DllStru
         }
         switch (var_r31->unk_18) {
             case 0:
-                if ((-7100.0f > var_r31->unk_28.z) && ((-7750.0f < var_r31->unk_1F0[0]) || (-7750.0f < var_r31->unk_1F0[1]))) {
+                if ((-7100.0f > var_r31->unk_28.z) && ((-7750.0f < z0) || (-7750.0f < z1))) {
                     var_r31->unk_28.z = -7100.0f;
                 }
-                if ((-7750.0f >= var_r31->unk_1F0[0]) && (-7750.0f >= var_r31->unk_1F0[1])) {
+                if ((-7750.0f >= z0) && (-7750.0f >= z1)) {
                     var_r31->unk_18++;
                     var_r31->unk_74 = -8700.0f;
                     var_r30->unk_17C += 3;
@@ -1704,10 +1845,10 @@ void fn_1_7C1C(UnkBss0Struct *var_r31, UnkM432DllStruct *var_r30, UnkM432DllStru
                 }
                 break;
             case 1:
-                if ((-9500.0f > var_r31->unk_28.z) && ((-10200.0f < var_r31->unk_1F0[0]) || (-10200.0f < var_r31->unk_1F0[1]))) {
+                if ((-9500.0f > var_r31->unk_28.z) && ((-10200.0f < z0) || (-10200.0f < z1))) {
                     var_r31->unk_28.z = -9500.0f;
                 }
-                if ((-10200.0f >= var_r31->unk_1F0[0]) && (-10200.0f >= var_r31->unk_1F0[1])) {
+                if ((-10200.0f >= z0) && (-10200.0f >= z1)) {
                     var_r31->unk_18++;
                     var_r31->unk_74 = -11100.0f;
                     var_r30->unk_17C += 3;
@@ -1718,38 +1859,38 @@ void fn_1_7C1C(UnkBss0Struct *var_r31, UnkM432DllStruct *var_r30, UnkM432DllStru
                 }
                 break;
             case 2:
-                if ((-11500.0f > var_r31->unk_28.z) && ((-12300.0f < var_r31->unk_1F0[0]) || (-12300.0f < var_r31->unk_1F0[1]))) {
+                if ((-11500.0f > var_r31->unk_28.z) && ((-12300.0f < z0) || (-12300.0f < z1))) {
                     var_r31->unk_28.z = -11500.0f;
                 }
-                if ((NULL != var_r30->unk_C8) && (var_r30->unk_C8->unk_14 & 8) && (NULL != var_r29->unk_C8) && ((var_r29->unk_C8->unk_14 & 8) != 0)
-                    && (var_r30->unk_00.unk_38 == 0) && (var_r29->unk_00.unk_38 == 0)) {
+                if ((NULL != c30->unk_C8) && (c30->unk_C8->unk_14 & 8) && (NULL != c29->unk_C8) && ((c29->unk_C8->unk_14 & 8) != 0)
+                    && (c30->unk_00.unk_38 == 0) && (c29->unk_00.unk_38 == 0)) {
                     var_r31->unk_18++;
-                    var_r31->unk_1E4 = var_r30->unk_C8->unk_2C.y;
+                    var_r31->unk_1E4 = c30->unk_C8->unk_2C.y;
                     var_r31->unk_74 = -13500.0f;
-                    var_r31->unk_70 = var_r30->unk_C8->unk_2C.y;
+                    var_r31->unk_70 = c30->unk_C8->unk_2C.y;
                     var_r30->unk_17C += 6;
                     var_r29->unk_17C += 6;
                     return;
                 }
                 break;
             case 3:
-                if ((-13700.0f > var_r31->unk_28.z) && ((-14400.0f < var_r31->unk_1F0[0]) || (-14400.0f < var_r31->unk_1F0[1]))) {
+                if ((-13700.0f > var_r31->unk_28.z) && ((-14400.0f < z0) || (-14400.0f < z1))) {
                     var_r31->unk_28.z = -13700.0f;
                 }
-                if ((NULL != var_r30->unk_C8) && (var_r30->unk_C8->unk_14 & 0x10) && (NULL != var_r29->unk_C8) && (var_r29->unk_C8->unk_14 & 0x10)
-                    && (var_r30->unk_00.unk_38 == 0) && (var_r29->unk_00.unk_38 == 0)) {
+                if ((NULL != c30->unk_C8) && (c30->unk_C8->unk_14 & 0x10) && (NULL != c29->unk_C8) && (c29->unk_C8->unk_14 & 0x10)
+                    && (c30->unk_00.unk_38 == 0) && (c29->unk_00.unk_38 == 0)) {
                     var_r31->unk_18++;
-                    var_r31->unk_1E4 = var_r30->unk_C8->unk_2C.y;
+                    var_r31->unk_1E4 = c30->unk_C8->unk_2C.y;
                     var_r31->unk_74 = -15700.0f;
                     var_r31->unk_78 = 0.0f;
                     var_r31->unk_7C = 120.0f;
                     var_r31->unk_4C = var_r31->unk_28;
                     var_r31->unk_34 = var_r31->unk_1C;
                     var_r31->unk_58.x = var_r31->unk_28.x;
-                    var_r31->unk_58.y = 400.0f + var_r30->unk_C8->unk_2C.y;
+                    var_r31->unk_58.y = 400.0f + c30->unk_C8->unk_2C.y;
                     var_r31->unk_58.z = -15700.0f;
                     var_r31->unk_40 = var_r31->unk_58;
-                    var_r31->unk_40.y = 800.0f + var_r30->unk_C8->unk_2C.y;
+                    var_r31->unk_40.y = 800.0f + c30->unk_C8->unk_2C.y;
                     var_r31->unk_40.z += 3800.0f;
                     var_r30->unk_17C += 0xA;
                     var_r30->unk_148 = 0.0f;
@@ -2014,10 +2155,13 @@ void fn_1_906C(UnkM432DllStruct *var_r31, UnkM432DllBss0SubStruct *var_r27)
             var_r31->unk_00.unk_34 = var_r31->unk_00.unk_34 * var_r31->unk_104;
             break;
     }
+    if ((var_r28 != 0) && M432Hidden(var_r31)) {
+        return; /* v17z61: the hidden partner never turns platforms, they turn on their own */
+    }
     var_r31->unk_108 -= 1.0f;
     if (0.0f > var_r31->unk_108) {
         var_f31 = var_r31->unk_CC->unk_08;
-        if ((var_r28 != 0) && (GWPlayerCfg[var_r31->unk_188].diff == 3)) {
+        if ((var_r28 != 0) && (M432Diff(var_r31) == 3)) {
             var_f31 = lbl_1_data_17D4.unk_08;
         }
         var_r31->unk_108 = var_f31 * (0.9f + (frandf() / 2));
@@ -2488,7 +2632,9 @@ void fn_1_C724(UnkM432DllStruct *var_r31, omObjData *var_r25, omObjData *var_r24
         if (25.0f <= (var_r31->unk_C8->unk_38 += 1.0f)) {
             var_r31->unk_C8->unk_38 = 25.0f;
         }
-        omVibrate(var_r31->unk_188, 0xC, 6, 6);
+        if (var_r31->unk_188 < 4) {
+            omVibrate(var_r31->unk_188, 0xC, 6, 6);
+        }
     }
     else {
         var_r31->unk_14C += 1.0f;
@@ -2537,7 +2683,9 @@ void fn_1_D0E0(UnkM432DllStruct *arg0, omObjData *arg1, omObjData *arg2)
         }
         arg0->unk_14C = 0.0f;
         arg0->unk_C8->unk_3C += 3.0f;
-        omVibrate(arg0->unk_188, 0xC, 6, 6);
+        if (arg0->unk_188 < 4) {
+            omVibrate(arg0->unk_188, 0xC, 6, 6);
+        }
     }
     else {
         arg0->unk_14C += 1.0f;
@@ -2585,12 +2733,22 @@ void fn_1_D9EC(UnkM432DllStruct *arg0, omObjData *arg1, omObjData *arg2)
                             HuAudFXPlay(0x693);
                         }
                     }
-                    arg0->unk_C8->unk_38 += 10.0f * var_f28;
+                    /* v17z90 (Kyle: Bowser pumps about 1.5 times as fast as
+                     * one hero, not quite two heroes): his strokes count
+                     * 1.5 and his hidden partner's count nothing */
+                    if (m432Bowser && (arg0->unk_188 == M432_BOWSER)) {
+                        arg0->unk_C8->unk_38 += 10.0f * var_f28 * M432_BOWSER_PUMP;
+                    }
+                    else if (!M432Hidden(arg0)) {
+                        arg0->unk_C8->unk_38 += 10.0f * var_f28;
+                    }
                     var_f23 = var_f28;
                     if (0.5f > var_f23) {
                         var_f23 = 0.0f;
                     }
-                    fn_1_B974(&arg0->unk_C8->unk_2C, var_f23 / 2, (arg0->unk_184 & 1) ? -1.0f : 1.0f);
+                    if (!m432Bowser || !M432Hidden(arg0) || (arg0->unk_188 == M432_BOWSER)) {
+                        fn_1_B974(&arg0->unk_C8->unk_2C, var_f23 / 2, (arg0->unk_184 & 1) ? -1.0f : 1.0f);
+                    }
                 }
                 arg0->unk_154 = arg0->unk_158;
             }
@@ -2627,7 +2785,9 @@ void fn_1_E3B4(UnkM432DllStruct *arg0, omObjData *arg1)
     if (arg0->unk_C8->unk_14 & 0x18) {
         if (((arg0->unk_C8->unk_14 & 8) && (arg0->unk_178 <= 0)) || ((arg0->unk_C8->unk_14 & 0x10) && (arg0->unk_178 <= 1))) {
             arg0->unk_178++;
-            omVibrate(arg0->unk_188, 0xC, 4, 2);
+            if (arg0->unk_188 < 4) {
+                omVibrate(arg0->unk_188, 0xC, 4, 2);
+            }
             if ((arg0->unk_184 & 2) == 0) {
                 HuAudFXPlay(0x690);
             }
@@ -2655,7 +2815,9 @@ void fn_1_E3B4(UnkM432DllStruct *arg0, omObjData *arg1)
             }
             if (!(var_f30 < var_f31)) {
                 fn_1_5148(arg0);
-                CharFXPlay(arg0->unk_18C, 0x122);
+                if (!M432Hidden(arg0)) {
+                    CharFXPlay(arg0->unk_18C, 0x122);
+                }
                 goto block_26;
             }
         }
@@ -2704,7 +2866,9 @@ void fn_1_E9E4(UnkM432DllStruct *arg0)
     }
     if ((0.0f > arg0->unk_00.unk_84.y) && ((100.0f + arg0->unk_C8->unk_2C.y) > arg0->unk_00.unk_6C.y)) {
         arg0->unk_180 = 0x7D3;
-        CharFXPlay(arg0->unk_18C, 0x10D);
+        if (!M432Hidden(arg0)) {
+            CharFXPlay(arg0->unk_18C, 0x10D);
+        }
     }
 }
 
@@ -2717,7 +2881,940 @@ void fn_1_EC7C(UnkM432DllStruct *arg0, omObjData *arg1)
     Hu3DModelShadowDispOn(arg1->model[0]);
 }
 
-void fn_1_ED0C(omObjData *object)
+void fn_1_ED0C(OMOBJ *object);
+
+static s32 M432FreeChar(s32 skip)
+{
+    s32 c, i, used;
+
+    for (c = 0; c < 8; c++) {
+        for (used = 0, i = 0; i < 4; i++) {
+            if (GWPlayerCfg[i].character == c) {
+                used = 1;
+            }
+        }
+        if (!used && c != skip) {
+            return c;
+        }
+    }
+    return skip == 0 ? 1 : 0;
+}
+
+/* the player object made for player n (0-5) */
+static OMOBJ *M432Obj(s32 n)
+{
+    s32 i;
+
+    for (i = 0; i < M432_OBJ; i++) {
+        if (lbl_1_bss_410[i]->work[0] == n) {
+            return lbl_1_bss_410[i];
+        }
+    }
+    return lbl_1_bss_410[0];
+}
+
+/* ObjectSetup: who runs where. Two random heroes start on tracks A and B,
+ * the other two wait for them; Bowser and the minion are team 1. */
+static void M432SlotsSet(void)
+{
+    UnkM432DllStruct *p;
+    s32 i, j, t;
+
+    for (i = 0; i < 4; i++) {
+        m432Order[i] = i;
+    }
+    for (i = 3; i > 0; i--) {
+        j = frandmod(i + 1);
+        t = m432Order[i];
+        m432Order[i] = m432Order[j];
+        m432Order[j] = t;
+    }
+    for (i = 0; i < 4; i++) {
+        p = M432Obj(m432Order[i])->data;
+        p->unk_184 = i & 1;
+        p->unk_198 = (i >= 2) ? 1 : 0;
+    }
+    ((UnkM432DllStruct *)M432Obj(M432_BOWSER)->data)->unk_184 = 2;
+    ((UnkM432DllStruct *)M432Obj(M432_MINION)->data)->unk_184 = 3;
+}
+
+static s32 M432Chr(s32 player)
+{
+    if (player >= 4) {
+        return m432FreeChr[player - 4];
+    }
+    return GWPlayerCfg[player].character;
+}
+
+static void M432BowserMotion(s32 n)
+{
+    if (m432BowserMdl == -1 || m432BowserMotCur == n) {
+        return;
+    }
+    m432BowserMotCur = n;
+    Hu3DMotionShiftSet(m432BowserMdl, m432BowserMot[n], (n == M432_BMOT_JUMP) ? M432_JUMP_START : 0.0f, 8.0f,
+        (n <= M432_BMOT_RUN) ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    if (n == M432_BMOT_RUN) {
+        Hu3DMotionShiftSpeedSet(m432BowserMdl, M432_RUN_SPEED);
+    }
+    else if (n == M432_BMOT_WIN) {
+        HuAudFXPlay(BOWSER_SE_LAUGH); /* Bowser's own voice (v17z57) */
+    }
+    else if (n == M432_BMOT_LOSE) {
+        HuAudFXPlay(BOWSER_SE_UPSET);
+    }
+}
+
+/* v17z92: hold motion n on one frame, wherever it is (still blending in,
+ * or playing). Speed 0, never the pause flag: a paused model's skin is not
+ * worked out again. */
+static void M432BowserFrameSet(s32 n, float time)
+{
+    HU3DMODEL *model = &Hu3DData[m432BowserMdl];
+
+    if (model->motIdShift == m432BowserMot[n]) {
+        model->motShiftWork.time = time;
+        model->motShiftWork.speed = 0.0f;
+    }
+    else if (model->motId == m432BowserMot[n]) {
+        model->motWork.time = time;
+        model->motWork.speed = 0.0f;
+    }
+}
+
+/* ---- v17z97 (Kyle: "Bowser needs a pump animation for dungeon duos") ----
+ * No motion the volleyball Bowser owns puts his hands on this pump's
+ * handle (v17z92 scrubbed his dig as a stand-in). So his pump is a set of
+ * poses solved on Kyle's Steam Deck from the pump's real handle path and
+ * compared with the heroes' own pump motion (xxxMOT 0x38), the way Fish n'
+ * Drips got its pump (v17z77, m420dll/player.c). Each frame of his pumping
+ * the game poses him itself: the idle he is in, then by a weight that eases
+ * in and out the pump pose over it (the table's joints from the table, every
+ * other joint as on frame 0 of his idle, which is what the poses were solved
+ * against; his tail, jaw and hair are left to the motion), then the skin,
+ * and the draw loop is told it is done (HU3D_ATTR_MOT_EXEC). His hands
+ * follow the pump model's own motion time, so they are on the handle
+ * wherever it is. */
+#define M432_POSE_IN 16.0f   /* frames to get down to the handle */
+#define M432_POSE_OUT 12.0f  /* and to let go of it */
+#define M432_POSE_NEAR 30.0f /* he reaches for it once he is this near his spot */
+#define M432_POSE_OBJ_MAX 96
+#define M432_POSE_HOLD -1    /* joint is held as on idle frame 0 */
+#define M432_POSE_FREE -2    /* joint is left to the motion */
+/* Generated on Kyle's Steam Deck from the game's files (~/bowser-anim-tools/
+ * pump_pose_m432). Key k = 0..6 is pump stroke k/6 (unk_158, which is also
+ * the pump model's motion time over its length): k = 0 handle up, k = 6
+ * handle down, 25.5 lower. Absolute local channel values for mesh.curr (rot
+ * in degrees, as the motion tracks store them). Solved for m433 model 97 at
+ * the size and spot below only: both hand hooks on the grip bar 24 either
+ * side of its middle at every key (within 0.04 in between), soles on the
+ * floor as on his idle, hips at standing height like the heroes on their
+ * own stroke, belly 3.0 and snout 3.7 clear of the bar at worst, head level
+ * (8 degrees up at handle up to clear the bar).
+ * He stands 70 from the pump: M432_POSE_BACK further away than the game's
+ * own spot for a pumper (120 from it), so 50 nearer. */
+#define M432_POSE_KEYS 7
+#define M432_POSE_NBONES 14
+#define M432_POSE_NPOS 1
+#define M432_POSE_BACK -50.00f
+#define M432_POSE_SCALE 0.80f
+static const char *const m432PoseBone[M432_POSE_NBONES] = { "jnt_body1", "ns_hed", "jnt_Lleg1", "jnt_Lleg2", "ns_Lft1", "jnt_Rleg1",
+    "jnt_Rleg2", "ns_Rft1", "jnt_Larm1", "jnt_Larm2", "ns_Lhand", "jnt_Rarm1", "jnt_Rarm2", "ns_Rhand" };
+static const float m432PoseRot[M432_POSE_KEYS][M432_POSE_NBONES][3] = {
+    { /* stroke 0/6 handle up */
+        { 0.000f, 0.000f, -5.000f }, /* jnt_body1 */
+        { 0.000f, 0.000f, -3.000f }, /* ns_hed */
+        { -7.339f, 14.708f, 32.681f }, /* jnt_Lleg1 */
+        { 0.000f, 0.000f, -76.236f }, /* jnt_Lleg2 */
+        { -0.646f, -8.132f, 41.617f }, /* ns_Lft1 */
+        { 6.332f, -15.886f, 32.736f }, /* jnt_Rleg1 */
+        { 0.000f, 0.000f, -75.833f }, /* jnt_Rleg2 */
+        { 1.130f, 10.306f, 41.137f }, /* ns_Rft1 */
+        { -33.571f, -26.273f, 85.605f }, /* jnt_Larm1 */
+        { 0.000f, 0.000f, 74.056f }, /* jnt_Larm2 */
+        { 60.075f, 48.027f, -16.967f }, /* ns_Lhand */
+        { 33.874f, 26.411f, 85.708f }, /* jnt_Rarm1 */
+        { 0.000f, 0.000f, 74.056f }, /* jnt_Rarm2 */
+        { -60.491f, -47.902f, -16.657f }, /* ns_Rhand */
+    },
+    { /* stroke 1/6 */
+        { 0.000f, 0.000f, -2.500f }, /* jnt_body1 */
+        { 0.000f, 0.000f, -2.500f }, /* ns_hed */
+        { -7.021f, 14.535f, 34.411f }, /* jnt_Lleg1 */
+        { 0.000f, 0.000f, -76.539f }, /* jnt_Lleg2 */
+        { -0.771f, -7.753f, 40.298f }, /* ns_Lft1 */
+        { 6.014f, -15.718f, 34.466f }, /* jnt_Rleg1 */
+        { 0.000f, 0.000f, -76.137f }, /* jnt_Rleg2 */
+        { 1.207f, 9.935f, 39.817f }, /* ns_Rft1 */
+        { -32.430f, -27.850f, 85.115f }, /* jnt_Larm1 */
+        { 0.000f, 0.000f, 74.518f }, /* jnt_Larm2 */
+        { 60.832f, 49.430f, -15.577f }, /* ns_Lhand */
+        { 32.794f, 28.019f, 85.238f }, /* jnt_Rarm1 */
+        { 0.000f, 0.000f, 74.518f }, /* jnt_Rarm2 */
+        { -61.338f, -49.270f, -15.193f }, /* ns_Rhand */
+    },
+    { /* stroke 2/6 */
+        { 0.000f, 0.000f, 0.000f }, /* jnt_body1 */
+        { 0.000f, 0.000f, -2.000f }, /* ns_hed */
+        { -6.724f, 14.352f, 36.092f }, /* jnt_Lleg1 */
+        { 0.000f, 0.000f, -76.737f }, /* jnt_Lleg2 */
+        { -0.901f, -7.379f, 38.919f }, /* ns_Lft1 */
+        { 5.713f, -15.535f, 36.146f }, /* jnt_Rleg1 */
+        { 0.000f, 0.000f, -76.335f }, /* jnt_Rleg2 */
+        { 1.297f, 9.567f, 38.440f }, /* ns_Rft1 */
+        { -31.365f, -28.885f, 84.517f }, /* jnt_Larm1 */
+        { 0.000f, 0.000f, 75.750f }, /* jnt_Larm2 */
+        { 56.925f, 48.293f, -21.067f }, /* ns_Lhand */
+        { 31.582f, 28.988f, 84.590f }, /* jnt_Rarm1 */
+        { 0.000f, 0.000f, 75.750f }, /* jnt_Rarm2 */
+        { -57.232f, -48.214f, -20.838f }, /* ns_Rhand */
+    },
+    { /* stroke 3/6 */
+        { 0.000f, 0.000f, 2.500f }, /* jnt_body1 */
+        { 0.000f, 0.000f, -2.500f }, /* ns_hed */
+        { -6.446f, 14.159f, 37.719f }, /* jnt_Lleg1 */
+        { 0.000f, 0.000f, -76.829f }, /* jnt_Lleg2 */
+        { -1.038f, -7.011f, 37.483f }, /* ns_Lft1 */
+        { 5.428f, -15.339f, 37.773f }, /* jnt_Rleg1 */
+        { 0.000f, 0.000f, -76.428f }, /* jnt_Rleg2 */
+        { 1.400f, 9.203f, 37.007f }, /* ns_Rft1 */
+        { -30.476f, -29.434f, 84.054f }, /* jnt_Larm1 */
+        { 0.000f, 0.000f, 76.608f }, /* jnt_Larm2 */
+        { 52.144f, 46.015f, -27.623f }, /* ns_Lhand */
+        { 30.273f, 29.335f, 83.987f }, /* jnt_Rarm1 */
+        { 0.000f, 0.000f, 76.608f }, /* jnt_Rarm2 */
+        { -51.858f, -46.067f, -27.829f }, /* ns_Rhand */
+    },
+    { /* stroke 4/6 */
+        { 0.000f, 0.000f, 5.000f }, /* jnt_body1 */
+        { 0.000f, 0.000f, -5.000f }, /* ns_hed */
+        { -6.586f, 14.264f, 39.257f }, /* jnt_Lleg1 */
+        { 0.000f, 0.000f, -76.817f }, /* jnt_Lleg2 */
+        { -0.682f, -6.628f, 35.935f }, /* ns_Lft1 */
+        { 5.562f, -15.439f, 39.315f }, /* jnt_Rleg1 */
+        { 0.000f, 0.000f, -76.416f }, /* jnt_Rleg2 */
+        { 1.007f, 8.819f, 35.444f }, /* ns_Rft1 */
+        { -29.687f, -29.388f, 83.703f }, /* jnt_Larm1 */
+        { 0.000f, 0.000f, 77.088f }, /* jnt_Larm2 */
+        { 46.835f, 42.353f, -34.884f }, /* ns_Lhand */
+        { 29.511f, 29.300f, 83.646f }, /* jnt_Rarm1 */
+        { 0.000f, 0.000f, 77.088f }, /* jnt_Rarm2 */
+        { -46.595f, -42.377f, -35.046f }, /* ns_Rhand */
+    },
+    { /* stroke 5/6 */
+        { 0.000f, 0.000f, 7.500f }, /* jnt_body1 */
+        { 0.000f, 0.000f, -7.500f }, /* ns_hed */
+        { -6.341f, 14.051f, 40.775f }, /* jnt_Lleg1 */
+        { 0.000f, 0.000f, -76.699f }, /* jnt_Lleg2 */
+        { -0.839f, -6.262f, 34.397f }, /* ns_Lft1 */
+        { 5.315f, -15.223f, 40.831f }, /* jnt_Rleg1 */
+        { 0.000f, 0.000f, -76.298f }, /* jnt_Rleg2 */
+        { 1.129f, 8.454f, 33.910f }, /* ns_Rft1 */
+        { -29.245f, -28.981f, 83.621f }, /* jnt_Larm1 */
+        { 0.000f, 0.000f, 76.773f }, /* jnt_Larm2 */
+        { 42.748f, 38.327f, -40.357f }, /* ns_Lhand */
+        { 29.023f, 28.869f, 83.550f }, /* jnt_Rarm1 */
+        { 0.000f, 0.000f, 76.772f }, /* jnt_Rarm2 */
+        { -42.459f, -38.335f, -40.536f }, /* ns_Rhand */
+    },
+    { /* stroke 6/6 handle down */
+        { 0.000f, 0.000f, 10.000f }, /* jnt_body1 */
+        { 0.000f, 0.000f, -10.000f }, /* ns_hed */
+        { -6.110f, 13.827f, 42.235f }, /* jnt_Lleg1 */
+        { 0.000f, 0.000f, -76.476f }, /* jnt_Lleg2 */
+        { -1.008f, -5.905f, 32.808f }, /* ns_Lft1 */
+        { 5.088f, -15.001f, 42.287f }, /* jnt_Rleg1 */
+        { 0.000f, 0.000f, -76.075f }, /* jnt_Rleg2 */
+        { 1.257f, 8.095f, 32.325f }, /* ns_Rft1 */
+        { -28.715f, -28.353f, 83.747f }, /* jnt_Larm1 */
+        { 0.000f, 0.000f, 75.249f }, /* jnt_Larm2 */
+        { 40.371f, 36.161f, -42.151f }, /* ns_Lhand */
+        { 28.693f, 28.342f, 83.740f }, /* jnt_Rarm1 */
+        { 0.000f, 0.000f, 75.249f }, /* jnt_Rarm2 */
+        { -40.343f, -36.161f, -42.168f }, /* ns_Rhand */
+    },
+};
+/* bones whose local position changes (mesh.curr.pos, model units) */
+static const char *const m432PosePosBone[M432_POSE_NPOS] = { "chn_body" };
+static const float m432PosePos[M432_POSE_KEYS][M432_POSE_NPOS][3] = {
+    { { 0.000f, 66.739f, -3.745f } }, /* stroke 0/6 */
+    { { 0.000f, 66.739f, -5.411f } }, /* stroke 1/6 */
+    { { 0.000f, 66.739f, -7.078f } }, /* stroke 2/6 */
+    { { 0.000f, 66.739f, -8.745f } }, /* stroke 3/6 */
+    { { 0.000f, 66.739f, -10.411f } }, /* stroke 4/6 */
+    { { 0.000f, 66.739f, -12.078f } }, /* stroke 5/6 */
+    { { 0.000f, 66.739f, -13.745f } }, /* stroke 6/6 */
+};
+static s8 m432PoseMap[M432_POSE_OBJ_MAX];    /* per object: row of m432PoseRot, or HOLD / FREE */
+static s8 m432PosePMap[M432_POSE_OBJ_MAX];   /* per object: row of m432PosePos, or HOLD */
+static Vec m432PoseBaseRot[M432_POSE_OBJ_MAX]; /* idle frame 0 */
+static Vec m432PoseBasePos[M432_POSE_OBJ_MAX];
+static s32 m432PoseOk;     /* the table fits this model */
+static float m432PoseW;    /* how much of the pump pose he is in, 0..1 */
+static float m432PoseS;    /* where the handle is, 0..1 */
+static float m432PoseYaw;  /* the way he faces at the pump */
+static Vec m432PoseSpot;   /* and where he stands there */
+
+/* the short way round from one angle to another, by a weight */
+static float M432AngTo(float cur, float to, float w)
+{
+    float d = to - cur;
+
+    while (d > 180.0f) {
+        d -= 360.0f;
+    }
+    while (d < -180.0f) {
+        d += 360.0f;
+    }
+    return cur + d * w;
+}
+
+static s32 M432NameIs(char *name, char *prefix)
+{
+    if (name == NULL) {
+        return 0;
+    }
+    while (*prefix != 0) {
+        if (*name++ != *prefix++) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* once, at load, standing on frame 0 of his idle: note every joint as it is
+ * there and find the table's joints. Leaves m432PoseOk 0 (the dig stroke of
+ * v17z92) if the table doesn't fit. */
+static void M432BowserPoseInit(void)
+{
+    HSFDATA *hsf;
+    HSFOBJECT *obj;
+    s32 i, j;
+
+    m432PoseOk = 0;
+    m432PoseW = 0.0f;
+    m432PoseS = 0.0f;
+    if (m432BowserMdl == -1) {
+        return;
+    }
+    hsf = Hu3DData[m432BowserMdl].hsf;
+    if (hsf->objectNum > M432_POSE_OBJ_MAX) {
+        return;
+    }
+    Hu3DMotionExec(m432BowserMdl, m432BowserMot[M432_BMOT_IDLE], 0.0f, 0);
+    for (j = 0, obj = hsf->object; j < hsf->objectNum; j++, obj++) {
+        m432PoseMap[j] = M432_POSE_HOLD;
+        m432PosePMap[j] = M432_POSE_HOLD;
+        if (obj->type == HSF_OBJ_CAMERA || obj->type == HSF_OBJ_LIGHT) {
+            m432PoseMap[j] = M432_POSE_FREE;
+            continue;
+        }
+        m432PoseBaseRot[j] = obj->mesh.curr.rot;
+        m432PoseBasePos[j] = obj->mesh.curr.pos;
+        if (M432NameIs(obj->name, "ns_sippo") || M432NameIs(obj->name, "ns_ago") || M432NameIs(obj->name, "ns_kami")) {
+            m432PoseMap[j] = M432_POSE_FREE; /* tail, jaw, hair: nothing hangs off them */
+        }
+    }
+    for (i = 0; i < M432_POSE_NBONES; i++) {
+        obj = Hu3DModelObjPtrGet(m432BowserMdl, (char *)m432PoseBone[i]);
+        if (obj == NULL) {
+            OSReport("m432 Bowser: joint %s not on the model, old pump\n", m432PoseBone[i]);
+            return;
+        }
+        m432PoseMap[obj - hsf->object] = i;
+    }
+    for (i = 0; i < M432_POSE_NPOS; i++) {
+        obj = Hu3DModelObjPtrGet(m432BowserMdl, (char *)m432PosePosBone[i]);
+        if (obj == NULL) {
+            OSReport("m432 Bowser: joint %s not on the model, old pump\n", m432PosePosBone[i]);
+            return;
+        }
+        m432PosePMap[obj - hsf->object] = i;
+    }
+    m432PoseOk = 1;
+}
+
+/* one frame of his body: the motion he is in, the pump pose over it by
+ * weight w with the handle at key position m (0 to M432_POSE_KEYS - 1),
+ * then the skin (the same steps as Fish n' Drips' M420BowserPoseExec) */
+static void M432BowserPoseExec(float m, float w)
+{
+    HU3DMODEL *md = &Hu3DData[m432BowserMdl];
+    HSFDATA *hsf = md->hsf;
+    HSFOBJECT *obj;
+    Vec to;
+    float t;
+    s32 k, j, r;
+
+    k = (s32)m;
+    if (k > M432_POSE_KEYS - 2) {
+        k = M432_POSE_KEYS - 2;
+    }
+    if (k < 0) {
+        k = 0;
+    }
+    t = m - k;
+    if (t < 0.0f) {
+        t = 0.0f;
+    }
+    if (t > 1.0f) {
+        t = 1.0f;
+    }
+    md->motAttr &= ~HU3D_MOTATTR;
+    if (md->motId != -1) {
+        Hu3DMotionExec(m432BowserMdl, md->motId, md->motWork.time, 0);
+    }
+    if (md->motIdShift != -1) {
+        Hu3DSubMotionExec(m432BowserMdl);
+    }
+    if (md->motIdOvl != -1) {
+        Hu3DMotionExec(m432BowserMdl, md->motIdOvl, md->motOvlWork.time, 1);
+    }
+    if (md->attr & HU3D_ATTR_CLUSTER_ON) {
+        ClusterMotionExec(md);
+    }
+    if (md->motIdShape != -1) {
+        Hu3DMotionExec(m432BowserMdl, md->motIdShape, md->motShapeWork.time, md->motId == -1 ? 0 : 1);
+    }
+    for (j = 0, obj = hsf->object; j < hsf->objectNum; j++, obj++) {
+        r = m432PoseMap[j];
+        if (r == M432_POSE_FREE) {
+            continue;
+        }
+        if (r >= 0) {
+            to.x = M432AngTo(m432PoseRot[k][r][0], m432PoseRot[k + 1][r][0], t);
+            to.y = M432AngTo(m432PoseRot[k][r][1], m432PoseRot[k + 1][r][1], t);
+            to.z = M432AngTo(m432PoseRot[k][r][2], m432PoseRot[k + 1][r][2], t);
+        }
+        else {
+            to = m432PoseBaseRot[j];
+        }
+        obj->mesh.curr.rot.x = M432AngTo(obj->mesh.curr.rot.x, to.x, w);
+        obj->mesh.curr.rot.y = M432AngTo(obj->mesh.curr.rot.y, to.y, w);
+        obj->mesh.curr.rot.z = M432AngTo(obj->mesh.curr.rot.z, to.z, w);
+        r = m432PosePMap[j];
+        if (r >= 0) {
+            to.x = m432PosePos[k][r][0] + t * (m432PosePos[k + 1][r][0] - m432PosePos[k][r][0]);
+            to.y = m432PosePos[k][r][1] + t * (m432PosePos[k + 1][r][1] - m432PosePos[k][r][1]);
+            to.z = m432PosePos[k][r][2] + t * (m432PosePos[k + 1][r][2] - m432PosePos[k][r][2]);
+        }
+        else {
+            to = m432PoseBasePos[j];
+        }
+        obj->mesh.curr.pos.x += (to.x - obj->mesh.curr.pos.x) * w;
+        obj->mesh.curr.pos.y += (to.y - obj->mesh.curr.pos.y) * w;
+        obj->mesh.curr.pos.z += (to.z - obj->mesh.curr.pos.z) * w;
+    }
+    /* the skin, as the draw loop does it (hsfman.c Hu3DExec) */
+    InitVtxParm(hsf);
+    if (md->motIdShape != -1) {
+        ShapeProc(hsf);
+    }
+    if (md->attr & HU3D_ATTR_CLUSTER_ON) {
+        ClusterProc(md);
+    }
+    if (hsf->cenvNum != 0) {
+        EnvelopeProc(hsf);
+    }
+    PPCSync();
+    GXInvalidateVtxCache();
+    md->attr |= HU3D_ATTR_MOT_EXEC;
+}
+
+/* every frame, after his model was put on the hidden character: while that
+ * one pumps (mode 0x7D6) and has reached the pump, ease into the pump pose,
+ * his hands at the handle's own height; out of it otherwise */
+static void M432BowserPoseFrame(OMOBJ *obj, UnkM432DllStruct *p)
+{
+    Vec spot;
+    float w, dx, dz, max;
+    s16 pump;
+    s32 on;
+
+    if (!m432PoseOk || m432BowserMdl == -1) {
+        return;
+    }
+    on = 0;
+    if ((p->unk_180 == 0x7D6) && (p->unk_C8 != NULL) && (p->unk_C8->unk_08 > 0)) {
+        fn_1_52B8(p->unk_C8, &spot);
+        dx = spot.x - obj->trans.x;
+        dz = spot.z - obj->trans.z;
+        /* once the hidden pumper is at its spot, or its own pump motion has
+         * blended in (which is when the game starts to move the handle) */
+        if (((dx * dx + dz * dz) < (M432_POSE_NEAR * M432_POSE_NEAR)) || (Hu3DMotionShiftIDGet(obj->mdlId[0]) < 0)) {
+            on = (m432BowserMotCur == M432_BMOT_IDLE);
+            /* the poses were solved for one place in front of the pump,
+             * measured from the pump itself and square to it; it does not
+             * depend on where the hidden pumper stands */
+            m432PoseYaw = 180.0f + p->unk_C8->unk_18;
+            m432PoseSpot.x = spot.x - (M432_POSE_BACK * sind(m432PoseYaw));
+            m432PoseSpot.z = spot.z - (M432_POSE_BACK * cosd(m432PoseYaw));
+            pump = lbl_1_bss_0[p->unk_184 >> 1].unk_04->mdlId[p->unk_C8->unk_08];
+            max = Hu3DMotionMaxTimeGet(pump);
+            if (max > 0.0f) {
+                m432PoseS = Hu3DMotionTimeGet(pump) / max;
+            }
+        }
+    }
+    if (on) {
+        m432PoseW += 1.0f / M432_POSE_IN;
+        if (m432PoseW > 1.0f) {
+            m432PoseW = 1.0f;
+        }
+    }
+    else if (m432PoseW > 0.0f) {
+        m432PoseW -= 1.0f / M432_POSE_OUT;
+        if (m432PoseW < 0.0f) {
+            m432PoseW = 0.0f;
+        }
+    }
+    if (m432PoseW <= 0.0f) {
+        return; /* the draw loop poses him as usual */
+    }
+    w = m432PoseW * m432PoseW * (3.0f - 2.0f * m432PoseW); /* ease in and out */
+    if (m432PoseS < 0.0f) {
+        m432PoseS = 0.0f;
+    }
+    if (m432PoseS > 1.0f) {
+        m432PoseS = 1.0f;
+    }
+    Hu3DModelPosSet(m432BowserMdl, obj->trans.x + ((m432PoseSpot.x - obj->trans.x) * w), obj->trans.y,
+        obj->trans.z + ((m432PoseSpot.z - obj->trans.z) * w));
+    Hu3DModelRotSet(m432BowserMdl, 0.0f, M432AngTo(obj->rot.y, m432PoseYaw, w), 0.0f);
+    M432BowserPoseExec(m432PoseS * (M432_POSE_KEYS - 1), w);
+}
+
+/* which of its 11 motions the hidden character shows, or is turning to */
+static s32 M432HiddenMotion(OMOBJ *obj)
+{
+    s16 id = Hu3DMotionShiftIDGet(obj->mdlId[0]);
+    s32 i;
+
+    if (id < 0) {
+        id = Hu3DMotionIDGet(obj->mdlId[0]);
+    }
+    for (i = 0; i < 0xB; i++) {
+        if (obj->mtnId[i] == id) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/* v17z53 (Kyle: OSPanic dvd.c:75 loading Dungeon Duos): the game reads
+ * whole folders from the disc into a small "DVD" memory area. The whole
+ * Bowser folder plus two spare characters' model and move folders filled it
+ * up. Same fix as The Great Deflate (v17z45): Bowser's 4 files are read one
+ * by one, the spares' moves go to ARAM (CharMotionInit at setup), their
+ * model folders are closed straight after use, and everything is freed on
+ * exit. */
+static const s32 m432CharMdlDir[8] = {
+    DATADIR_MARIOMDL1, DATADIR_LUIGIMDL1, DATADIR_PEACHMDL1, DATADIR_YOSHIMDL1,
+    DATADIR_WARIOMDL1, DATADIR_DONKEYMDL1, DATADIR_DAISYMDL1, DATADIR_WALUIGIMDL1,
+};
+
+static void *M432BowserFile(s32 file)
+{
+    return HuDataReadNumHeapShortForce(file, HU_MEMNUM_OVL, HEAP_MODEL);
+}
+
+static void M432BowserCreate(void)
+{
+    void *data;
+    s32 i;
+    static const s32 motFile[M432_BMOT_MAX] = {
+        DATA_MAKE_NUM(DATADIR_M433, 0x67), /* idle */
+        DATA_MAKE_NUM(DATADIR_M433, 0x6D), /* walk */
+        DATA_MAKE_NUM(DATADIR_M433, 0x73), /* run */
+        DATA_MAKE_NUM(DATADIR_M433, 0xAF), /* the spike jump */
+        DATA_MAKE_NUM(DATADIR_M433, 0x85), /* the dig: his pump stroke */
+        DATA_MAKE_NUM(DATADIR_M433, 0xBB), /* match won */
+        DATA_MAKE_NUM(DATADIR_M433, 0xC7), /* match lost */
+    };
+
+    m432BowserMdl = -1;
+    data = M432BowserFile(DATA_MAKE_NUM(DATADIR_M433, 97));
+    if (data == NULL) {
+        return;
+    }
+    m432BowserMdl = Hu3DModelCreate(data);
+    if (m432BowserMdl == -1) {
+        return;
+    }
+    for (i = 0; i < M432_BMOT_MAX; i++) {
+        data = M432BowserFile(motFile[i]);
+        m432BowserMot[i] = (data != NULL) ? Hu3DJointMotion(m432BowserMdl, data) : -1;
+    }
+    if (m432BowserMot[0] == -1) {
+        Hu3DModelAttrSet(m432BowserMdl, HU3D_ATTR_DISPOFF);
+        m432BowserMdl = -1; /* no idle: leave him out rather than crash */
+        return;
+    }
+    for (i = 1; i < M432_BMOT_MAX; i++) {
+        if (m432BowserMot[i] == -1) {
+            m432BowserMot[i] = m432BowserMot[0];
+        }
+    }
+    Hu3DMotionSet(m432BowserMdl, m432BowserMot[0]);
+    Hu3DModelAttrSet(m432BowserMdl, HU3D_MOTATTR_LOOP);
+    m432BowserMotCur = 0;
+    m432BowserHid = 0;
+    Hu3DModelCameraSet(m432BowserMdl, lbl_1_data_A0[1]);
+    Hu3DModelLayerSet(m432BowserMdl, 2);
+    Hu3DModelShadowSet(m432BowserMdl);
+    Hu3DModelScaleSet(m432BowserMdl, M432_BOWSER_SCALE, M432_BOWSER_SCALE, M432_BOWSER_SCALE);
+    Hu3DModelAttrSet(m432BowserMdl, HU3D_ATTR_DISPOFF);
+    M432BowserPoseInit(); /* v17z97 */
+    if (M432_BOWSER_SCALE != M432_POSE_SCALE) {
+        m432PoseOk = 0; /* the poses fit one size only */
+    }
+}
+
+/* where a waiting hero stands: the middle of the room past the platforms,
+ * on the floor under the warp pipes' height */
+static void M432ParkPosGet(UnkM432DllStruct *p, Vec *out)
+{
+    UnkM432DllBss0SubStruct *e = lbl_1_bss_0[0].unk_10[p->unk_184 & 1];
+    float top, y, side;
+    Vec n;
+    s32 j;
+
+    top = e[11].unk_2C.y;
+    for (j = 12; j <= 15; j++) {
+        if (e[j].unk_2C.y > top) {
+            top = e[j].unk_2C.y;
+        }
+    }
+    side = (e[0].unk_2C.x < lbl_1_bss_0[0].unk_28.x) ? -1.0f : 1.0f;
+    out->x = lbl_1_bss_0[0].unk_28.x + (120.0f * side);
+    out->z = M432_PARK_Z;
+    y = MapPos(out->x, top + 50.0f, out->z, 0.0f, &n);
+    if ((y < (top - 1500.0f)) || (y > (top + 60.0f))) {
+        y = top;
+    }
+    out->y = y + 20.0f;
+}
+
+/* a hero who is waiting for the hand-off, or who handed over */
+static void M432ParkFunc(OMOBJ *object)
+{
+    UnkM432DllStruct *p = object->data;
+    s32 i = object->work[0];
+
+    if (!m432ParkInit[i]) {
+        m432ParkInit[i] = 1;
+        M432ParkPosGet(p, &m432ParkPos[i]);
+        p->unk_00.unk_6C = m432ParkPos[i];
+        p->unk_00.unk_78 = m432ParkPos[i];
+        p->unk_00.unk_9C = 0.0f; /* facing back, toward the partner coming */
+        p->unk_00.unk_04 = NULL; /* no camera fence while waiting */
+        p->unk_00.unk_3C |= 8;   /* nobody bumps into them */
+    }
+    if (lbl_1_bss_41C->work[0] >= 0x3E9) {
+        Hu3DModelAttrReset(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    }
+    if (lbl_1_bss_41C->work[0] >= 0x3EC) {
+        if (!m432ParkEnd[i]) {
+            m432ParkEnd[i] = 1;
+            Hu3DModelAttrReset(object->mdlId[0], HU3D_MOTATTR_PAUSE);
+            if (lbl_1_bss_3FC == 0) {
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[9], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+            }
+            else {
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[10], 0.0f, 8.0f, HU3D_ATTR_NONE);
+            }
+        }
+        fn_1_2DD4(&p->unk_00);
+        return;
+    }
+    p->unk_00.unk_20 = 0;
+    p->unk_00.unk_24 = 0;
+    p->unk_00.unk_28 = 0;
+    p->unk_00.unk_2C = 0;
+    p->unk_00.unk_30 = 0;
+    p->unk_00.unk_34 = 0;
+    fn_1_40C0(&p->unk_00);
+    if (-800.0f > p->unk_00.unk_6C.y) {
+        /* fell (no floor where we guessed): back to the spot */
+        p->unk_00.unk_6C = m432ParkPos[i];
+        p->unk_00.unk_78 = m432ParkPos[i];
+        p->unk_00.unk_84.x = p->unk_00.unk_84.y = p->unk_00.unk_84.z = 0.0f;
+    }
+    fn_1_2DD4(&p->unk_00);
+}
+
+/* the runner on track t reached the hero waiting there: tag, you're it */
+static void M432Swap(s32 t)
+{
+    UnkM432DllStruct *old, *nw, *q;
+    OMOBJ *oo, *no;
+    s32 i;
+
+    old = fn_1_51A8(t);
+    oo = no = NULL;
+    nw = NULL;
+    for (i = 0; i < M432_OBJ; i++) {
+        q = lbl_1_bss_410[i]->data;
+        if (q == old) {
+            oo = lbl_1_bss_410[i];
+        }
+        if ((q->unk_198 == 1) && (q->unk_184 == t)) {
+            nw = q;
+            no = lbl_1_bss_410[i];
+        }
+    }
+    m432Swapped[t] = 1;
+    if ((old == NULL) || (oo == NULL) || (nw == NULL) || (no == NULL)) {
+        return;
+    }
+    nw->unk_198 = 0;
+    nw->unk_17C = old->unk_17C;
+    nw->unk_15C = old->unk_15C;
+    nw->unk_178 = old->unk_178;
+    nw->unk_16C = 0;
+    nw->unk_C4 = NULL;
+    nw->unk_C8 = NULL;
+    nw->unk_148 = old->unk_148;
+    nw->unk_14C = 0.0f;
+    nw->unk_150 = 0.0f;
+    nw->unk_154 = 0.0f;
+    nw->unk_158 = 0.0f;
+    nw->unk_13C.x = nw->unk_13C.y = nw->unk_13C.z = 0.0f;
+    fn_1_5148(nw);
+    nw->unk_180 = 0x7D3;
+    nw->unk_00.unk_04 = fn_1_AA1C;
+    nw->unk_00.unk_3C &= ~8;
+    nw->unk_00.unk_9C = 180.0f;
+    no->objFunc = fn_1_ED0C;
+    CharFXPlay(nw->unk_18C, 0x125);
+
+    old->unk_198 = 2;
+    old->unk_C4 = NULL;
+    old->unk_C8 = NULL;
+    for (i = 0; i < 9; i++) {
+        espDispOff(old->unk_118[i]);
+    }
+    m432ParkInit[oo->work[0]] = 1;
+    m432ParkPos[oo->work[0]] = old->unk_00.unk_6C;
+    old->unk_00.unk_04 = NULL;
+    old->unk_00.unk_3C |= 8;
+    oo->objFunc = M432ParkFunc;
+}
+
+/* v17z61: put the hidden partner at pos, standing, with no panel */
+#define M432_PLATFORM_DONE_Z -10210.0f /* the room moves on at -10200 */
+static void M432HiddenWarp(UnkM432DllStruct *q, Vec *pos)
+{
+    s32 i;
+
+    if (q->unk_180 != 0x7D3) {
+        q->unk_180 = 0x7D3;
+        fn_1_4ED8(&q->unk_00, 0);
+    }
+    q->unk_00.unk_6C = *pos;
+    q->unk_00.unk_78 = *pos;
+    q->unk_00.unk_84.x = q->unk_00.unk_84.y = q->unk_00.unk_84.z = 0.0f;
+    q->unk_00.unk_3C |= 8; /* Bowser doesn't bump into him */
+    q->unk_C4 = NULL;
+    q->unk_C8 = NULL;
+    q->unk_D0 = NULL;
+    for (i = 0; i < 9; i++) {
+        espDispOff(q->unk_118[i]);
+    }
+    lbl_1_bss_0[q->unk_184 >> 1].unk_1F0[q->unk_184 & 1] = pos->z;
+}
+
+/* every frame, before the course update */
+static void M432Frame(void)
+{
+    UnkBss0Struct *b;
+    UnkM432DllBss0SubStruct *e, *sw;
+    UnkM432DllStruct *p, *old;
+    OMOBJ *obj;
+    s32 t, j, secs;
+    s32 spun;
+    float dx, dz;
+
+    if (!m432Bowser) {
+        return;
+    }
+    /* Bowser's controller; with none synced to the app the computer runs for him (v17z40) */
+    BowserModePadUpdate();
+    /* v17z40 (Kyle): the computer plays Bowser only while no controller is
+     * synced to the companion app; with one synced he is never taken over */
+    m432Idle = 0;
+    m432BowserCom = !BowserModePadSynced();
+    if (lbl_1_bss_41C->work[0] < 0x3E9) {
+        return; /* the players set up on the first frame */
+    }
+    m432NoBump = &((UnkM432DllStruct *)M432Obj(M432_MINION)->data)->unk_00;
+    /* the hidden characters stay hidden */
+    for (j = M432_BOWSER; j <= M432_MINION; j++) {
+        Hu3DModelAttrSet(M432Obj(j)->mdlId[0], HU3D_ATTR_DISPOFF);
+    }
+    if ((lbl_1_bss_41C->work[0] >= 0x3EB) && (lbl_1_bss_3FC < 0)) {
+        /* Bowser's side: doors open by themselves, platforms turn */
+        b = &lbl_1_bss_0[1];
+        spun = 0;
+        for (t = 0; t < 2; t++) {
+            p = fn_1_51A8(2 + t);
+            /* a switch that is already done is skipped, so the computer
+             * never walks back to one */
+            if ((p != NULL) && (p->unk_180 == 0x7D3) && (p->unk_17C < 0x1F) && (b->unk_10[t][p->unk_17C].unk_14 & 0x100)
+                && (25.0f <= b->unk_10[t][p->unk_17C].unk_38)) {
+                p->unk_17C++;
+            }
+            for (e = b->unk_10[t], j = 0; j < 0x1F; j++, e++) {
+                if (e->unk_14 & 0x600) {
+                    /* v17z61: one auto-turning panel per platform (the
+                     * platform adds up every panel of its kind), and the
+                     * hidden partner no longer adds turns of his own */
+                    if (!(spun & (e->unk_14 & 0x600))) {
+                        spun |= e->unk_14 & 0x600;
+                        if (e->unk_3C < M432_SPIN_AUTO) {
+                            e->unk_3C = M432_SPIN_AUTO;
+                        }
+                    }
+                    else if (e->unk_3C > 0.0f) {
+                        e->unk_3C = 0.0f;
+                    }
+                }
+                if ((t == 1) && (e->unk_14 & 0x100)) {
+                    /* v17z30b: the minion's levers for Bowser's doors are
+                     * gone: Bowser works his own doors */
+                    e->unk_14 &= ~0x100;
+                }
+                if ((p != NULL) && (e->unk_14 == 1) && (e->unk_04 != NULL)) {
+                    dz = p->unk_00.unk_6C.z - e->unk_2C.z;
+                    sw = fn_1_5208(1, e);
+                    if (sw == NULL) {
+                        continue;
+                    }
+                    if (t == 1) {
+                        /* the invisible minion's doors open on their own */
+                        if ((dz < 700.0f) && (dz > -700.0f) && ((sw->unk_38 += M432_DOOR_AUTO) > 25.0f)) {
+                            sw->unk_38 = 25.0f;
+                        }
+                    }
+                    else if ((dz > 0.0f) && (dz < M432_LEVER_REACH) && (p->unk_00.unk_38 == 0)) {
+                        /* Bowser's lever is at his door: mash B in front of it */
+                        if (m432BowserCom) {
+                            sw->unk_38 += M432_LEVER_COM;
+                        }
+                        else if (p->unk_00.unk_28 & PAD_BUTTON_B) {
+                            sw->unk_38 += M432_LEVER_PRESS;
+                        }
+                        if (sw->unk_38 > 25.0f) {
+                            sw->unk_38 = 25.0f;
+                        }
+                    }
+                }
+            }
+        }
+        /* v17z61 (Kyle: Bowser stuck at the first platform): the room only
+         * moves on once both of Bowser's lanes are past the platforms, and
+         * the hidden partner could never cross by himself. Once Bowser is
+         * across and on the ground, the hidden partner is put next to him. */
+        if (b->unk_18 == 1) {
+            p = M432Obj(M432_BOWSER)->data;
+            old = M432Obj(M432_MINION)->data;
+            if ((p->unk_00.unk_6C.z <= M432_PLATFORM_DONE_Z) && (p->unk_00.unk_38 == 0)
+                && (old->unk_00.unk_6C.z > M432_PLATFORM_DONE_Z)) {
+                M432HiddenWarp(old, &p->unk_00.unk_6C);
+            }
+        }
+        /* v17z82: in every room the hidden partner is kept close behind
+         * Bowser. He no longer counts for moving on; this keeps him near
+         * the last crank so he still helps turn it. */
+        if (b->unk_18 < 3) {
+            p = M432Obj(M432_BOWSER)->data;
+            old = M432Obj(M432_MINION)->data;
+            if ((p->unk_00.unk_38 == 0) && (old->unk_00.unk_6C.z > (p->unk_00.unk_6C.z + 600.0f))) {
+                M432HiddenWarp(old, &p->unk_00.unk_6C);
+            }
+        }
+        /* heroes' side: the hand-off past the platforms */
+        b = &lbl_1_bss_0[0];
+        if (b->unk_18 >= 2) {
+            for (t = 0; t < 2; t++) {
+                if (m432Swapped[t]) {
+                    continue;
+                }
+                old = fn_1_51A8(t);
+                if ((old == NULL) || (old->unk_180 != 0x7D3) || (old->unk_00.unk_38 != 0)) {
+                    continue;
+                }
+                if ((b->unk_08 != NULL) && (b->unk_08->data == old)) {
+                    continue;
+                }
+                if ((b->unk_0C != NULL) && (b->unk_0C->data == old)) {
+                    continue;
+                }
+                for (j = 0; j < M432_OBJ; j++) {
+                    p = lbl_1_bss_410[j]->data;
+                    if ((p->unk_198 == 1) && (p->unk_184 == t)) {
+                        dx = old->unk_00.unk_6C.x - p->unk_00.unk_6C.x;
+                        dz = old->unk_00.unk_6C.z - p->unk_00.unk_6C.z;
+                        if ((((dx * dx) + (dz * dz)) < (300.0f * 300.0f)) || (old->unk_00.unk_6C.z < (p->unk_00.unk_6C.z + 100.0f))) {
+                            M432Swap(t);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    /* Bowser's model takes the place of his hidden character */
+    if (m432BowserMdl != -1) {
+        obj = M432Obj(M432_BOWSER);
+        p = obj->data;
+        if (lbl_1_bss_41C->work[0] >= 0x3E9) {
+            Hu3DModelAttrReset(m432BowserMdl, HU3D_ATTR_DISPOFF);
+        }
+        Hu3DModelPosSet(m432BowserMdl, obj->trans.x, obj->trans.y, obj->trans.z);
+        Hu3DModelRotSet(m432BowserMdl, 0.0f, obj->rot.y, 0.0f);
+        /* v17z92: he does what the hidden character does */
+        j = M432HiddenMotion(obj);
+        t = m432MotMap[j];
+        if ((t == M432_BMOT_PUMP) && m432PoseOk) {
+            t = M432_BMOT_IDLE; /* v17z97: the fitted pump pose is laid over his idle */
+        }
+        if (j != m432BowserHid) {
+            m432BowserHid = j;
+            if ((t == M432_BMOT_JUMP) && (m432BowserMotCur == M432_BMOT_JUMP)) {
+                m432BowserMotCur = -1; /* a new jump starts the motion over */
+            }
+        }
+        if (t >= 0) {
+            M432BowserMotion(t);
+        }
+        else if (m432BowserMotCur != M432_BMOT_JUMP) {
+            M432BowserMotion(M432_BMOT_IDLE); /* landing: a jump plays out, anything else stands */
+        }
+        if ((m432BowserMotCur == M432_BMOT_PUMP) && (m432BowserMot[M432_BMOT_PUMP] != m432BowserMot[M432_BMOT_IDLE])) {
+            /* the pump stroke (0 to 1) picks the frame, as the game does for a hero */
+            M432BowserFrameSet(M432_BMOT_PUMP, M432_PUMP_F0 + ((M432_PUMP_F1 - M432_PUMP_F0) * p->unk_158));
+        }
+        else if ((j == 6) && (m432BowserMotCur == M432_BMOT_JUMP) && (m432BowserMot[M432_BMOT_JUMP] != m432BowserMot[M432_BMOT_IDLE])) {
+            M432BowserFrameSet(M432_BMOT_JUMP, M432_JUMP_HANG); /* on Lakitu's line: held in the air */
+        }
+        M432BowserPoseFrame(obj, p); /* v17z97: after this frame's motion changes */
+    }
+    /* the app: time left, and which room each side is in (1-5) */
+    secs = (300 * REFRESH_RATE - lbl_1_bss_57C + REFRESH_RATE - 1) / REFRESH_RATE;
+    if (secs < 0) {
+        secs = 0;
+    }
+    if (lbl_1_bss_41C->work[0] < 0x3EB) {
+        secs = 300;
+    }
+    BowserModeLiveInfo(0, secs / 60);
+    BowserModeLiveInfo(1, secs % 60);
+    BowserModeLiveInfo(2, lbl_1_bss_0[0].unk_18 + 1);
+    BowserModeLiveInfo(3, lbl_1_bss_0[1].unk_18 + 1);
+}
+
+void fn_1_ED0C(OMOBJ *object)
 {
     float var_f31;
     float var_f30;
@@ -2771,14 +3868,14 @@ void fn_1_ED0C(omObjData *object)
             for (var_r22 = 0; var_r22 < 9; var_r22++) {
                 espDispOff(var_r31->unk_118[var_r22]);
             }
-            if (lbl_1_bss_3FC == (var_r31->unk_184 & 2)) {
+            if ((lbl_1_bss_3FC == (var_r31->unk_184 & 2)) && !m432Bowser) {
                 GWPlayerCoinWinSet(var_r31->unk_188, 10);
             }
             object->func = fn_1_10250;
             return;
         }
     }
-    if (GWPlayerCfg[var_r31->unk_188].iscom != 0) {
+    if (M432IsCom(var_r31) != 0) {
         var_r31->unk_00.unk_20 = 0;
         var_r31->unk_00.unk_24 = 0;
         var_r31->unk_00.unk_28 = 0;
@@ -2786,6 +3883,15 @@ void fn_1_ED0C(omObjData *object)
         var_r31->unk_00.unk_30 = 0;
         var_r31->unk_00.unk_34 = 0;
         fn_1_93BC(var_r31);
+    }
+    else if (var_r31->unk_188 == M432_BOWSER) {
+        /* v17z30: Bowser's controller. L and R pump the balloon. */
+        var_r31->unk_00.unk_20 = bowserPadStkX;
+        var_r31->unk_00.unk_24 = bowserPadStkY;
+        var_r31->unk_00.unk_28 = bowserPadBtnDown;
+        var_r31->unk_00.unk_2C = bowserPadBtn;
+        var_r31->unk_00.unk_30 = (bowserPadBtn & PAD_TRIGGER_L) ? 150 : 0;
+        var_r31->unk_00.unk_34 = (bowserPadBtn & PAD_TRIGGER_R) ? 150 : 0;
     }
     else {
         var_r31->unk_00.unk_20 = HuPadStkX[var_r31->unk_190];
@@ -2917,8 +4023,10 @@ void fn_1_10250(omObjData *object)
         case 0x7D0:
             if (lbl_1_bss_41C->work[0] >= 0x3E9) {
                 var_r31->unk_180++;
-                Hu3DModelAttrReset(object->model[0], HU3D_ATTR_DISPOFF);
-                CharFXPlay(var_r31->unk_18C, 0x125);
+                if (!M432Hidden(var_r31)) {
+                    Hu3DModelAttrReset(object->mdlId[0], HU3D_ATTR_DISPOFF);
+                    CharFXPlay(var_r31->unk_18C, 0x125);
+                }
             }
             break;
         case 0x7D1:
@@ -3010,8 +4118,10 @@ void fn_1_10250(omObjData *object)
             var_r31->unk_00.unk_6C.y = lbl_1_bss_0[var_r31->unk_184 >> 1].unk_118.y;
             if (lbl_1_bss_41C->work[0] >= 0x3F1) {
                 var_r31->unk_180++;
-                Hu3DMotionShiftSet(object->model[0], object->motion[9], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
-                CharFXPlay(var_r31->unk_18C, 0x125);
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[9], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+                if (!M432Hidden(var_r31)) {
+                    CharFXPlay(var_r31->unk_18C, 0x125);
+                }
             }
             break;
         case 0x7E0:
@@ -3042,8 +4152,8 @@ void fn_1_10CCC(omObjData *object)
 
     var_r31 = object->data;
     var_r26 = lbl_1_bss_0[var_r31->unk_184 >> 1].unk_10[var_r31->unk_184 & 1];
-    var_r31->unk_18C = GWPlayerCfg[var_r31->unk_188].character;
-    var_r31->unk_190 = GWPlayerCfg[var_r31->unk_188].pad_idx;
+    var_r31->unk_18C = M432Chr(var_r31->unk_188);
+    var_r31->unk_190 = (var_r31->unk_188 < 4) ? GWPlayerCfg[var_r31->unk_188].pad_idx : 0;
     var_r31->unk_180 = 0x7D0;
     var_r31->unk_168 = 0;
     var_r31->unk_CC = NULL;
@@ -3069,18 +4179,33 @@ void fn_1_10CCC(omObjData *object)
     var_r31->unk_13C.x = 0.0f;
     var_r31->unk_13C.y = 0.0f;
     var_r31->unk_13C.z = 0.0f;
-    object->model[0] = CharModelCreate(lbl_1_data_0[var_r31->unk_18C], 4);
-    CharModelStepFxSet(lbl_1_data_0[var_r31->unk_18C], 0);
-    for (var_r29 = 0; var_r29 < 0xB; var_r29++) {
-        object->motion[var_r29] = CharMotionCreate(lbl_1_data_0[var_r31->unk_18C], lbl_1_data_108[var_r31->unk_18C][var_r29]);
-        CharMotionSet(lbl_1_data_0[var_r31->unk_18C], object->motion[var_r29]);
+    if (M432Hidden(var_r31)) {
+        /* v17z60: a hidden spare reads its model and its 11 moves one file
+         * at a time, so none of its folders ever lands in the DVD memory */
+        CharDataShortForceSet(TRUE);
     }
-    Hu3DModelCameraSet(object->model[0], lbl_1_data_A0[var_r31->unk_184 >> 1]);
-    Hu3DModelAttrSet(object->model[0], HU3D_ATTR_DISPOFF);
-    Hu3DModelAttrSet(object->model[0], HU3D_MOTATTR_LOOP);
-    Hu3DModelLayerSet(object->model[0], 2);
-    Hu3DMotionSet(object->model[0], object->motion[0]);
-    Hu3DModelShadowSet(object->model[0]);
+    object->mdlId[0] = CharModelCreate(lbl_1_data_0[var_r31->unk_18C], 4);
+    CharModelStepFxSet(lbl_1_data_0[var_r31->unk_18C], 0);
+    /* v17z90 (Kyle: the invisible partner left a smoke trail): no dust or
+     * smoke from Bowser's hidden partner. Bowser's own hidden runner keeps
+     * his, it is Bowser's dust. */
+    CharModelFxFlagSet(lbl_1_data_0[var_r31->unk_18C], (m432Bowser && (var_r31->unk_188 > M432_BOWSER)) ? FALSE : TRUE);
+    for (var_r29 = 0; var_r29 < 0xB; var_r29++) {
+        object->mtnId[var_r29] = CharMotionCreate(lbl_1_data_0[var_r31->unk_18C], lbl_1_data_108[var_r31->unk_18C][var_r29]);
+        CharMotionSet(lbl_1_data_0[var_r31->unk_18C], object->mtnId[var_r29]);
+    }
+    if (M432Hidden(var_r31)) {
+        CharDataShortForceSet(FALSE);
+        /* belt and braces: nothing should be open, but close it if it is */
+        HuDataDirClose(m432CharMdlDir[lbl_1_data_0[var_r31->unk_18C] & 7]);
+        CharMotionDataClose(lbl_1_data_0[var_r31->unk_18C]);
+    }
+    Hu3DModelCameraSet(object->mdlId[0], lbl_1_data_A0[var_r31->unk_184 >> 1]);
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_MOTATTR_LOOP);
+    Hu3DModelLayerSet(object->mdlId[0], 2);
+    Hu3DMotionSet(object->mdlId[0], object->mtnId[0]);
+    Hu3DModelShadowSet(object->mdlId[0]);
     fn_1_2DD4(&var_r31->unk_00);
     for (var_r29 = 0; var_r29 < 9; var_r29++) {
         var_r31->unk_118[var_r29] = espEntry(lbl_1_data_288[var_r29], 0, 0);
@@ -3092,8 +4217,9 @@ void fn_1_10CCC(omObjData *object)
     }
     espTPLvlSet(var_r31->unk_118[0], 0.9f);
     espTPLvlSet(var_r31->unk_118[1], 0.9f);
-    if (GWPlayerCfg[var_r31->unk_188].iscom != 0) {
-        switch (GWPlayerCfg[var_r31->unk_188].diff) {
+    if ((M432IsCom(var_r31) != 0) || (var_r31->unk_188 >= 4)) {
+        /* v17z30: Bowser gets a COM brain too, for when he leaves the pad */
+        switch (M432Diff(var_r31)) {
             case 0:
                 var_r31->unk_CC = &lbl_1_data_1794;
                 break;
@@ -3111,7 +4237,10 @@ void fn_1_10CCC(omObjData *object)
     }
     CharModelLayerSetAll2(5);
     CharMotionDataClose(lbl_1_data_0[var_r31->unk_18C]);
-    object->func = fn_1_10250;
+    object->objFunc = fn_1_10250;
+    if (var_r31->unk_198 != 0) {
+        object->objFunc = M432ParkFunc; /* v17z30: waits past the platforms */
+    }
 }
 
 void fn_1_113F0(omObjData *object) { }
@@ -3363,6 +4492,7 @@ void fn_1_131A8(omObjData *var_r28)
         var_r28->func = fn_1_1615C;
     }
     lbl_1_bss_580++;
+    M432Frame(); /* v17z30: here, as the course object is gone in the balloon scene */
     switch (var_r28->work[0]) {
         case 0x3E8:
             if (WipeStatGet() == 0) {
@@ -3428,7 +4558,10 @@ void fn_1_131A8(omObjData *var_r28)
             }
             else {
                 var_r17 = 0;
-                for (var_r26 = 0; var_r26 < 4; var_r26++) {
+                for (var_r26 = 0; var_r26 < M432_OBJ; var_r26++) {
+                    if (((UnkM432DllStruct *)lbl_1_bss_410[var_r26]->data)->unk_198 != 0) {
+                        continue; /* v17z30: not racing */
+                    }
                     if (((UnkM432DllStruct *)lbl_1_bss_410[var_r26]->data)->unk_180 >= 0x7DA) {
                         var_r17++;
                     }
@@ -3439,7 +4572,10 @@ void fn_1_131A8(omObjData *var_r28)
                 lbl_1_bss_3F0 += 1.0f;
                 if ((var_r17 >= 4) && (60.0f <= lbl_1_bss_3F0) && (MGSeqStatGet(lbl_1_bss_576) == 0)) {
                     var_r28->work[0] = 0x3EE;
-                    if ((lbl_1_bss_3FC >= 0) && (lbl_1_bss_57C < PRESENT_RECORD)) {
+                    if (m432Bowser) {
+                        /* v17z30: no record or present for a Bowser game */
+                    }
+                    else if ((lbl_1_bss_3FC >= 0) && (lbl_1_bss_57C < PRESENT_RECORD)) {
                         if (GWPlayerCfg[fn_1_51A8(lbl_1_bss_3FC)->unk_188].iscom != 0) {
                             if (GWPlayerCfg[fn_1_51A8(lbl_1_bss_3FC + 1)->unk_188].iscom == 0) {
                                 goto block_81;
@@ -3450,7 +4586,7 @@ void fn_1_131A8(omObjData *var_r28)
                             GWGameStat.present[0x32] = 1;
                         }
                     }
-                    if ((lbl_1_bss_3FC >= 0) && (lbl_1_bss_578 > lbl_1_bss_57C)) {
+                    if (!m432Bowser && (lbl_1_bss_3FC >= 0) && (lbl_1_bss_578 > lbl_1_bss_57C)) {
                         if (GWPlayerCfg[fn_1_51A8(lbl_1_bss_3FC)->unk_188].iscom != 0) {
                             if (GWPlayerCfg[fn_1_51A8(lbl_1_bss_3FC + 1)->unk_188].iscom == 0) {
                                 goto block_98;
@@ -3538,7 +4674,26 @@ void fn_1_131A8(omObjData *var_r28)
             break;
         case 0x3F1:
             if (lbl_1_bss_576 < 0) {
-                if (lbl_1_bss_3FC < 0) {
+                if (m432Bowser) {
+                    /* v17z30: the heroes' balloon first, or Bowser wins
+                     * (also when time runs out) */
+                    if (lbl_1_bss_3FC == 0) {
+                        if (!m432CoinsDone) {
+                            m432CoinsDone = 1;
+                            for (var_r26 = 0; var_r26 < 4; var_r26++) {
+                                GWPlayerCoinWinSet(var_r26, 10);
+                            }
+                        }
+                        lbl_1_bss_576 = MGSeqCreate(5, 3, GWPlayerCfg[0].character, GWPlayerCfg[1].character, GWPlayerCfg[2].character,
+                            GWPlayerCfg[3].character);
+                        HuAudSStreamPlay(1);
+                    }
+                    else {
+                        lbl_1_bss_576 = MGSeqCreate(5, 3, 8, -1, -1, -1);
+                        HuAudSStreamPlay(4);
+                    }
+                }
+                else if (lbl_1_bss_3FC < 0) {
                     lbl_1_bss_576 = MGSeqCreate(3, 2);
                     HuAudSStreamPlay(4);
                 }
@@ -3571,15 +4726,21 @@ void fn_1_131A8(omObjData *var_r28)
     sp98.x = 0.0f;
     sp98.y = 0.0f;
     sp98.z = 0.0f;
-    for (var_r26 = 0; var_r26 < 4; var_r26++) {
+    for (var_r26 = 0; var_r26 < M432_OBJ; var_r26++) {
         sp7C[0] = lbl_1_bss_410[var_r26]->data;
+        if (sp7C[0]->unk_198 != 0) {
+            continue; /* v17z30: waiting heroes are far away */
+        }
         sp98.x += sp7C[0]->unk_00.unk_6C.x;
         sp98.z += sp7C[0]->unk_00.unk_6C.z;
     }
     sp98.x *= 0.25f;
     sp98.z *= 0.25f;
     var_f27 = 0.0f;
-    for (var_r26 = 0; var_r26 < 4; var_r26++) {
+    for (var_r26 = 0; var_r26 < M432_OBJ; var_r26++) {
+        if (((UnkM432DllStruct *)lbl_1_bss_410[var_r26]->data)->unk_198 != 0) {
+            continue;
+        }
         var_f26 = VECDistance(&sp98, &((UnkM432DllStruct *)lbl_1_bss_410[var_r26]->data)->unk_00.unk_6C);
         if (var_f27 < var_f26) {
             var_f27 = var_f26;
@@ -3632,6 +4793,27 @@ void ObjectSetup(void)
     lbl_1_bss_3F4 = -1;
     lbl_1_bss_57C = 0;
     lbl_1_bss_578 = GWMGRecordGet(3);
+    m432Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 432;
+    m432BowserCom = 0;
+    m432Idle = 0;
+    m432CoinsDone = 0;
+    m432BowserMdl = -1;
+    m432BowserMotCur = 0;
+    m432NoBump = NULL;
+    m432Swapped[0] = m432Swapped[1] = 0;
+    for (var_r30 = 0; var_r30 < 6; var_r30++) {
+        m432ParkInit[var_r30] = 0;
+        m432ParkEnd[var_r30] = 0;
+    }
+    m432FreeChr[0] = M432FreeChar(-1);
+    m432FreeChr[1] = M432FreeChar(m432FreeChr[0]);
+    if (m432Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+        /* v17z60: no CharMotionInit for the spares any more. It reads the
+         * spare's whole move folder into the DVD memory first, and if ARAM
+         * is full that folder is never freed (dvd.c:75 again in v17z59).
+         * The spares now read each file on its own, see M432 object setup. */
+    }
     lbl_1_bss_568 = -1.0f;
     if (lbl_1_bss_578 == 0) {
         lbl_1_bss_578 = 120 * REFRESH_RATE;
@@ -3680,18 +4862,22 @@ void ObjectSetup(void)
     VECNormalize(&lbl_1_data_F0, &sp8);
     Hu3DShadowPosSet(&lbl_1_data_F0, &sp8, &lbl_1_data_FC);
     fn_1_2C00(fn_1_AA00, 0.0f);
-    omMakeGroupEx(lbl_1_bss_5B4, 2, 4);
+    omMakeGroupEx(lbl_1_bss_5B4, 2, M432_OBJ);
     lbl_1_bss_410 = omGetGroupMemberListEx(lbl_1_bss_5B4, 2);
-    for (var_r30 = 0; var_r30 < 4; var_r30++) {
+    for (var_r30 = 0; var_r30 < M432_OBJ; var_r30++) {
         var_r27 = omAddObjEx(lbl_1_bss_5B4, 0x68, 1, 0xB, 2, fn_1_10CCC);
         var_r27->data = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(UnkM432DllStruct), MEMORY_DEFAULT_NUM);
         var_r27->work[0] = var_r30;
         var_r28 = var_r27->data;
         var_r28->unk_184 = -1;
         var_r28->unk_188 = var_r27->work[0];
-        var_r28->unk_194 = GWPlayerCfg[var_r28->unk_188].group;
+        var_r28->unk_198 = 0;
+        var_r28->unk_194 = (var_r28->unk_188 < 4) ? GWPlayerCfg[var_r28->unk_188].group : 0;
     }
-    for (var_r30 = 0; var_r30 < 4; var_r30++) {
+    if (m432Bowser) {
+        M432SlotsSet();
+    }
+    for (var_r30 = 0; var_r30 < 4 && !m432Bowser; var_r30++) {
         var_r22 = -1;
         var_r21 = 0x28;
         for (var_r26 = 0; var_r26 < 4; var_r26++) {
@@ -3727,6 +4913,9 @@ void ObjectSetup(void)
     Hu3DModelAttrSet(lbl_1_bss_400, HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE);
     lbl_1_bss_414 = omAddObjEx(lbl_1_bss_5B4, 0x66, 0, 0, -1, fn_1_128C8);
     lbl_1_bss_41C = omAddObjEx(lbl_1_bss_5B4, 0x69, 0x1A, 0, -1, fn_1_15320);
+    if (m432Bowser) {
+        M432BowserCreate();
+    }
     lbl_1_bss_41C->work[0] = 0x3E8;
 }
 
@@ -3749,6 +4938,13 @@ void fn_1_1615C(omObjData *arg0)
         HuAudAllStop();
         for (var_r31 = 0; var_r31 < 4; var_r31++) {
             CharModelKill(lbl_1_data_0[GWPlayerCfg[var_r31].character]);
+        }
+        if (m432Bowser) {
+            CharModelKill(lbl_1_data_0[m432FreeChr[0]]);
+            CharModelKill(lbl_1_data_0[m432FreeChr[1]]);
+            CharDataClose(lbl_1_data_0[m432FreeChr[0]]); /* v17z53: free the spares' ARAM */
+            CharDataClose(lbl_1_data_0[m432FreeChr[1]]);
+            BowserModePadLive(0);
         }
         omOvlReturnEx(1, 1);
     }

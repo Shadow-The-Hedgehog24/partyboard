@@ -19,7 +19,7 @@
 // structs
 typedef struct structActiveMG {
     s16 unk_00;
-    s8  unk_02;
+    s16 unk_02; /* widened from s8 to s16 so mgInfoTbl indices >= 128 do not overflow negative */
     s8  unk_03;
     s32 unk_04;
 } structActiveMG;
@@ -163,18 +163,31 @@ static void ExecMGSetup(void) {
     bitcopy* temp_r27;
     bitcopy* temp_r26;
     bitcopy* temp_r25;
+    s32 lastPlayer;
 
     luckyF = 0;
     mgNext = 0;
+    lastPlayer = GWSystem.player_curr;
+    if (lastPlayer < 0 || lastPlayer >= 4) {
+        lastPlayer = 0;
+    }
     GWSystem.player_curr = -1;
 	GWLuckyValueSet(1);
     for (var_r31 = 0; var_r31 < ARRAY_COUNT(activeMG); var_r31++) {
         activeMG[var_r31].unk_00 = -1;
         activeMG[var_r31].unk_04 = 0;
     }
-    BoardPlayerMoveAwayStartCurr(GWPlayer[GWSystem.player_curr].space_curr, 1);
+    BoardPlayerMoveAwayStartCurr(GWPlayer[lastPlayer].space_curr, 1);
     BoardCameraMoveSet(0);
-    BoardCameraTargetSpaceSet(BoardSpaceStarGetCurr());
+    /* v17z207: on MP7 style Neon Heights, Pyramid Park and Windmillville the engine's star space is a
+       hidden node under the board (the Star is in a chest, a Chomp ride or a windmill), so the roulette
+       camera looked into a wall or the void: show the start space there instead */
+    if (GWBoardStarHiddenCheck() || (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL && GWStarStyleGet() == GW_STAR_STYLE_MP7)) {
+        BoardCameraTargetSpaceSet(BoardSpaceFlagSearch(0, 0x80000000));
+    }
+    else {
+        BoardCameraTargetSpaceSet(BoardSpaceStarGetCurr());
+    }
     sp54.x = 0.0f;
     sp54.y = 150.0f;
     sp54.z = 0.0f;
@@ -184,6 +197,13 @@ static void ExecMGSetup(void) {
     
     while (WipeStatGet() != 0) {
         HuPrcVSleep();
+    }
+    /* MP7 port: an MP7 battle can replace the end-of-turn minigame (battle.c, duel/battle thread) */
+    var_r31 = Mp7BattleRoll();
+    if (var_r31 >= 0) {
+        mgNext = var_r31;
+        mgType = mgInfoTbl[var_r31].type;
+        goto mp7_battle;
     }
     BoardFilterFadeInit(0x1E, 0xA0U);
     CreateMGSetup();
@@ -258,6 +278,7 @@ static void ExecMGSetup(void) {
     while (setupObjGet() != 7) {
         HuPrcVSleep();
     }
+mp7_battle:
     HuDataDirClose(DATADIR_BOARD);
     HuDataDirClose(DATADIR_BGUEST);
     HuDataDirClose(sp60[GWBoardGet()]);
@@ -281,7 +302,9 @@ static void ExecMGSetup(void) {
     for (var_r31 = 0; var_r31 < 4; var_r31++) {
         BoardStatusItemHideSet(var_r31, 1);
     }
-    ((bitcopy*) (mgSetupObj->work))->field00_bit0 = 1;
+    if (mgSetupObj != NULL) {
+        ((bitcopy*) (mgSetupObj->work))->field00_bit0 = 1;
+    }
     BoardDataAsyncWait(var_r22);
     var_r24 = mgNext + 0x191;
     BoardMGSetupPlayPush(mgType, var_r24);
@@ -316,7 +339,7 @@ static void DetermineMGList(bitcopy* arg0) {
     var_r31 = mgInfoTbl;
     
     for (var_r27 = 0; var_r31->ovl != 0xFFFF; var_r31++, var_r27++) {
-        if ((var_r31->flag & 1) == 0) {
+        if ((var_r31->flag & 1) == 0 && var_r24 < (s32)ARRAY_COUNT(mgListAll) - 1) {
             mgListAll[var_r24] = (var_r31 - mgInfoTbl) + 0x191;
             var_r24++;
         }
@@ -327,6 +350,9 @@ static void DetermineMGList(bitcopy* arg0) {
     var_r31 = mgInfoTbl;
     
     for (var_r29 = var_r30 = 0; var_r30 < var_r27; var_r30++, var_r31++) {
+        if (!Mp7MgAllowed(var_r30, mgType)) {
+            continue; /* MP7 port: MP7 REL not on the disc, or left out by the minigame filter */
+        }
         if ((mgType == var_r31->type) && (var_r31->ovl != 0x29)) {
             if ((GWMGListGet() != 2) || (GWMGCustomGet(var_r30 + 0x191) != 0)) {
                 if (GWMGListGet() == 1) {
@@ -348,18 +374,45 @@ static void DetermineMGList(bitcopy* arg0) {
         }
     }
 
+    if (var_r29 == 0) {
+        /* Fallback if Custom/Easy pack combined with filter left 0 games: ignore pack filter first, then era filter */
+        var_r31 = mgInfoTbl;
+        for (var_r30 = 0; var_r30 < var_r27; var_r30++, var_r31++) {
+            if (mgType == var_r31->type && var_r31->ovl != 0x29 && Mp7MgAllowed(var_r30, mgType)) {
+                temp_r26[var_r29] = var_r31->name_mess;
+                temp_r25[var_r29] = var_r30;
+                var_r29++;
+            }
+        }
+    }
+    if (var_r29 == 0) {
+        var_r31 = mgInfoTbl;
+        for (var_r30 = 0; var_r30 < var_r27; var_r30++, var_r31++) {
+            if (mgType == var_r31->type && var_r31->ovl != 0x29 && Mp7MgUsable(var_r30) && !Mp7MgIsMic(var_r30)) {
+                temp_r26[var_r29] = var_r31->name_mess;
+                temp_r25[var_r29] = var_r30;
+                var_r29++;
+            }
+        }
+    }
     var_r19 = var_r29;
+    /* MP7 port: the filter can leave fewer games than roulette slots, and few enough that every
+     * one was played recently. Shrink the roulette and, after many tries, allow repeats. */
+    if (var_r19 < arg0->field01_bit0) {
+        arg0->field01_bit0 = var_r19;
+    }
+    var_r21 = 0;
     var_r30 = 0;
-    while (var_r30 < arg0->field01_bit0) {
+    while (var_r30 < arg0->field01_bit0 && var_r19 > 0) {
         var_r29 = BoardRandMod(var_r19);
         temp_r20 = temp_r26[var_r29];
         temp_r23 = temp_r25[var_r29];
         temp_r18 = temp_r23 + 0x191;
 
-        if (GWMGListGet() == 2 || BoardMGSetupPlaySearch(mgType, temp_r18) == 0) {
+        if (GWMGListGet() == 2 || ++var_r21 > 200 || BoardMGSetupPlaySearch(mgType, temp_r18) == 0) {
             var_r22 = 0;
             for (var_r29 = 0; var_r29 < var_r30; var_r29++) {
-                if (temp_r20 == activeMG[var_r29].unk_04) {
+                if (temp_r23 == activeMG[var_r29].unk_02) {
                     var_r22 = 1;
                     break;
                 }
@@ -485,7 +538,7 @@ static s32 GetMGType(void) {
             }
             do {
                 var_r31 = BoardRandMod(4);
-            } while (GWPlayer[var_r31].color != 3);
+            } while (GWPlayer[var_r31].color != 3 && GWPlayer[var_r31].color != 0);
             GWPlayer[var_r31].color = var_r29;
             if (var_r29 == 1) {
                 var_r29 = 2;
@@ -493,7 +546,7 @@ static s32 GetMGType(void) {
                 var_r29 = 1;
             }
             for (var_r31 = 0; var_r31 < 4; var_r31++) {
-                if (GWPlayer[var_r31].color == 3) {
+                if (GWPlayer[var_r31].color == 3 || GWPlayer[var_r31].color == 0) {
                     GWPlayer[var_r31].color = var_r29;
                 }
             }

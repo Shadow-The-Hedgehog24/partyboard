@@ -1,0 +1,1359 @@
+#ifndef MP7RECOMP_H
+#define MP7RECOMP_H
+
+#include "port/ppc_thunks.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void Mp7PpcRuntimeStart(void);
+uint32_t Mp7Thunk_Mp7QuatNormalize(RARGS);
+
+uint32_t Mp7Thunk_CharAttrGet(RARGS);
+uint32_t Mp7Thunk_CharEffectSmokeCreateScale(RARGS);
+uint32_t Mp7Thunk_CharFXPlayPan(RARGS);
+uint32_t Mp7Thunk_CharModelAttrReset(RARGS);
+uint32_t Mp7Thunk_CharModelAttrSet(RARGS);
+uint32_t Mp7Thunk_CharModelCryCreate(RARGS);
+uint32_t Mp7Thunk_CharModelHeightGet(RARGS);
+uint32_t Mp7Thunk_CharModelLandDustCreate(RARGS);
+uint32_t Mp7Thunk_CharModelLandDustCreateStep(RARGS);
+uint32_t Mp7Thunk_CharModelMotListCreate(RARGS);
+uint32_t Mp7Thunk_CharModelStepSet(RARGS);
+uint32_t Mp7Thunk_CharModelVoiceFlagSet(RARGS);
+uint32_t Mp7Thunk_CharMotionUpdateSet(RARGS);
+uint32_t Mp7Thunk_ColMapActorExec(RARGS);
+uint32_t Mp7Thunk_ColMapActorGet(RARGS);
+uint32_t Mp7Thunk_ColMapActorGetSafe(RARGS);
+uint32_t Mp7Thunk_ColMapActorParamSet(RARGS);
+uint32_t Mp7Thunk_ColMapActorPosGet(RARGS);
+uint32_t Mp7Thunk_ColMapActorPosSet(RARGS);
+uint32_t Mp7Thunk_ColMapAttrParamGet(RARGS);
+uint32_t Mp7Thunk_ColMapAttrParamSet(RARGS);
+uint32_t Mp7Thunk_ColMapClear(RARGS);
+uint32_t Mp7Thunk_ColMapInit(RARGS);
+uint32_t Mp7Thunk_ColMapKill(RARGS);
+uint32_t Mp7Thunk_ColMapMaskGet(RARGS);
+uint32_t Mp7Thunk_ColMapMaskSet(RARGS);
+uint32_t Mp7Thunk_ColMapPolyGet(RARGS);
+uint32_t Mp7Thunk_Dc8LLightParamGet(RARGS);
+uint32_t Mp7Thunk_Dc8ModelMtxGet(RARGS);
+uint32_t Mp7Thunk_Dc8ModelObjPtrDraw(RARGS);
+uint32_t Mp7Thunk_Dc8MotionAttrSet(RARGS);
+uint32_t Mp7Thunk_Dc8ShadowMapObjReset(RARGS);
+uint32_t Mp7Thunk_GMesClose(RARGS);
+uint32_t Mp7Thunk_GMesCreate(RARGS);
+uint32_t Mp7Thunk_GMesKill(RARGS);
+uint32_t Mp7Thunk_GMesStatGet(RARGS);
+uint32_t Mp7Thunk_GWMgRecordGet(RARGS);
+uint32_t Mp7Thunk_GWMgRecordSet(RARGS);
+uint32_t Mp7Thunk_Hu3DBloomFadeSet(RARGS);
+uint32_t Mp7Thunk_Hu3DBloomPowerSet(RARGS);
+uint32_t Mp7Thunk_Hu3DBloomSet(RARGS);
+uint32_t Mp7Thunk_Hu3DCameraPerspectiveGet(RARGS);
+uint32_t Mp7Thunk_Hu3DFbCopyExec(RARGS);
+uint32_t Mp7Thunk_Hu3DGLightParamGet(RARGS);
+uint32_t Mp7Thunk_Hu3DModelLightBitReset(RARGS);
+uint32_t Mp7Thunk_Hu3DModelLightIdGet(RARGS);
+uint32_t Mp7Thunk_Hu3DModelMtxSet(RARGS);
+uint32_t Mp7Thunk_Hu3DModelShadowMapReset(RARGS);
+uint32_t Mp7Thunk_Hu3DMotionAttrSet(RARGS);
+uint32_t Mp7Thunk_Hu3DMotionClusterSpeedSet(RARGS);
+uint32_t Mp7Thunk_Hu3DMotionClusterTimeSet(RARGS);
+uint32_t Mp7Thunk_Hu3DMotionOverlayEndCheck(RARGS);
+uint32_t Mp7Thunk_Hu3DMotionOverlayMaxTimeGet(RARGS);
+uint32_t Mp7Thunk_Hu3DMotionShapeTimeGet(RARGS);
+uint32_t Mp7Thunk_Hu3DObjHiliteMapSet(RARGS);
+uint32_t Mp7Thunk_Hu3DParManLayerSet(RARGS);
+uint32_t Mp7Thunk_Hu3DShadowColSet(RARGS);
+uint32_t Mp7Thunk_Hu3DShadowMultiColSet(RARGS);
+uint32_t Mp7Thunk_Hu3DShadowMultiCreate(RARGS);
+uint32_t Mp7Thunk_Hu3DShadowMultiPosSet(RARGS);
+uint32_t Mp7Thunk_Hu3DShadowMultiTPLvlSet(RARGS);
+uint32_t Mp7Thunk_Hu3DTexLoad(RARGS);
+uint32_t Mp7Thunk_HuAudFXPlayPan(RARGS);
+uint32_t Mp7Thunk_HuAudSStreamPauseFadeOut(RARGS);
+uint32_t Mp7Thunk_HuMCButtonGet(RARGS);
+uint32_t Mp7Thunk_HuMCClose(RARGS);
+uint32_t Mp7Thunk_HuMCConfThresholdSet(RARGS);
+uint32_t Mp7Thunk_HuMCContextCallbackSet(RARGS);
+uint32_t Mp7Thunk_HuMCContextCreate(RARGS);
+uint32_t Mp7Thunk_HuMCContextKill(RARGS);
+uint32_t Mp7Thunk_HuMCInit(RARGS);
+uint32_t Mp7Thunk_HuMCListenerCreate(RARGS);
+uint32_t Mp7Thunk_HuMCListenerKill(RARGS);
+uint32_t Mp7Thunk_HuMCMicGet(RARGS);
+uint32_t Mp7Thunk_HuMCProbe(RARGS);
+uint32_t Mp7Thunk_HuMCResponseGet(RARGS);
+uint32_t Mp7Thunk_HuMCSelWinCreate(RARGS);
+uint32_t Mp7Thunk_HuMCSelWinItemSet(RARGS);
+uint32_t Mp7Thunk_HuMCSelWinKill(RARGS);
+uint32_t Mp7Thunk_HuMCSessionClose(RARGS);
+uint32_t Mp7Thunk_HuMCSessionSet(RARGS);
+uint32_t Mp7Thunk_HuMCThreadPriSet(RARGS);
+uint32_t Mp7Thunk_HuSprGrpAttrReset(RARGS);
+uint32_t Mp7Thunk_HuSprGrpAttrSet(RARGS);
+uint32_t Mp7Thunk_HuWinActivePadSet(RARGS);
+uint32_t Mp7Thunk_HuWinExClose(RARGS);
+uint32_t Mp7Thunk_HuWinExCreateFrame(RARGS);
+uint32_t Mp7Thunk_HuWinExKill(RARGS);
+uint32_t Mp7Thunk_HuWinExOpen(RARGS);
+uint32_t Mp7Thunk_HuWinMesMaxNumGet(RARGS);
+uint32_t Mp7Thunk_MgActorAltColSet(RARGS);
+uint32_t Mp7Thunk_MgActorColAttrReset(RARGS);
+uint32_t Mp7Thunk_MgActorColAttrSet(RARGS);
+uint32_t Mp7Thunk_MgActorColCodeSet(RARGS);
+uint32_t Mp7Thunk_MgActorColMapAttrParamGet(RARGS);
+uint32_t Mp7Thunk_MgActorColMapAttrParamSet(RARGS);
+uint32_t Mp7Thunk_MgActorColMapInit(RARGS);
+uint32_t Mp7Thunk_MgActorColMapMaskSet(RARGS);
+uint32_t Mp7Thunk_MgActorColMapPolyGet(RARGS);
+uint32_t Mp7Thunk_MgActorColMaskSet(RARGS);
+uint32_t Mp7Thunk_MgActorColNormalSet(RARGS);
+uint32_t Mp7Thunk_MgActorCreate(RARGS);
+uint32_t Mp7Thunk_MgActorExec(RARGS);
+uint32_t Mp7Thunk_MgActorGravitySet(RARGS);
+uint32_t Mp7Thunk_MgActorModeSet(RARGS);
+uint32_t Mp7Thunk_MgActorObjectSetup(RARGS);
+uint32_t Mp7Thunk_MgActorPosGet(RARGS);
+uint32_t Mp7Thunk_MgActorPosSet(RARGS);
+uint32_t Mp7Thunk_MgActorPosSetHit(RARGS);
+uint32_t Mp7Thunk_MgActorPosSetRaw(RARGS);
+uint32_t Mp7Thunk_MgActorRotYGet(RARGS);
+uint32_t Mp7Thunk_MgActorRotYSet(RARGS);
+uint32_t Mp7Thunk_MgActorVecChase(RARGS);
+uint32_t Mp7Thunk_MgActorVecChaseAlways(RARGS);
+uint32_t Mp7Thunk_MgActorVelSet(RARGS);
+uint32_t Mp7Thunk_MgActorVelYSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerAttrCheck(RARGS);
+uint32_t Mp7Thunk_MgPlayerAttrReset(RARGS);
+uint32_t Mp7Thunk_MgPlayerAttrSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerColAttrCheck(RARGS);
+uint32_t Mp7Thunk_MgPlayerColAttrSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerColDisable(RARGS);
+uint32_t Mp7Thunk_MgPlayerComStkOff(RARGS);
+uint32_t Mp7Thunk_MgPlayerComStkOn(RARGS);
+uint32_t Mp7Thunk_MgPlayerCreate(RARGS);
+uint32_t Mp7Thunk_MgPlayerDespawn(RARGS);
+uint32_t Mp7Thunk_MgPlayerDespawnSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerHitModeSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerModeAttrCheck(RARGS);
+uint32_t Mp7Thunk_MgPlayerModeAttrReset(RARGS);
+uint32_t Mp7Thunk_MgPlayerModeAttrSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerModeFuncSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerModeSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerPadSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerSpawn(RARGS);
+uint32_t Mp7Thunk_MgPlayerSpawnSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerStunSet(RARGS);
+uint32_t Mp7Thunk_MgPlayerVibrateCreate(RARGS);
+uint32_t Mp7Thunk_MgPlayerVibrateKill(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxCharColorSet(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxColorSet(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxCreate(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxCreateChar(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxCreateCharMulti(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxDispSet(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxKill(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxPosSet(RARGS);
+uint32_t Mp7Thunk_MgScoreBoxTPLvlSet(RARGS);
+uint32_t Mp7Thunk_MgScoreColorSet(RARGS);
+uint32_t Mp7Thunk_MgScoreCreate(RARGS);
+uint32_t Mp7Thunk_MgScoreDigitNumSet(RARGS);
+uint32_t Mp7Thunk_MgScoreDigitScaleSet(RARGS);
+uint32_t Mp7Thunk_MgScoreDigitWidthSet(RARGS);
+uint32_t Mp7Thunk_MgScoreDispOff(RARGS);
+uint32_t Mp7Thunk_MgScoreDispOn(RARGS);
+uint32_t Mp7Thunk_MgScoreInit(RARGS);
+uint32_t Mp7Thunk_MgScoreKill(RARGS);
+uint32_t Mp7Thunk_MgScorePosSet(RARGS);
+uint32_t Mp7Thunk_MgScorePriSet(RARGS);
+uint32_t Mp7Thunk_MgScoreScaleSet(RARGS);
+uint32_t Mp7Thunk_MgScoreSpeedSet(RARGS);
+uint32_t Mp7Thunk_MgScoreTPLvlSet(RARGS);
+uint32_t Mp7Thunk_MgScoreUnitSet(RARGS);
+uint32_t Mp7Thunk_MgScoreValueIntSet(RARGS);
+uint32_t Mp7Thunk_MgScoreValueNowSet(RARGS);
+uint32_t Mp7Thunk_MgScoreValueSet(RARGS);
+uint32_t Mp7Thunk_MgSeqCreate(RARGS);
+uint32_t Mp7Thunk_MgSeqDrawSet(RARGS);
+uint32_t Mp7Thunk_MgSeqFrameNoGet(RARGS);
+uint32_t Mp7Thunk_MgSeqFrameNoSet(RARGS);
+uint32_t Mp7Thunk_MgSeqModeChangeOff(RARGS);
+uint32_t Mp7Thunk_MgSeqModeChangeOn(RARGS);
+uint32_t Mp7Thunk_MgSeqModeGet(RARGS);
+uint32_t Mp7Thunk_MgSeqModeHookAdd(RARGS);
+uint32_t Mp7Thunk_MgSeqModeNext(RARGS);
+uint32_t Mp7Thunk_MgSeqModeSet(RARGS);
+uint32_t Mp7Thunk_MgSeqRecordSet(RARGS);
+uint32_t Mp7Thunk_MgSeqTimerGMesIDGet(RARGS);
+uint32_t Mp7Thunk_MgSeqTimerValueGet(RARGS);
+uint32_t Mp7Thunk_MgSeqWinSet(RARGS);
+uint32_t Mp7Thunk_MgTimerBackColorSet(RARGS);
+uint32_t Mp7Thunk_MgTimerColorSet(RARGS);
+uint32_t Mp7Thunk_MgTimerCreate(RARGS);
+uint32_t Mp7Thunk_MgTimerDoneCheck(RARGS);
+uint32_t Mp7Thunk_MgTimerKill(RARGS);
+uint32_t Mp7Thunk_MgTimerModeOffSet(RARGS);
+uint32_t Mp7Thunk_MgTimerModeOnSet(RARGS);
+uint32_t Mp7Thunk_MgTimerParamSet(RARGS);
+uint32_t Mp7Thunk_MgTimerPosSet(RARGS);
+uint32_t Mp7Thunk_MgTimerRecordDispOff(RARGS);
+uint32_t Mp7Thunk_MgTimerRecordDispOn(RARGS);
+uint32_t Mp7Thunk_MgTimerRecordSet(RARGS);
+uint32_t Mp7Thunk_MgTimerValueGet(RARGS);
+uint32_t Mp7Thunk_Mp7CameraCreate(RARGS);
+uint32_t Mp7Thunk_Mp7CameraPosGet(RARGS);
+uint32_t Mp7Thunk_Mp7CharModelCreate(RARGS);
+uint32_t Mp7Thunk_Mp7CharMotionCreate(RARGS);
+uint32_t Mp7Thunk_Mp7EspEntry(RARGS);
+uint32_t Mp7Thunk_Mp7HuAudBGMPlay(RARGS);
+uint32_t Mp7Thunk_Mp7HuAudFXPlay(RARGS);
+uint32_t Mp7Thunk_Mp7HuAudFXPlayVolPan(RARGS);
+uint32_t Mp7Thunk_Mp7HuAudSStreamPlay(RARGS);
+uint32_t Mp7Thunk_Mp7HuAudSndGrpSet(RARGS);
+uint32_t Mp7Thunk_Mp7MicWinExCreate(RARGS);
+uint32_t Mp7Thunk_Mp7MicWinInit(RARGS);
+uint32_t Mp7Thunk_Mp7MicWinInsertMesSet(RARGS);
+uint32_t Mp7Thunk_Mp7MicWinMesMaxSizeGet(RARGS);
+uint32_t Mp7Thunk_Mp7MicWinMesSet(RARGS);
+uint32_t Mp7Thunk_Mp7ModelPosGet(RARGS);
+uint32_t Mp7Thunk_Mp7ModelRotGet(RARGS);
+uint32_t Mp7Thunk_Mp7MotionEndCheck(RARGS);
+uint32_t Mp7Thunk_Mp7MotionKill(RARGS);
+uint32_t Mp7Thunk_Mp7MotionSet(RARGS);
+uint32_t Mp7Thunk_Mp7ParticleColSet(RARGS);
+uint32_t Mp7Thunk_Mp7ParticleCreate(RARGS);
+uint32_t Mp7Thunk_Mp7ParticleScaleSet(RARGS);
+uint32_t Mp7Thunk_Mp7ParticleTPLvlSet(RARGS);
+uint32_t Mp7Thunk_Mp7ParticleZRotSet(RARGS);
+uint32_t Mp7Thunk_Mp7WipeCheckEnd(RARGS);
+uint32_t Mp7Thunk__CharFXPlay(RARGS);
+uint32_t Mp7Thunk___msl_assertion_failed(RARGS);
+uint32_t Mp7Thunk_exp(RARGS);
+uint32_t Mp7Thunk_fn_800821B0(RARGS);
+uint32_t Mp7Thunk_fn_800F6464(RARGS);
+uint32_t Mp7Thunk_omCameraViewCheck(RARGS);
+uint32_t Mp7Thunk_omCameraViewMove(RARGS);
+uint32_t Mp7Thunk_omCameraViewMoveMulti(RARGS);
+uint32_t Mp7Thunk_omCameraViewSet(RARGS);
+uint32_t Mp7Thunk_omCameraViewSetMulti(RARGS);
+uint32_t Mp7G_CharAttrGet(RARGS);
+uint32_t Mp7G_CharFXPlay(RARGS);
+uint32_t Mp7G_CharFXPlayPan(RARGS);
+uint32_t Mp7G_CharFXPlayPos(RARGS);
+uint32_t Mp7G_CharModelAttrReset(RARGS);
+uint32_t Mp7G_CharModelAttrSet(RARGS);
+uint32_t Mp7G_CharModelCryCreate(RARGS);
+uint32_t Mp7G_CharModelHeightGet(RARGS);
+uint32_t Mp7G_CharModelHitCreate(RARGS);
+uint32_t Mp7G_CharModelHookDustCreate(RARGS);
+uint32_t Mp7G_CharModelItemHookGet(RARGS);
+uint32_t Mp7G_CharModelKill(RARGS);
+uint32_t Mp7G_CharModelLandDustCreate(RARGS);
+uint32_t Mp7G_CharModelLandDustCreateStep(RARGS);
+uint32_t Mp7G_CharModelMotListCreate(RARGS);
+uint32_t Mp7G_CharModelStepSet(RARGS);
+uint32_t Mp7G_CharModelVoiceFlagSet(RARGS);
+uint32_t Mp7G_CharMotionDataClose(RARGS);
+uint32_t Mp7G_CharMotionEndCheck(RARGS);
+uint32_t Mp7G_CharMotionKill(RARGS);
+uint32_t Mp7G_CharMotionMaxTimeGet(RARGS);
+uint32_t Mp7G_CharMotionSet(RARGS);
+uint32_t Mp7G_CharMotionShiftIDGet(RARGS);
+uint32_t Mp7G_CharMotionShiftSet(RARGS);
+uint32_t Mp7G_CharMotionShiftTimeGet(RARGS);
+uint32_t Mp7G_CharMotionSpeedSet(RARGS);
+uint32_t Mp7G_CharMotionTimeGet(RARGS);
+uint32_t Mp7G_CharMotionTimeSet(RARGS);
+uint32_t Mp7G_CharMotionUpdateSet(RARGS);
+uint32_t Mp7G_CharMotionVoiceOnSet(RARGS);
+uint32_t Mp7G_MgSeqWinSet(RARGS);
+uint32_t Mp7G_Mp7CharModelCreate(RARGS);
+uint32_t Mp7G_Mp7CharMotionCreate(RARGS);
+uint32_t Mp7G__CharFXPlay(RARGS);
+
+#define CharAttrGet Mp7G_CharAttrGet
+#define CharFXPlay Mp7G_CharFXPlay
+#define CharFXPlayPan Mp7G_CharFXPlayPan
+#define CharFXPlayPos Mp7G_CharFXPlayPos
+#define CharModelAttrReset Mp7G_CharModelAttrReset
+#define CharModelAttrSet Mp7G_CharModelAttrSet
+#define CharModelCryCreate Mp7G_CharModelCryCreate
+#define CharModelHeightGet Mp7G_CharModelHeightGet
+#define CharModelHitCreate Mp7G_CharModelHitCreate
+#define CharModelHookDustCreate Mp7G_CharModelHookDustCreate
+#define CharModelItemHookGet Mp7G_CharModelItemHookGet
+#define CharModelKill Mp7G_CharModelKill
+#define CharModelLandDustCreate Mp7G_CharModelLandDustCreate
+#define CharModelLandDustCreateStep Mp7G_CharModelLandDustCreateStep
+#define CharModelMotListCreate Mp7G_CharModelMotListCreate
+#define CharModelStepSet Mp7G_CharModelStepSet
+#define CharModelVoiceFlagSet Mp7G_CharModelVoiceFlagSet
+#define CharMotionDataClose Mp7G_CharMotionDataClose
+#define CharMotionEndCheck Mp7G_CharMotionEndCheck
+#define CharMotionKill Mp7G_CharMotionKill
+#define CharMotionMaxTimeGet Mp7G_CharMotionMaxTimeGet
+#define CharMotionSet Mp7G_CharMotionSet
+#define CharMotionShiftIDGet Mp7G_CharMotionShiftIDGet
+#define CharMotionShiftSet Mp7G_CharMotionShiftSet
+#define CharMotionShiftTimeGet Mp7G_CharMotionShiftTimeGet
+#define CharMotionSpeedSet Mp7G_CharMotionSpeedSet
+#define CharMotionTimeGet Mp7G_CharMotionTimeGet
+#define CharMotionTimeSet Mp7G_CharMotionTimeSet
+#define CharMotionUpdateSet Mp7G_CharMotionUpdateSet
+#define CharMotionVoiceOnSet Mp7G_CharMotionVoiceOnSet
+#define Hu3DCameraCreate Mp7Thunk_Mp7CameraCreate
+#define Hu3DMotionEndCheck Mp7Thunk_Mp7MotionEndCheck
+#define Hu3DMotionKill Mp7Thunk_Mp7MotionKill
+#define Hu3DMotionSet Mp7Thunk_Mp7MotionSet
+#define Hu3DParticleColSet Mp7Thunk_Mp7ParticleColSet
+#define Hu3DParticleCreate Mp7Thunk_Mp7ParticleCreate
+#define Hu3DParticleScaleSet Mp7Thunk_Mp7ParticleScaleSet
+#define Hu3DParticleTPLvlSet Mp7Thunk_Mp7ParticleTPLvlSet
+#define Hu3DParticleZRotSet Mp7Thunk_Mp7ParticleZRotSet
+#define MgSeqWinSet Mp7G_MgSeqWinSet
+#define Mp7CharModelCreate Mp7G_Mp7CharModelCreate
+#define Mp7CharMotionCreate Mp7G_Mp7CharMotionCreate
+#define _CharFXPlay Mp7G__CharFXPlay
+#define CharEffectSmokeCreateScale Mp7Thunk_CharEffectSmokeCreateScale
+#define ColMapActorExec Mp7Thunk_ColMapActorExec
+#define ColMapActorGet Mp7Thunk_ColMapActorGet
+#define ColMapActorGetSafe Mp7Thunk_ColMapActorGetSafe
+#define ColMapActorParamSet Mp7Thunk_ColMapActorParamSet
+#define ColMapActorPosGet Mp7Thunk_ColMapActorPosGet
+#define ColMapActorPosSet Mp7Thunk_ColMapActorPosSet
+#define ColMapAttrParamGet Mp7Thunk_ColMapAttrParamGet
+#define ColMapAttrParamSet Mp7Thunk_ColMapAttrParamSet
+#define ColMapClear Mp7Thunk_ColMapClear
+#define ColMapInit Mp7Thunk_ColMapInit
+#define ColMapKill Mp7Thunk_ColMapKill
+#define ColMapMaskGet Mp7Thunk_ColMapMaskGet
+#define ColMapMaskSet Mp7Thunk_ColMapMaskSet
+#define ColMapPolyGet Mp7Thunk_ColMapPolyGet
+#define Dc8LLightParamGet Mp7Thunk_Dc8LLightParamGet
+#define Dc8ModelMtxGet Mp7Thunk_Dc8ModelMtxGet
+#define Dc8ModelObjPtrDraw Mp7Thunk_Dc8ModelObjPtrDraw
+#define Dc8MotionAttrSet Mp7Thunk_Dc8MotionAttrSet
+#define Dc8ShadowMapObjReset Mp7Thunk_Dc8ShadowMapObjReset
+#define GMesClose Mp7Thunk_GMesClose
+#define GMesCreate Mp7Thunk_GMesCreate
+#define GMesKill Mp7Thunk_GMesKill
+#define GMesStatGet Mp7Thunk_GMesStatGet
+#define GWMgRecordGet Mp7Thunk_GWMgRecordGet
+#define GWMgRecordSet Mp7Thunk_GWMgRecordSet
+#define Hu3DBloomFadeSet Mp7Thunk_Hu3DBloomFadeSet
+#define Hu3DBloomPowerSet Mp7Thunk_Hu3DBloomPowerSet
+#define Hu3DBloomSet Mp7Thunk_Hu3DBloomSet
+#define Hu3DCameraPerspectiveGet Mp7Thunk_Hu3DCameraPerspectiveGet
+#define Hu3DFbCopyExec Mp7Thunk_Hu3DFbCopyExec
+#define Hu3DGLightParamGet Mp7Thunk_Hu3DGLightParamGet
+#define Hu3DModelLightBitReset Mp7Thunk_Hu3DModelLightBitReset
+#define Hu3DModelLightIdGet Mp7Thunk_Hu3DModelLightIdGet
+#define Hu3DModelMtxSet Mp7Thunk_Hu3DModelMtxSet
+#define Hu3DModelShadowMapReset Mp7Thunk_Hu3DModelShadowMapReset
+#define Hu3DMotionAttrSet Mp7Thunk_Hu3DMotionAttrSet
+#define Hu3DMotionClusterSpeedSet Mp7Thunk_Hu3DMotionClusterSpeedSet
+#define Hu3DMotionClusterTimeSet Mp7Thunk_Hu3DMotionClusterTimeSet
+#define Hu3DMotionOverlayEndCheck Mp7Thunk_Hu3DMotionOverlayEndCheck
+#define Hu3DMotionOverlayMaxTimeGet Mp7Thunk_Hu3DMotionOverlayMaxTimeGet
+#define Hu3DMotionShapeTimeGet Mp7Thunk_Hu3DMotionShapeTimeGet
+#define Hu3DObjHiliteMapSet Mp7Thunk_Hu3DObjHiliteMapSet
+#define Hu3DParManLayerSet Mp7Thunk_Hu3DParManLayerSet
+#define Hu3DShadowColSet Mp7Thunk_Hu3DShadowColSet
+#define Hu3DShadowMultiColSet Mp7Thunk_Hu3DShadowMultiColSet
+#define Hu3DShadowMultiCreate Mp7Thunk_Hu3DShadowMultiCreate
+#define Hu3DShadowMultiPosSet Mp7Thunk_Hu3DShadowMultiPosSet
+#define Hu3DShadowMultiTPLvlSet Mp7Thunk_Hu3DShadowMultiTPLvlSet
+#define Hu3DTexLoad Mp7Thunk_Hu3DTexLoad
+#define HuAudFXPlayPan Mp7Thunk_HuAudFXPlayPan
+#define HuAudSStreamPauseFadeOut Mp7Thunk_HuAudSStreamPauseFadeOut
+#define HuMCButtonGet Mp7Thunk_HuMCButtonGet
+#define HuMCClose Mp7Thunk_HuMCClose
+#define HuMCConfThresholdSet Mp7Thunk_HuMCConfThresholdSet
+#define HuMCContextCallbackSet Mp7Thunk_HuMCContextCallbackSet
+#define HuMCContextCreate Mp7Thunk_HuMCContextCreate
+#define HuMCContextKill Mp7Thunk_HuMCContextKill
+#define HuMCInit Mp7Thunk_HuMCInit
+#define HuMCListenerCreate Mp7Thunk_HuMCListenerCreate
+#define HuMCListenerKill Mp7Thunk_HuMCListenerKill
+#define HuMCMicGet Mp7Thunk_HuMCMicGet
+#define HuMCProbe Mp7Thunk_HuMCProbe
+#define HuMCResponseGet Mp7Thunk_HuMCResponseGet
+#define HuMCSelWinCreate Mp7Thunk_HuMCSelWinCreate
+#define HuMCSelWinItemSet Mp7Thunk_HuMCSelWinItemSet
+#define HuMCSelWinKill Mp7Thunk_HuMCSelWinKill
+#define HuMCSessionClose Mp7Thunk_HuMCSessionClose
+#define HuMCSessionSet Mp7Thunk_HuMCSessionSet
+#define HuMCThreadPriSet Mp7Thunk_HuMCThreadPriSet
+#define HuSprGrpAttrReset Mp7Thunk_HuSprGrpAttrReset
+#define HuSprGrpAttrSet Mp7Thunk_HuSprGrpAttrSet
+#define HuWinActivePadSet Mp7Thunk_HuWinActivePadSet
+#define HuWinExClose Mp7Thunk_HuWinExClose
+#define HuWinExCreateFrame Mp7Thunk_HuWinExCreateFrame
+#define HuWinExKill Mp7Thunk_HuWinExKill
+#define HuWinExOpen Mp7Thunk_HuWinExOpen
+#define HuWinMesMaxNumGet Mp7Thunk_HuWinMesMaxNumGet
+#define MgActorAltColSet Mp7Thunk_MgActorAltColSet
+#define MgActorColAttrReset Mp7Thunk_MgActorColAttrReset
+#define MgActorColAttrSet Mp7Thunk_MgActorColAttrSet
+#define MgActorColCodeSet Mp7Thunk_MgActorColCodeSet
+#define MgActorColMapAttrParamGet Mp7Thunk_MgActorColMapAttrParamGet
+#define MgActorColMapAttrParamSet Mp7Thunk_MgActorColMapAttrParamSet
+#define MgActorColMapInit Mp7Thunk_MgActorColMapInit
+#define MgActorColMapMaskSet Mp7Thunk_MgActorColMapMaskSet
+#define MgActorColMapPolyGet Mp7Thunk_MgActorColMapPolyGet
+#define MgActorColMaskSet Mp7Thunk_MgActorColMaskSet
+#define MgActorColNormalSet Mp7Thunk_MgActorColNormalSet
+#define MgActorCreate Mp7Thunk_MgActorCreate
+#define MgActorExec Mp7Thunk_MgActorExec
+#define MgActorGravitySet Mp7Thunk_MgActorGravitySet
+#define MgActorModeSet Mp7Thunk_MgActorModeSet
+#define MgActorObjectSetup Mp7Thunk_MgActorObjectSetup
+#define MgActorPosGet Mp7Thunk_MgActorPosGet
+#define MgActorPosSet Mp7Thunk_MgActorPosSet
+#define MgActorPosSetHit Mp7Thunk_MgActorPosSetHit
+#define MgActorPosSetRaw Mp7Thunk_MgActorPosSetRaw
+#define MgActorRotYGet Mp7Thunk_MgActorRotYGet
+#define MgActorRotYSet Mp7Thunk_MgActorRotYSet
+#define MgActorVecChase Mp7Thunk_MgActorVecChase
+#define MgActorVecChaseAlways Mp7Thunk_MgActorVecChaseAlways
+#define MgActorVelSet Mp7Thunk_MgActorVelSet
+#define MgActorVelYSet Mp7Thunk_MgActorVelYSet
+#define MgPlayerAttrCheck Mp7Thunk_MgPlayerAttrCheck
+#define MgPlayerAttrReset Mp7Thunk_MgPlayerAttrReset
+#define MgPlayerAttrSet Mp7Thunk_MgPlayerAttrSet
+#define MgPlayerColAttrCheck Mp7Thunk_MgPlayerColAttrCheck
+#define MgPlayerColAttrSet Mp7Thunk_MgPlayerColAttrSet
+#define MgPlayerColDisable Mp7Thunk_MgPlayerColDisable
+#define MgPlayerComStkOff Mp7Thunk_MgPlayerComStkOff
+#define MgPlayerComStkOn Mp7Thunk_MgPlayerComStkOn
+#define MgPlayerCreate Mp7Thunk_MgPlayerCreate
+#define MgPlayerDespawn Mp7Thunk_MgPlayerDespawn
+#define MgPlayerDespawnSet Mp7Thunk_MgPlayerDespawnSet
+#define MgPlayerHitModeSet Mp7Thunk_MgPlayerHitModeSet
+#define MgPlayerModeAttrCheck Mp7Thunk_MgPlayerModeAttrCheck
+#define MgPlayerModeAttrReset Mp7Thunk_MgPlayerModeAttrReset
+#define MgPlayerModeAttrSet Mp7Thunk_MgPlayerModeAttrSet
+#define MgPlayerModeFuncSet Mp7Thunk_MgPlayerModeFuncSet
+#define MgPlayerModeSet Mp7Thunk_MgPlayerModeSet
+#define MgPlayerPadSet Mp7Thunk_MgPlayerPadSet
+#define MgPlayerSpawn Mp7Thunk_MgPlayerSpawn
+#define MgPlayerSpawnSet Mp7Thunk_MgPlayerSpawnSet
+#define MgPlayerStunSet Mp7Thunk_MgPlayerStunSet
+#define MgPlayerVibrateCreate Mp7Thunk_MgPlayerVibrateCreate
+#define MgPlayerVibrateKill Mp7Thunk_MgPlayerVibrateKill
+#define MgScoreBoxCharColorSet Mp7Thunk_MgScoreBoxCharColorSet
+#define MgScoreBoxColorSet Mp7Thunk_MgScoreBoxColorSet
+#define MgScoreBoxCreate Mp7Thunk_MgScoreBoxCreate
+#define MgScoreBoxCreateChar Mp7Thunk_MgScoreBoxCreateChar
+#define MgScoreBoxCreateCharMulti Mp7Thunk_MgScoreBoxCreateCharMulti
+#define MgScoreBoxDispSet Mp7Thunk_MgScoreBoxDispSet
+#define MgScoreBoxKill Mp7Thunk_MgScoreBoxKill
+#define MgScoreBoxPosSet Mp7Thunk_MgScoreBoxPosSet
+#define MgScoreBoxTPLvlSet Mp7Thunk_MgScoreBoxTPLvlSet
+#define MgScoreColorSet Mp7Thunk_MgScoreColorSet
+#define MgScoreCreate Mp7Thunk_MgScoreCreate
+#define MgScoreDigitNumSet Mp7Thunk_MgScoreDigitNumSet
+#define MgScoreDigitScaleSet Mp7Thunk_MgScoreDigitScaleSet
+#define MgScoreDigitWidthSet Mp7Thunk_MgScoreDigitWidthSet
+#define MgScoreDispOff Mp7Thunk_MgScoreDispOff
+#define MgScoreDispOn Mp7Thunk_MgScoreDispOn
+#define MgScoreInit Mp7Thunk_MgScoreInit
+#define MgScoreKill Mp7Thunk_MgScoreKill
+#define MgScorePosSet Mp7Thunk_MgScorePosSet
+#define MgScorePriSet Mp7Thunk_MgScorePriSet
+#define MgScoreScaleSet Mp7Thunk_MgScoreScaleSet
+#define MgScoreSpeedSet Mp7Thunk_MgScoreSpeedSet
+#define MgScoreTPLvlSet Mp7Thunk_MgScoreTPLvlSet
+#define MgScoreUnitSet Mp7Thunk_MgScoreUnitSet
+#define MgScoreValueIntSet Mp7Thunk_MgScoreValueIntSet
+#define MgScoreValueNowSet Mp7Thunk_MgScoreValueNowSet
+#define MgScoreValueSet Mp7Thunk_MgScoreValueSet
+#define MgSeqCreate Mp7Thunk_MgSeqCreate
+#define MgSeqDrawSet Mp7Thunk_MgSeqDrawSet
+#define MgSeqFrameNoGet Mp7Thunk_MgSeqFrameNoGet
+#define MgSeqFrameNoSet Mp7Thunk_MgSeqFrameNoSet
+#define MgSeqModeChangeOff Mp7Thunk_MgSeqModeChangeOff
+#define MgSeqModeChangeOn Mp7Thunk_MgSeqModeChangeOn
+#define MgSeqModeGet Mp7Thunk_MgSeqModeGet
+#define MgSeqModeHookAdd Mp7Thunk_MgSeqModeHookAdd
+#define MgSeqModeNext Mp7Thunk_MgSeqModeNext
+#define MgSeqModeSet Mp7Thunk_MgSeqModeSet
+#define MgSeqRecordSet Mp7Thunk_MgSeqRecordSet
+#define MgSeqTimerGMesIDGet Mp7Thunk_MgSeqTimerGMesIDGet
+#define MgSeqTimerValueGet Mp7Thunk_MgSeqTimerValueGet
+#define MgTimerBackColorSet Mp7Thunk_MgTimerBackColorSet
+#define MgTimerColorSet Mp7Thunk_MgTimerColorSet
+#define MgTimerCreate Mp7Thunk_MgTimerCreate
+#define MgTimerDoneCheck Mp7Thunk_MgTimerDoneCheck
+#define MgTimerKill Mp7Thunk_MgTimerKill
+#define MgTimerModeOffSet Mp7Thunk_MgTimerModeOffSet
+#define MgTimerModeOnSet Mp7Thunk_MgTimerModeOnSet
+#define MgTimerParamSet Mp7Thunk_MgTimerParamSet
+#define MgTimerPosSet Mp7Thunk_MgTimerPosSet
+#define MgTimerRecordDispOff Mp7Thunk_MgTimerRecordDispOff
+#define MgTimerRecordDispOn Mp7Thunk_MgTimerRecordDispOn
+#define MgTimerRecordSet Mp7Thunk_MgTimerRecordSet
+#define MgTimerValueGet Mp7Thunk_MgTimerValueGet
+#define Mp7CameraCreate Mp7Thunk_Mp7CameraCreate
+#define Mp7CameraPosGet Mp7Thunk_Mp7CameraPosGet
+#define Mp7EspEntry Mp7Thunk_Mp7EspEntry
+#define Mp7HuAudBGMPlay Mp7Thunk_Mp7HuAudBGMPlay
+#define Mp7HuAudFXPlay Mp7Thunk_Mp7HuAudFXPlay
+#define Mp7HuAudFXPlayVolPan Mp7Thunk_Mp7HuAudFXPlayVolPan
+#define Mp7HuAudSStreamPlay Mp7Thunk_Mp7HuAudSStreamPlay
+#define Mp7HuAudSndGrpSet Mp7Thunk_Mp7HuAudSndGrpSet
+#define Mp7MicWinExCreate Mp7Thunk_Mp7MicWinExCreate
+#define Mp7MicWinInit Mp7Thunk_Mp7MicWinInit
+#define Mp7MicWinInsertMesSet Mp7Thunk_Mp7MicWinInsertMesSet
+#define Mp7MicWinMesMaxSizeGet Mp7Thunk_Mp7MicWinMesMaxSizeGet
+#define Mp7MicWinMesSet Mp7Thunk_Mp7MicWinMesSet
+#define Mp7ModelPosGet Mp7Thunk_Mp7ModelPosGet
+#define Mp7ModelRotGet Mp7Thunk_Mp7ModelRotGet
+#define Mp7MotionEndCheck Mp7Thunk_Mp7MotionEndCheck
+#define Mp7MotionKill Mp7Thunk_Mp7MotionKill
+#define Mp7MotionSet Mp7Thunk_Mp7MotionSet
+#define Mp7ParticleColSet Mp7Thunk_Mp7ParticleColSet
+#define Mp7ParticleCreate Mp7Thunk_Mp7ParticleCreate
+#define Mp7ParticleScaleSet Mp7Thunk_Mp7ParticleScaleSet
+#define Mp7ParticleTPLvlSet Mp7Thunk_Mp7ParticleTPLvlSet
+#define Mp7ParticleZRotSet Mp7Thunk_Mp7ParticleZRotSet
+#define Mp7WipeCheckEnd Mp7Thunk_Mp7WipeCheckEnd
+#define __msl_assertion_failed Mp7Thunk___msl_assertion_failed
+#define exp Mp7Thunk_exp
+#define fn_800821B0 Mp7Thunk_fn_800821B0
+#define fn_800F6464 Mp7Thunk_fn_800F6464
+#define omCameraViewCheck Mp7Thunk_omCameraViewCheck
+#define omCameraViewMove Mp7Thunk_omCameraViewMove
+#define omCameraViewMoveMulti Mp7Thunk_omCameraViewMoveMulti
+#define omCameraViewSet Mp7Thunk_omCameraViewSet
+#define omCameraViewSetMulti Mp7Thunk_omCameraViewSetMulti
+#define BoardAllyCountGet PpcThunk_BoardAllyCountGet
+#define BoardAllyReset PpcThunk_BoardAllyReset
+#define BoardAudSeqFadeOut PpcThunk_BoardAudSeqFadeOut
+#define BoardAudSeqFadeOutAll PpcThunk_BoardAudSeqFadeOutAll
+#define BoardAudSeqPause PpcThunk_BoardAudSeqPause
+#define BoardBattleStart PpcThunk_BoardBattleStart
+#define BoardBlockExec PpcThunk_BoardBlockExec
+#define BoardBooHouseHostSet PpcThunk_BoardBooHouseHostSet
+#define BoardBowserSuitModelGet PpcThunk_BoardBowserSuitModelGet
+#define BoardCameraCullCheck PpcThunk_BoardCameraCullCheck
+#define BoardCameraFovSet PpcThunk_BoardCameraFovSet
+#define BoardCameraMotionIsDone PpcThunk_BoardCameraMotionIsDone
+#define BoardCameraMotionStart PpcThunk_BoardCameraMotionStart
+#define BoardCameraMotionStartEx PpcThunk_BoardCameraMotionStartEx
+#define BoardCameraMotionWait PpcThunk_BoardCameraMotionWait
+#define BoardCameraMoveSet PpcThunk_BoardCameraMoveSet
+#define BoardCameraNearFarSet PpcThunk_BoardCameraNearFarSet
+#define BoardCameraOffsetSet PpcThunk_BoardCameraOffsetSet
+#define BoardCameraPosCalcFuncSet PpcThunk_BoardCameraPosCalcFuncSet
+#define BoardCameraPosGet PpcThunk_BoardCameraPosGet
+#define BoardCameraQuakeReset PpcThunk_BoardCameraQuakeReset
+#define BoardCameraQuakeSet PpcThunk_BoardCameraQuakeSet
+#define BoardCameraRotSet PpcThunk_BoardCameraRotSet
+#define BoardCameraTargetGet PpcThunk_BoardCameraTargetGet
+#define BoardCameraTargetModelSet PpcThunk_BoardCameraTargetModelSet
+#define BoardCameraTargetPlayerSet PpcThunk_BoardCameraTargetPlayerSet
+#define BoardCameraTargetSet PpcThunk_BoardCameraTargetSet
+#define BoardCameraTargetSpaceSet PpcThunk_BoardCameraTargetSpaceSet
+#define BoardCameraViewSet PpcThunk_BoardCameraViewSet
+#define BoardCameraXRotZoomSet PpcThunk_BoardCameraXRotZoomSet
+#define BoardCameraZoomSet PpcThunk_BoardCameraZoomSet
+#define BoardCoinChgCreate PpcThunk_BoardCoinChgCreate
+#define BoardCoinChgKillCheck PpcThunk_BoardCoinChgKillCheck
+#define BoardComKeySetDown PpcThunk_BoardComKeySetDown
+#define BoardComKeySetLeft PpcThunk_BoardComKeySetLeft
+#define BoardComKeySetRight PpcThunk_BoardComKeySetRight
+#define BoardComKeySetUp PpcThunk_BoardComKeySetUp
+#define BoardComPreferItemGet PpcThunk_BoardComPreferItemGet
+#define BoardDAngleCalc PpcThunk_BoardDAngleCalc
+#define BoardDAngleCalcRange PpcThunk_BoardDAngleCalcRange
+#define BoardEraMp5FreeItemGive PpcThunk_BoardEraMp5FreeItemGive
+#define BoardEventFlagGet PpcThunk_BoardEventFlagGet
+#define BoardIsKill PpcThunk_BoardIsKill
+#define BoardItemFull PpcThunk_BoardItemFull
+#define BoardItemSlotMax PpcThunk_BoardItemSlotMax
+#define BoardJamboreeBuddyHas PpcThunk_BoardJamboreeBuddyHas
+#define BoardJamboreeBuddySecondStar PpcThunk_BoardJamboreeBuddySecondStar
+#define BoardJunctionMaskSet PpcThunk_BoardJunctionMaskSet
+#define BoardLandBlueExec PpcThunk_BoardLandBlueExec
+#define BoardLandPreHookSet PpcThunk_BoardLandPreHookSet
+#define BoardLast5GfxInit PpcThunk_BoardLast5GfxInit
+#define BoardLightHookSet PpcThunk_BoardLightHookSet
+#define BoardLotteryHostSet PpcThunk_BoardLotteryHostSet
+#define BoardMGDoneFlagGet PpcThunk_BoardMGDoneFlagGet
+#define BoardMGDoneFlagSet PpcThunk_BoardMGDoneFlagSet
+#define BoardMGExit PpcThunk_BoardMGExit
+#define BoardMTXCalcLookAt PpcThunk_BoardMTXCalcLookAt
+#define BoardModelAlphaSet PpcThunk_BoardModelAlphaSet
+#define BoardModelAmbSet PpcThunk_BoardModelAmbSet
+#define BoardModelAttrReset PpcThunk_BoardModelAttrReset
+#define BoardModelAttrSet PpcThunk_BoardModelAttrSet
+#define BoardModelCreate PpcThunk_BoardModelCreate
+#define BoardModelExistDupe PpcThunk_BoardModelExistDupe
+#define BoardModelHookObjReset PpcThunk_BoardModelHookObjReset
+#define BoardModelHookSet PpcThunk_BoardModelHookSet
+#define BoardModelIDGet PpcThunk_BoardModelIDGet
+#define BoardModelKill PpcThunk_BoardModelKill
+#define BoardModelLayerSet PpcThunk_BoardModelLayerSet
+#define BoardModelMotionCreate PpcThunk_BoardModelMotionCreate
+#define BoardModelMotionEndCheck PpcThunk_BoardModelMotionEndCheck
+#define BoardModelMotionKill PpcThunk_BoardModelMotionKill
+#define BoardModelMotionMaxTimeGet PpcThunk_BoardModelMotionMaxTimeGet
+#define BoardModelMotionShiftSet PpcThunk_BoardModelMotionShiftSet
+#define BoardModelMotionSpeedSet PpcThunk_BoardModelMotionSpeedSet
+#define BoardModelMotionStart PpcThunk_BoardModelMotionStart
+#define BoardModelMotionTimeGet PpcThunk_BoardModelMotionTimeGet
+#define BoardModelMotionTimeSet PpcThunk_BoardModelMotionTimeSet
+#define BoardModelMotionUpdateSet PpcThunk_BoardModelMotionUpdateSet
+#define BoardModelMtxSet PpcThunk_BoardModelMtxSet
+#define BoardModelPosGet PpcThunk_BoardModelPosGet
+#define BoardModelPosSet PpcThunk_BoardModelPosSet
+#define BoardModelPosSetV PpcThunk_BoardModelPosSetV
+#define BoardModelRotGet PpcThunk_BoardModelRotGet
+#define BoardModelRotSet PpcThunk_BoardModelRotSet
+#define BoardModelRotSetV PpcThunk_BoardModelRotSetV
+#define BoardModelRotYGet PpcThunk_BoardModelRotYGet
+#define BoardModelRotYSet PpcThunk_BoardModelRotYSet
+#define BoardModelScaleGet PpcThunk_BoardModelScaleGet
+#define BoardModelScaleSet PpcThunk_BoardModelScaleSet
+#define BoardModelScaleSetV PpcThunk_BoardModelScaleSetV
+#define BoardModelVisibilityGet PpcThunk_BoardModelVisibilityGet
+#define BoardModelVisibilitySet PpcThunk_BoardModelVisibilitySet
+#define BoardMusMpsStart PpcThunk_BoardMusMpsStart
+#define BoardMusStart PpcThunk_BoardMusStart
+#define BoardMusStartBoard PpcThunk_BoardMusStartBoard
+#define BoardMusStartFallback PpcThunk_BoardMusStartFallback
+#define BoardObjectSetup PpcThunk_BoardObjectSetup
+#define BoardPartyConfigSet PpcThunk_BoardPartyConfigSet
+#define BoardPlayerCoinsAdd PpcThunk_BoardPlayerCoinsAdd
+#define BoardPlayerCoinsGet PpcThunk_BoardPlayerCoinsGet
+#define BoardPlayerCornerPosSet PpcThunk_BoardPlayerCornerPosSet
+#define BoardPlayerExistCheck PpcThunk_BoardPlayerExistCheck
+#define BoardPlayerGetCharName PpcThunk_BoardPlayerGetCharName
+#define BoardPlayerIdleSet PpcThunk_BoardPlayerIdleSet
+#define BoardPlayerItemAdd PpcThunk_BoardPlayerItemAdd
+#define BoardPlayerItemCount PpcThunk_BoardPlayerItemCount
+#define BoardPlayerItemFind PpcThunk_BoardPlayerItemFind
+#define BoardPlayerItemRemove PpcThunk_BoardPlayerItemRemove
+#define BoardPlayerJunctionPick PpcThunk_BoardPlayerJunctionPick
+#define BoardPlayerMotBlendCheck PpcThunk_BoardPlayerMotBlendCheck
+#define BoardPlayerMotBlendSet PpcThunk_BoardPlayerMotBlendSet
+#define BoardPlayerMotionCreate PpcThunk_BoardPlayerMotionCreate
+#define BoardPlayerMotionEndCheck PpcThunk_BoardPlayerMotionEndCheck
+#define BoardPlayerMotionEndWait PpcThunk_BoardPlayerMotionEndWait
+#define BoardPlayerMotionKill PpcThunk_BoardPlayerMotionKill
+#define BoardPlayerMotionShiftSet PpcThunk_BoardPlayerMotionShiftSet
+#define BoardPlayerMotionSpeedSet PpcThunk_BoardPlayerMotionSpeedSet
+#define BoardPlayerMotionStart PpcThunk_BoardPlayerMotionStart
+#define BoardPlayerMotionTimeGet PpcThunk_BoardPlayerMotionTimeGet
+#define BoardPlayerMotionTimeSet PpcThunk_BoardPlayerMotionTimeSet
+#define BoardPlayerMoveAwayStartCurr PpcThunk_BoardPlayerMoveAwayStartCurr
+#define BoardPlayerMoveBetween PpcThunk_BoardPlayerMoveBetween
+#define BoardPlayerMtxSet PpcThunk_BoardPlayerMtxSet
+#define BoardPlayerPosGet PpcThunk_BoardPlayerPosGet
+#define BoardPlayerPosLerpStart PpcThunk_BoardPlayerPosLerpStart
+#define BoardPlayerPosSet PpcThunk_BoardPlayerPosSet
+#define BoardPlayerPosSetV PpcThunk_BoardPlayerPosSetV
+#define BoardPlayerPostTurnHookSet PpcThunk_BoardPlayerPostTurnHookSet
+#define BoardPlayerPreTurnHookSet PpcThunk_BoardPlayerPreTurnHookSet
+#define BoardPlayerRankCalc PpcThunk_BoardPlayerRankCalc
+#define BoardPlayerRotGet PpcThunk_BoardPlayerRotGet
+#define BoardPlayerRotSet PpcThunk_BoardPlayerRotSet
+#define BoardPlayerRotSetV PpcThunk_BoardPlayerRotSetV
+#define BoardPlayerRotYGet PpcThunk_BoardPlayerRotYGet
+#define BoardPlayerRotYSet PpcThunk_BoardPlayerRotYSet
+#define BoardPlayerScaleGet PpcThunk_BoardPlayerScaleGet
+#define BoardPlayerScaleSetV PpcThunk_BoardPlayerScaleSetV
+#define BoardPlayerSizeGet PpcThunk_BoardPlayerSizeGet
+#define BoardPlayerStarsAdd PpcThunk_BoardPlayerStarsAdd
+#define BoardRand PpcThunk_BoardRand
+#define BoardRandFloat PpcThunk_BoardRandFloat
+#define BoardRandMod PpcThunk_BoardRandMod
+#define BoardRollDispSet PpcThunk_BoardRollDispSet
+#define BoardRollUpdateSet PpcThunk_BoardRollUpdateSet
+#define BoardSaveInit PpcThunk_BoardSaveInit
+#define BoardShopHostSet PpcThunk_BoardShopHostSet
+#define BoardShopMp3Buy PpcThunk_BoardShopMp3Buy
+#define BoardSoloDuelCfgRestore PpcThunk_BoardSoloDuelCfgRestore
+#define BoardSpaceAttrReset PpcThunk_BoardSpaceAttrReset
+#define BoardSpaceAttrSet PpcThunk_BoardSpaceAttrSet
+#define BoardSpaceCountGet PpcThunk_BoardSpaceCountGet
+#define BoardSpaceDestroy PpcThunk_BoardSpaceDestroy
+#define BoardSpaceFlagGet PpcThunk_BoardSpaceFlagGet
+#define BoardSpaceFlagPosGet PpcThunk_BoardSpaceFlagPosGet
+#define BoardSpaceFlagSearch PpcThunk_BoardSpaceFlagSearch
+#define BoardSpaceGet PpcThunk_BoardSpaceGet
+#define BoardSpaceInit PpcThunk_BoardSpaceInit
+#define BoardSpaceLandEventFuncSet PpcThunk_BoardSpaceLandEventFuncSet
+#define BoardSpaceLandExec PpcThunk_BoardSpaceLandExec
+#define BoardSpaceLinkFlagSearch PpcThunk_BoardSpaceLinkFlagSearch
+#define BoardSpaceLinkTargetListGet PpcThunk_BoardSpaceLinkTargetListGet
+#define BoardSpacePosGet PpcThunk_BoardSpacePosGet
+#define BoardSpaceRead PpcThunk_BoardSpaceRead
+#define BoardSpaceRotGet PpcThunk_BoardSpaceRotGet
+#define BoardSpaceStarCheck PpcThunk_BoardSpaceStarCheck
+#define BoardSpaceStarGet PpcThunk_BoardSpaceStarGet
+#define BoardSpaceStarGetCurr PpcThunk_BoardSpaceStarGetCurr
+#define BoardSpaceStarSetIndex PpcThunk_BoardSpaceStarSetIndex
+#define BoardSpaceStarSlotNumSet PpcThunk_BoardSpaceStarSlotNumSet
+#define BoardSpaceTypeGet PpcThunk_BoardSpaceTypeGet
+#define BoardSpaceTypeSet PpcThunk_BoardSpaceTypeSet
+#define BoardSpaceWalkEventFuncSet PpcThunk_BoardSpaceWalkEventFuncSet
+#define BoardSpaceWalkMiniEventFuncSet PpcThunk_BoardSpaceWalkMiniEventFuncSet
+#define BoardStarExec PpcThunk_BoardStarExec
+#define BoardStarGive PpcThunk_BoardStarGive
+#define BoardStarHostMdlGet PpcThunk_BoardStarHostMdlGet
+#define BoardStarHostSet PpcThunk_BoardStarHostSet
+#define BoardStarShowNext PpcThunk_BoardStarShowNext
+#define BoardStatusItemSet PpcThunk_BoardStatusItemSet
+#define BoardStatusShowSet PpcThunk_BoardStatusShowSet
+#define BoardStatusShowSetAll PpcThunk_BoardStatusShowSetAll
+#define BoardStatusShowSetForce PpcThunk_BoardStatusShowSetForce
+#define BoardStatusStopCheck PpcThunk_BoardStatusStopCheck
+#define BoardStoryConfigSet PpcThunk_BoardStoryConfigSet
+#define BoardVecDistXZCalc PpcThunk_BoardVecDistXZCalc
+#define BoardVecMaxDistXZCheck PpcThunk_BoardVecMaxDistXZCheck
+#define BoardVecMinDistCheck PpcThunk_BoardVecMinDistCheck
+#define BoardViewMapExec PpcThunk_BoardViewMapExec
+#define BoardWinAttrSet PpcThunk_BoardWinAttrSet
+#define BoardWinChoiceDisable PpcThunk_BoardWinChoiceDisable
+#define BoardWinChoiceGet PpcThunk_BoardWinChoiceGet
+#define BoardWinCreate PpcThunk_BoardWinCreate
+#define BoardWinCreateChoice PpcThunk_BoardWinCreateChoice
+#define BoardWinInsertMesSet PpcThunk_BoardWinInsertMesSet
+#define BoardWinKill PpcThunk_BoardWinKill
+#define BoardWinPortraitGetStar PpcThunk_BoardWinPortraitGetStar
+#define BoardWinWait PpcThunk_BoardWinWait
+#define BowserModeBattleReturn PpcThunk_BowserModeBattleReturn
+#define BowserModeIsActive PpcThunk_BowserModeIsActive
+#define BowserModeMGLossGet PpcThunk_BowserModeMGLossGet
+#define BowserModeMGLossTake PpcThunk_BowserModeMGLossTake
+#define BowserModeMenuIcon PpcThunk_BowserModeMenuIcon
+#define BowserModePadUpdate PpcThunk_BowserModePadUpdate
+#define C_MTXLightPerspective PpcThunk_C_MTXLightPerspective
+#define C_MTXLookAt PpcThunk_C_MTXLookAt
+#define C_MTXOrtho PpcThunk_C_MTXOrtho
+#define C_MTXPerspective PpcThunk_C_MTXPerspective
+#define C_QUATMtx PpcThunk_C_QUATMtx
+#define C_QUATRotAxisRad PpcThunk_C_QUATRotAxisRad
+#define C_QUATSlerp PpcThunk_C_QUATSlerp
+#define C_VECReflect PpcThunk_C_VECReflect
+#define CharDataClose PpcThunk_CharDataClose
+#define CharEffectCoinGlowCreate PpcThunk_CharEffectCoinGlowCreate
+#define CharEffectHitCreate PpcThunk_CharEffectHitCreate
+#define CharEffectLayerSet PpcThunk_CharEffectLayerSet
+#define CharEffectShoeHitCreate PpcThunk_CharEffectShoeHitCreate
+#define CharEffectSmokeCreate PpcThunk_CharEffectSmokeCreate
+#define CharGuestAvailable PpcThunk_CharGuestAvailable
+#define CharGuestCfgAssign PpcThunk_CharGuestCfgAssign
+#define CharGuestGet PpcThunk_CharGuestGet
+#define CharGuestIsLancelot PpcThunk_CharGuestIsLancelot
+#define CharGuestIsPangoro PpcThunk_CharGuestIsPangoro
+#define CharGuestIsShadow PpcThunk_CharGuestIsShadow
+#define CharGuestReset PpcThunk_CharGuestReset
+#define CharModelCreate PpcThunk_CharModelCreate
+#define CharModelDataClose PpcThunk_CharModelDataClose
+#define CharModelFxFlagSet PpcThunk_CharModelFxFlagSet
+#define CharMotionCreate PpcThunk_CharMotionCreate
+#define CharMotionInit PpcThunk_CharMotionInit
+#define CharNpcDustSet PpcThunk_CharNpcDustSet
+#define CharNpcDustVoiceOffSet PpcThunk_CharNpcDustVoiceOffSet
+#define CharSkinGet PpcThunk_CharSkinGet
+#define CharSkinN64Available PpcThunk_CharSkinN64Available
+#define CharSkinPickGet PpcThunk_CharSkinPickGet
+#define CharSkinPickSet PpcThunk_CharSkinPickSet
+#define DCFlushRange PpcThunk_DCFlushRange
+#define DCFlushRangeNoSync PpcThunk_DCFlushRangeNoSync
+#define DCInvalidateRange PpcThunk_DCInvalidateRange
+#define DCStoreRange PpcThunk_DCStoreRange
+#define DCStoreRangeNoSync PpcThunk_DCStoreRangeNoSync
+#define DVDConvertPathToEntrynum PpcThunk_DVDConvertPathToEntrynum
+#define GWBoardMaxCoinsGet PpcThunk_GWBoardMaxCoinsGet
+#define GWBoardMaxCoinsSet PpcThunk_GWBoardMaxCoinsSet
+#define GWBoardMaxStarsGet PpcThunk_GWBoardMaxStarsGet
+#define GWBoardMaxStarsSet PpcThunk_GWBoardMaxStarsSet
+#define GWBoardPlayCountAdd PpcThunk_GWBoardPlayCountAdd
+#define GWBoardWinCountInc PpcThunk_GWBoardWinCountInc
+#define GWCoinsAdd PpcThunk_GWCoinsAdd
+#define GWMessDelayGet PpcThunk_GWMessDelayGet
+#define GWStarsGet PpcThunk_GWStarsGet
+#define GWTotalStarsAdd PpcThunk_GWTotalStarsAdd
+#define GXBegin PpcThunk_GXBegin
+#define GXBeginDisplayList PpcThunk_GXBeginDisplayList
+#define GXCallDisplayList PpcThunk_GXCallDisplayList
+#define GXClearVtxDesc PpcThunk_GXClearVtxDesc
+#define GXCopyTex PpcThunk_GXCopyTex
+#define GXDrawDone PpcThunk_GXDrawDone
+#define GXEnableTexOffsets PpcThunk_GXEnableTexOffsets
+#define GXEndDisplayList PpcThunk_GXEndDisplayList
+#define GXGetProjectionv PpcThunk_GXGetProjectionv
+#define GXGetTexBufferSize PpcThunk_GXGetTexBufferSize
+#define GXGetTexObjFmt PpcThunk_GXGetTexObjFmt
+#define GXInitTexObj PpcThunk_GXInitTexObj
+#define GXInitTexObjCI PpcThunk_GXInitTexObjCI
+#define GXInitTexObjLOD PpcThunk_GXInitTexObjLOD
+#define GXInitTlutObj PpcThunk_GXInitTlutObj
+#define GXInvalidateTexAll PpcThunk_GXInvalidateTexAll
+#define GXInvalidateVtxCache PpcThunk_GXInvalidateVtxCache
+#define GXLoadNrmMtxImm PpcThunk_GXLoadNrmMtxImm
+#define GXLoadPosMtxImm PpcThunk_GXLoadPosMtxImm
+#define GXLoadTexMtxImm PpcThunk_GXLoadTexMtxImm
+#define GXLoadTexObj PpcThunk_GXLoadTexObj
+#define GXLoadTlut PpcThunk_GXLoadTlut
+#define GXPixModeSync PpcThunk_GXPixModeSync
+#define GXResetWriteGatherPipe PpcThunk_GXResetWriteGatherPipe
+#define GXSetAlphaCompare PpcThunk_GXSetAlphaCompare
+#define GXSetAlphaUpdate PpcThunk_GXSetAlphaUpdate
+#define GXSetArray PpcThunk_GXSetArray
+#define GXSetBlendMode PpcThunk_GXSetBlendMode
+#define GXSetChanAmbColor PpcThunk_GXSetChanAmbColor
+#define GXSetChanCtrl PpcThunk_GXSetChanCtrl
+#define GXSetChanMatColor PpcThunk_GXSetChanMatColor
+#define GXSetColorUpdate PpcThunk_GXSetColorUpdate
+#define GXSetCopyClear PpcThunk_GXSetCopyClear
+#define GXSetCopyFilter PpcThunk_GXSetCopyFilter
+#define GXSetCullMode PpcThunk_GXSetCullMode
+#define GXSetDstAlpha PpcThunk_GXSetDstAlpha
+#define GXSetFog PpcThunk_GXSetFog
+#define GXSetIndTexCoordScale PpcThunk_GXSetIndTexCoordScale
+#define GXSetIndTexMtx PpcThunk_GXSetIndTexMtx
+#define GXSetIndTexOrder PpcThunk_GXSetIndTexOrder
+#define GXSetLineWidth PpcThunk_GXSetLineWidth
+#define GXSetNumChans PpcThunk_GXSetNumChans
+#define GXSetNumIndStages PpcThunk_GXSetNumIndStages
+#define GXSetNumTevStages PpcThunk_GXSetNumTevStages
+#define GXSetNumTexGens PpcThunk_GXSetNumTexGens
+#define GXSetPixelFmt PpcThunk_GXSetPixelFmt
+#define GXSetProjection PpcThunk_GXSetProjection
+#define GXSetScissor PpcThunk_GXSetScissor
+#define GXSetTevAlphaIn PpcThunk_GXSetTevAlphaIn
+#define GXSetTevAlphaOp PpcThunk_GXSetTevAlphaOp
+#define GXSetTevColor PpcThunk_GXSetTevColor
+#define GXSetTevColorIn PpcThunk_GXSetTevColorIn
+#define GXSetTevColorOp PpcThunk_GXSetTevColorOp
+#define GXSetTevDirect PpcThunk_GXSetTevDirect
+#define GXSetTevIndTile PpcThunk_GXSetTevIndTile
+#define GXSetTevIndWarp PpcThunk_GXSetTevIndWarp
+#define GXSetTevKAlphaSel PpcThunk_GXSetTevKAlphaSel
+#define GXSetTevKColor PpcThunk_GXSetTevKColor
+#define GXSetTevKColorSel PpcThunk_GXSetTevKColorSel
+#define GXSetTevOp PpcThunk_GXSetTevOp
+#define GXSetTevOrder PpcThunk_GXSetTevOrder
+#define GXSetTexCoordGen2 PpcThunk_GXSetTexCoordGen2
+#define GXSetTexCoordScaleManually PpcThunk_GXSetTexCoordScaleManually
+#define GXSetTexCopyDst PpcThunk_GXSetTexCopyDst
+#define GXSetTexCopySrc PpcThunk_GXSetTexCopySrc
+#define GXSetViewport PpcThunk_GXSetViewport
+#define GXSetVtxAttrFmt PpcThunk_GXSetVtxAttrFmt
+#define GXSetVtxDesc PpcThunk_GXSetVtxDesc
+#define GXSetZCompLoc PpcThunk_GXSetZCompLoc
+#define GXSetZMode PpcThunk_GXSetZMode
+#define GXSetZTexture PpcThunk_GXSetZTexture
+#define Hu3D2Dto3D PpcThunk_Hu3D2Dto3D
+#define Hu3D3Dto2D PpcThunk_Hu3D3Dto2D
+#define Hu3DAllKill PpcThunk_Hu3DAllKill
+#define Hu3DAnimAttrSet PpcThunk_Hu3DAnimAttrSet
+#define Hu3DAnimBankSet PpcThunk_Hu3DAnimBankSet
+#define Hu3DAnimCreate PpcThunk_Hu3DAnimCreate
+#define Hu3DAnimKill PpcThunk_Hu3DAnimKill
+#define Hu3DAnimSpeedSet PpcThunk_Hu3DAnimSpeedSet
+#define Hu3DAnmNoSet PpcThunk_Hu3DAnmNoSet
+#define Hu3DBGColorSet PpcThunk_Hu3DBGColorSet
+#define Hu3DCameraKill PpcThunk_Hu3DCameraKill
+#define Hu3DCameraLayerHookReset PpcThunk_Hu3DCameraLayerHookReset
+#define Hu3DCameraLayerHookSet PpcThunk_Hu3DCameraLayerHookSet
+#define Hu3DCameraMotionExec PpcThunk_Hu3DCameraMotionExec
+#define Hu3DCameraMotionOff PpcThunk_Hu3DCameraMotionOff
+#define Hu3DCameraMotionOn PpcThunk_Hu3DCameraMotionOn
+#define Hu3DCameraMotionStart PpcThunk_Hu3DCameraMotionStart
+#define Hu3DCameraPerspectiveSet PpcThunk_Hu3DCameraPerspectiveSet
+#define Hu3DCameraPosSet PpcThunk_Hu3DCameraPosSet
+#define Hu3DCameraPosSetV PpcThunk_Hu3DCameraPosSetV
+#define Hu3DCameraReflectCreate PpcThunk_Hu3DCameraReflectCreate
+#define Hu3DCameraReflectKill PpcThunk_Hu3DCameraReflectKill
+#define Hu3DCameraScissorSet PpcThunk_Hu3DCameraScissorSet
+#define Hu3DCameraViewportSet PpcThunk_Hu3DCameraViewportSet
+#define Hu3DFogClear PpcThunk_Hu3DFogClear
+#define Hu3DFogSet PpcThunk_Hu3DFogSet
+#define Hu3DGLightColorSet PpcThunk_Hu3DGLightColorSet
+#define Hu3DGLightCreate PpcThunk_Hu3DGLightCreate
+#define Hu3DGLightCreateV PpcThunk_Hu3DGLightCreateV
+#define Hu3DGLightInfinitytSet PpcThunk_Hu3DGLightInfinitytSet
+#define Hu3DGLightKill PpcThunk_Hu3DGLightKill
+#define Hu3DGLightPointSet PpcThunk_Hu3DGLightPointSet
+#define Hu3DGLightPosAimSet PpcThunk_Hu3DGLightPosAimSet
+#define Hu3DGLightPosAimSetV PpcThunk_Hu3DGLightPosAimSetV
+#define Hu3DGLightPosSet PpcThunk_Hu3DGLightPosSet
+#define Hu3DGLightPosSetV PpcThunk_Hu3DGLightPosSetV
+#define Hu3DGLightSpotSet PpcThunk_Hu3DGLightSpotSet
+#define Hu3DGLightStaticSet PpcThunk_Hu3DGLightStaticSet
+#define Hu3DHookFuncCreate PpcThunk_Hu3DHookFuncCreate
+#define Hu3DJointMotion PpcThunk_Hu3DJointMotion
+#define Hu3DJointMotionFileFunc PpcThunk_Hu3DJointMotionFileFunc
+#define Hu3DLLightColorSet PpcThunk_Hu3DLLightColorSet
+#define Hu3DLLightCreate PpcThunk_Hu3DLLightCreate
+#define Hu3DLLightCreateV PpcThunk_Hu3DLLightCreateV
+#define Hu3DLLightInfinitytSet PpcThunk_Hu3DLLightInfinitytSet
+#define Hu3DLLightKill PpcThunk_Hu3DLLightKill
+#define Hu3DLLightPointSet PpcThunk_Hu3DLLightPointSet
+#define Hu3DLLightPosAimSet PpcThunk_Hu3DLLightPosAimSet
+#define Hu3DLLightPosAimSetV PpcThunk_Hu3DLLightPosAimSetV
+#define Hu3DLLightPosSet PpcThunk_Hu3DLLightPosSet
+#define Hu3DLLightPosSetV PpcThunk_Hu3DLLightPosSetV
+#define Hu3DLLightStaticSet PpcThunk_Hu3DLLightStaticSet
+#define Hu3DLayerHookSet PpcThunk_Hu3DLayerHookSet
+#define Hu3DLighInit PpcThunk_Hu3DLighInit
+#define Hu3DLightAllKill PpcThunk_Hu3DLightAllKill
+#define Hu3DLightSet PpcThunk_Hu3DLightSet
+#define Hu3DMatLightSet PpcThunk_Hu3DMatLightSet
+#define Hu3DModelAllKill PpcThunk_Hu3DModelAllKill
+#define Hu3DModelAmbSet PpcThunk_Hu3DModelAmbSet
+#define Hu3DModelAttrGet PpcThunk_Hu3DModelAttrGet
+#define Hu3DModelAttrReset PpcThunk_Hu3DModelAttrReset
+#define Hu3DModelAttrSet PpcThunk_Hu3DModelAttrSet
+#define Hu3DModelCameraCreate PpcThunk_Hu3DModelCameraCreate
+#define Hu3DModelCameraInfoSet PpcThunk_Hu3DModelCameraInfoSet
+#define Hu3DModelCameraSet PpcThunk_Hu3DModelCameraSet
+#define Hu3DModelClusterAttrReset PpcThunk_Hu3DModelClusterAttrReset
+#define Hu3DModelClusterAttrSet PpcThunk_Hu3DModelClusterAttrSet
+#define Hu3DModelCreate PpcThunk_Hu3DModelCreate
+#define Hu3DModelHookObjReset PpcThunk_Hu3DModelHookObjReset
+#define Hu3DModelHookReset PpcThunk_Hu3DModelHookReset
+#define Hu3DModelHookSet PpcThunk_Hu3DModelHookSet
+#define Hu3DModelKill PpcThunk_Hu3DModelKill
+#define Hu3DModelLayerSet PpcThunk_Hu3DModelLayerSet
+#define Hu3DModelLightInfoSet PpcThunk_Hu3DModelLightInfoSet
+#define Hu3DModelLink PpcThunk_Hu3DModelLink
+#define Hu3DModelMatHookSet PpcThunk_Hu3DModelMatHookSet
+#define Hu3DModelMotionAttrGet PpcThunk_Hu3DModelMotionAttrGet
+#define Hu3DModelObjDraw PpcThunk_Hu3DModelObjDraw
+#define Hu3DModelObjDrawInit PpcThunk_Hu3DModelObjDrawInit
+#define Hu3DModelObjMtxGet PpcThunk_Hu3DModelObjMtxGet
+#define Hu3DModelObjPosGet PpcThunk_Hu3DModelObjPosGet
+#define Hu3DModelObjPtrGet PpcThunk_Hu3DModelObjPtrGet
+#define Hu3DModelPosSet PpcThunk_Hu3DModelPosSet
+#define Hu3DModelPosSetV PpcThunk_Hu3DModelPosSetV
+#define Hu3DModelProjectionSet PpcThunk_Hu3DModelProjectionSet
+#define Hu3DModelReflectTypeSet PpcThunk_Hu3DModelReflectTypeSet
+#define Hu3DModelRotSet PpcThunk_Hu3DModelRotSet
+#define Hu3DModelRotSetV PpcThunk_Hu3DModelRotSetV
+#define Hu3DModelScaleSet PpcThunk_Hu3DModelScaleSet
+#define Hu3DModelScaleSetV PpcThunk_Hu3DModelScaleSetV
+#define Hu3DModelShadowDispOff PpcThunk_Hu3DModelShadowDispOff
+#define Hu3DModelShadowDispOn PpcThunk_Hu3DModelShadowDispOn
+#define Hu3DModelShadowMapObjSet PpcThunk_Hu3DModelShadowMapObjSet
+#define Hu3DModelShadowMapSet PpcThunk_Hu3DModelShadowMapSet
+#define Hu3DModelShadowReset PpcThunk_Hu3DModelShadowReset
+#define Hu3DModelShadowSet PpcThunk_Hu3DModelShadowSet
+#define Hu3DModelTPLvlSet PpcThunk_Hu3DModelTPLvlSet
+#define Hu3DMotionCalc PpcThunk_Hu3DMotionCalc
+#define Hu3DMotionCreate PpcThunk_Hu3DMotionCreate
+#define Hu3DMotionExec PpcThunk_Hu3DMotionExec
+#define Hu3DMotionForceSet PpcThunk_Hu3DMotionForceSet
+#define Hu3DMotionIDGet PpcThunk_Hu3DMotionIDGet
+#define Hu3DMotionMaxTimeGet PpcThunk_Hu3DMotionMaxTimeGet
+#define Hu3DMotionMotionMaxTimeGet PpcThunk_Hu3DMotionMotionMaxTimeGet
+#define Hu3DMotionNoMotReset PpcThunk_Hu3DMotionNoMotReset
+#define Hu3DMotionNoMotSet PpcThunk_Hu3DMotionNoMotSet
+#define Hu3DMotionOverlayReset PpcThunk_Hu3DMotionOverlayReset
+#define Hu3DMotionOverlaySet PpcThunk_Hu3DMotionOverlaySet
+#define Hu3DMotionOverlaySpeedSet PpcThunk_Hu3DMotionOverlaySpeedSet
+#define Hu3DMotionOverlayTimeGet PpcThunk_Hu3DMotionOverlayTimeGet
+#define Hu3DMotionOverlayTimeSet PpcThunk_Hu3DMotionOverlayTimeSet
+#define Hu3DMotionShapeIDGet PpcThunk_Hu3DMotionShapeIDGet
+#define Hu3DMotionShapeMaxTimeGet PpcThunk_Hu3DMotionShapeMaxTimeGet
+#define Hu3DMotionShapeSet PpcThunk_Hu3DMotionShapeSet
+#define Hu3DMotionShapeSpeedSet PpcThunk_Hu3DMotionShapeSpeedSet
+#define Hu3DMotionShapeStartEndSet PpcThunk_Hu3DMotionShapeStartEndSet
+#define Hu3DMotionShapeTimeSet PpcThunk_Hu3DMotionShapeTimeSet
+#define Hu3DMotionShiftIDGet PpcThunk_Hu3DMotionShiftIDGet
+#define Hu3DMotionShiftMaxTimeGet PpcThunk_Hu3DMotionShiftMaxTimeGet
+#define Hu3DMotionShiftSet PpcThunk_Hu3DMotionShiftSet
+#define Hu3DMotionShiftSpeedSet PpcThunk_Hu3DMotionShiftSpeedSet
+#define Hu3DMotionShiftStartEndSet PpcThunk_Hu3DMotionShiftStartEndSet
+#define Hu3DMotionShiftTimeGet PpcThunk_Hu3DMotionShiftTimeGet
+#define Hu3DMotionSpeedSet PpcThunk_Hu3DMotionSpeedSet
+#define Hu3DMotionStartEndSet PpcThunk_Hu3DMotionStartEndSet
+#define Hu3DMotionTimeGet PpcThunk_Hu3DMotionTimeGet
+#define Hu3DMotionTimeSet PpcThunk_Hu3DMotionTimeSet
+#define Hu3DMtxRotGet PpcThunk_Hu3DMtxRotGet
+#define Hu3DMtxScaleGet PpcThunk_Hu3DMtxScaleGet
+#define Hu3DMtxTransGet PpcThunk_Hu3DMtxTransGet
+#define Hu3DNoSyncSet PpcThunk_Hu3DNoSyncSet
+#define Hu3DParManAllKill PpcThunk_Hu3DParManAllKill
+#define Hu3DParManAttrReset PpcThunk_Hu3DParManAttrReset
+#define Hu3DParManAttrSet PpcThunk_Hu3DParManAttrSet
+#define Hu3DParManCreate PpcThunk_Hu3DParManCreate
+#define Hu3DParManInit PpcThunk_Hu3DParManInit
+#define Hu3DParManKill PpcThunk_Hu3DParManKill
+#define Hu3DParManModelIDGet PpcThunk_Hu3DParManModelIDGet
+#define Hu3DParManPosSet PpcThunk_Hu3DParManPosSet
+#define Hu3DParManRotSet PpcThunk_Hu3DParManRotSet
+#define Hu3DParManTimeLimitSet PpcThunk_Hu3DParManTimeLimitSet
+#define Hu3DParManVecSet PpcThunk_Hu3DParManVecSet
+#define Hu3DParticleAnimModeSet PpcThunk_Hu3DParticleAnimModeSet
+#define Hu3DParticleAttrReset PpcThunk_Hu3DParticleAttrReset
+#define Hu3DParticleAttrSet PpcThunk_Hu3DParticleAttrSet
+#define Hu3DParticleBlendModeSet PpcThunk_Hu3DParticleBlendModeSet
+#define Hu3DParticleHookSet PpcThunk_Hu3DParticleHookSet
+#define Hu3DProjectionCreate PpcThunk_Hu3DProjectionCreate
+#define Hu3DProjectionPosSet PpcThunk_Hu3DProjectionPosSet
+#define Hu3DProjectionTPLvlSet PpcThunk_Hu3DProjectionTPLvlSet
+#define Hu3DReflectMapSet PpcThunk_Hu3DReflectMapSet
+#define Hu3DReflectNoSet PpcThunk_Hu3DReflectNoSet
+#define Hu3DShadowCreate PpcThunk_Hu3DShadowCreate
+#define Hu3DShadowPosSet PpcThunk_Hu3DShadowPosSet
+#define Hu3DShadowSizeSet PpcThunk_Hu3DShadowSizeSet
+#define Hu3DShadowTPLvlSet PpcThunk_Hu3DShadowTPLvlSet
+#define Hu3DTevStageTexSet PpcThunk_Hu3DTevStageTexSet
+#define Hu3DTexScrollAllKill PpcThunk_Hu3DTexScrollAllKill
+#define Hu3DTexScrollCreate PpcThunk_Hu3DTexScrollCreate
+#define Hu3DTexScrollKill PpcThunk_Hu3DTexScrollKill
+#define Hu3DTexScrollPosMoveSet PpcThunk_Hu3DTexScrollPosMoveSet
+#define Hu3DTexScrollPosSet PpcThunk_Hu3DTexScrollPosSet
+#define Hu3DZClear PpcThunk_Hu3DZClear
+#define HuARDMACheck PpcThunk_HuARDMACheck
+#define HuAR_ARAMtoMRAMFileRead PpcThunk_HuAR_ARAMtoMRAMFileRead
+#define HuAR_DVDtoARAM PpcThunk_HuAR_DVDtoARAM
+#define HuAR_MRAMtoARAM PpcThunk_HuAR_MRAMtoARAM
+#define HuAudAUXSet PpcThunk_HuAudAUXSet
+#define HuAudAUXVolSet PpcThunk_HuAudAUXVolSet
+#define HuAudAllStop PpcThunk_HuAudAllStop
+#define HuAudFXAllStop PpcThunk_HuAudFXAllStop
+#define HuAudFXFadeOut PpcThunk_HuAudFXFadeOut
+#define HuAudFXListnerKill PpcThunk_HuAudFXListnerKill
+#define HuAudFXListnerSet PpcThunk_HuAudFXListnerSet
+#define HuAudFXListnerUpdate PpcThunk_HuAudFXListnerUpdate
+#define HuAudFXPanning PpcThunk_HuAudFXPanning
+#define HuAudFXPitchSet PpcThunk_HuAudFXPitchSet
+#define HuAudFXPlay PpcThunk_HuAudFXPlay
+#define HuAudFXPlayVolPan PpcThunk_HuAudFXPlayVolPan
+#define HuAudFXStatusGet PpcThunk_HuAudFXStatusGet
+#define HuAudFXStop PpcThunk_HuAudFXStop
+#define HuAudFadeOut PpcThunk_HuAudFadeOut
+#define HuAudGuestSelVoicePlay PpcThunk_HuAudGuestSelVoicePlay
+#define HuAudMp3BoardBankSet PpcThunk_HuAudMp3BoardBankSet
+#define HuAudMp3BoardSndSet PpcThunk_HuAudMp3BoardSndSet
+#define HuAudP3JokePlay PpcThunk_HuAudP3JokePlay
+#define HuAudP3JokePreload PpcThunk_HuAudP3JokePreload
+#define HuAudSStreamAllFadeOut PpcThunk_HuAudSStreamAllFadeOut
+#define HuAudSStreamAllStop PpcThunk_HuAudSStreamAllStop
+#define HuAudSStreamPlay PpcThunk_HuAudSStreamPlay
+#define HuAudSStreamStatGet PpcThunk_HuAudSStreamStatGet
+#define HuAudSeqAllFadeOut PpcThunk_HuAudSeqAllFadeOut
+#define HuAudSeqFadeOut PpcThunk_HuAudSeqFadeOut
+#define HuAudSeqPause PpcThunk_HuAudSeqPause
+#define HuAudSeqPlay PpcThunk_HuAudSeqPlay
+#define HuAudSndCommonGrpSet PpcThunk_HuAudSndCommonGrpSet
+#define HuAudSndGrpSetSet PpcThunk_HuAudSndGrpSetSet
+#define HuDataClose PpcThunk_HuDataClose
+#define HuDataDirAliasSet PpcThunk_HuDataDirAliasSet
+#define HuDataDirClose PpcThunk_HuDataDirClose
+#define HuDataDirFileCountGet PpcThunk_HuDataDirFileCountGet
+#define HuDataDirRead PpcThunk_HuDataDirRead
+#define HuDataDirReadAsync PpcThunk_HuDataDirReadAsync
+#define HuDataGetAsyncStat PpcThunk_HuDataGetAsyncStat
+#define HuDataGetDirPtr PpcThunk_HuDataGetDirPtr
+#define HuDataGetSize PpcThunk_HuDataGetSize
+#define HuDataMp7CacheClear PpcThunk_HuDataMp7CacheClear
+#define HuDataPackedSizeGet PpcThunk_HuDataPackedSizeGet
+#define HuDataRead PpcThunk_HuDataRead
+#define HuDataReadNum PpcThunk_HuDataReadNum
+#define HuDataReadNumHeapShortForce PpcThunk_HuDataReadNumHeapShortForce
+#define HuDataSelHeapReadNum PpcThunk_HuDataSelHeapReadNum
+#define HuMemDirectFree PpcThunk_HuMemDirectFree
+#define HuMemDirectMallocNum PpcThunk_HuMemDirectMallocNum
+#define HuMemHeapPtrGet PpcThunk_HuMemHeapPtrGet
+#define HuMemHeapSizeGet PpcThunk_HuMemHeapSizeGet
+#define HuMemLargestFreeGet PpcThunk_HuMemLargestFreeGet
+#define HuMemUsedMallocSizeGet PpcThunk_HuMemUsedMallocSizeGet
+#define HuPadRumbleAllStop PpcThunk_HuPadRumbleAllStop
+#define HuPadRumbleGet PpcThunk_HuPadRumbleGet
+#define HuPadRumbleSet PpcThunk_HuPadRumbleSet
+#define HuPadRumbleStop PpcThunk_HuPadRumbleStop
+#define HuPadStatGet PpcThunk_HuPadStatGet
+#define HuPrcChildCreate PpcThunk_HuPrcChildCreate
+#define HuPrcCreate PpcThunk_HuPrcCreate
+#define HuPrcCurrentGet PpcThunk_HuPrcCurrentGet
+#define HuPrcDestructorSet2 PpcThunk_HuPrcDestructorSet2
+#define HuPrcEnd PpcThunk_HuPrcEnd
+#define HuPrcKill PpcThunk_HuPrcKill
+#define HuPrcSleep PpcThunk_HuPrcSleep
+#define HuPrcVSleep PpcThunk_HuPrcVSleep
+#define HuSprAnimKill PpcThunk_HuSprAnimKill
+#define HuSprAnimLock PpcThunk_HuSprAnimLock
+#define HuSprAnimMake PpcThunk_HuSprAnimMake
+#define HuSprAnimRead PpcThunk_HuSprAnimRead
+#define HuSprAttrReset PpcThunk_HuSprAttrReset
+#define HuSprAttrSet PpcThunk_HuSprAttrSet
+#define HuSprBankSet PpcThunk_HuSprBankSet
+#define HuSprClose PpcThunk_HuSprClose
+#define HuSprColorSet PpcThunk_HuSprColorSet
+#define HuSprCreate PpcThunk_HuSprCreate
+#define HuSprDrawNoSet PpcThunk_HuSprDrawNoSet
+#define HuSprExecLayerSet PpcThunk_HuSprExecLayerSet
+#define HuSprFuncCreate PpcThunk_HuSprFuncCreate
+#define HuSprGrpCopy PpcThunk_HuSprGrpCopy
+#define HuSprGrpCreate PpcThunk_HuSprGrpCreate
+#define HuSprGrpDrawNoSet PpcThunk_HuSprGrpDrawNoSet
+#define HuSprGrpKill PpcThunk_HuSprGrpKill
+#define HuSprGrpMemberKill PpcThunk_HuSprGrpMemberKill
+#define HuSprGrpMemberSet PpcThunk_HuSprGrpMemberSet
+#define HuSprGrpPosSet PpcThunk_HuSprGrpPosSet
+#define HuSprGrpScaleSet PpcThunk_HuSprGrpScaleSet
+#define HuSprGrpTPLvlSet PpcThunk_HuSprGrpTPLvlSet
+#define HuSprGrpZRotSet PpcThunk_HuSprGrpZRotSet
+#define HuSprInit PpcThunk_HuSprInit
+#define HuSprKill PpcThunk_HuSprKill
+#define HuSprPosSet PpcThunk_HuSprPosSet
+#define HuSprPriSet PpcThunk_HuSprPriSet
+#define HuSprScaleSet PpcThunk_HuSprScaleSet
+#define HuSprSpeedSet PpcThunk_HuSprSpeedSet
+#define HuSprTPLvlSet PpcThunk_HuSprTPLvlSet
+#define HuSprTexLoad PpcThunk_HuSprTexLoad
+#define HuSprZRotSet PpcThunk_HuSprZRotSet
+#define HuSysVWaitGet PpcThunk_HuSysVWaitGet
+#define HuWinAllKill PpcThunk_HuWinAllKill
+#define HuWinAttrReset PpcThunk_HuWinAttrReset
+#define HuWinAttrSet PpcThunk_HuWinAttrSet
+#define HuWinBGTPLvlSet PpcThunk_HuWinBGTPLvlSet
+#define HuWinChoiceGet PpcThunk_HuWinChoiceGet
+#define HuWinComKeyReset PpcThunk_HuWinComKeyReset
+#define HuWinComKeySet PpcThunk_HuWinComKeySet
+#define HuWinComKeyWait PpcThunk_HuWinComKeyWait
+#define HuWinCreate PpcThunk_HuWinCreate
+#define HuWinDisablePlayerSet PpcThunk_HuWinDisablePlayerSet
+#define HuWinDispOff PpcThunk_HuWinDispOff
+#define HuWinDispOn PpcThunk_HuWinDispOn
+#define HuWinDrawNoSet PpcThunk_HuWinDrawNoSet
+#define HuWinExAnimIn PpcThunk_HuWinExAnimIn
+#define HuWinExAnimOut PpcThunk_HuWinExAnimOut
+#define HuWinExCleanup PpcThunk_HuWinExCleanup
+#define HuWinExCreate PpcThunk_HuWinExCreate
+#define HuWinExCreateStyled PpcThunk_HuWinExCreateStyled
+#define HuWinHomeClear PpcThunk_HuWinHomeClear
+#define HuWinInit PpcThunk_HuWinInit
+#define HuWinInsertMesSet PpcThunk_HuWinInsertMesSet
+#define HuWinKeyWaitEntry PpcThunk_HuWinKeyWaitEntry
+#define HuWinKeyWaitNumGet PpcThunk_HuWinKeyWaitNumGet
+#define HuWinKill PpcThunk_HuWinKill
+#define HuWinMesColSet PpcThunk_HuWinMesColSet
+#define HuWinMesMaxSizeGet PpcThunk_HuWinMesMaxSizeGet
+#define HuWinMesPalSet PpcThunk_HuWinMesPalSet
+#define HuWinMesSet PpcThunk_HuWinMesSet
+#define HuWinMesSpeedSet PpcThunk_HuWinMesSpeedSet
+#define HuWinMesWait PpcThunk_HuWinMesWait
+#define HuWinPosSet PpcThunk_HuWinPosSet
+#define HuWinPriSet PpcThunk_HuWinPriSet
+#define HuWinPushKeySet PpcThunk_HuWinPushKeySet
+#define HuWinScaleSet PpcThunk_HuWinScaleSet
+#define HuWinStatGet PpcThunk_HuWinStatGet
+#define Item1On PpcThunk_Item1On
+#define Item2NameGet PpcThunk_Item2NameGet
+#define Item2On PpcThunk_Item2On
+#define Item2ShopFaceExec PpcThunk_Item2ShopFaceExec
+#define Item2StockGet PpcThunk_Item2StockGet
+#define Item3BoardHookSet PpcThunk_Item3BoardHookSet
+#define Item3NameGet PpcThunk_Item3NameGet
+#define Item3On PpcThunk_Item3On
+#define Item3Sellable PpcThunk_Item3Sellable
+#define Item3ShopExec PpcThunk_Item3ShopExec
+#define Item5DataGet PpcThunk_Item5DataGet
+#define Item5ForPlayer PpcThunk_Item5ForPlayer
+#define Item5MachineExec PpcThunk_Item5MachineExec
+#define Item5On PpcThunk_Item5On
+#define ItemDxBagItemGet PpcThunk_ItemDxBagItemGet
+#define ItemDxNameGet PpcThunk_ItemDxNameGet
+#define ItemDxOn PpcThunk_ItemDxOn
+#define KoopaKidColorHu3DSet PpcThunk_KoopaKidColorHu3DSet
+#define KoopaKidColorPickGet PpcThunk_KoopaKidColorPickGet
+#define KoopaKidColorPickSet PpcThunk_KoopaKidColorPickSet
+#define KoopaKidColorPlayerGet PpcThunk_KoopaKidColorPlayerGet
+#define MGSeqCreate PpcThunk_MGSeqCreate
+#define MGSeqKillAll PpcThunk_MGSeqKillAll
+#define MGSeqParamSet PpcThunk_MGSeqParamSet
+#define MGSeqStatGet PpcThunk_MGSeqStatGet
+#define MessData_MesPtrGet PpcThunk_MessData_MesPtrGet
+#define Mp3AgainSet PpcThunk_Mp3AgainSet
+#define Mp3RoundEndHookSet PpcThunk_Mp3RoundEndHookSet
+#define Mp3TurnHookSet PpcThunk_Mp3TurnHookSet
+#define Mp5KeepWorkGet PpcThunk_Mp5KeepWorkGet
+#define Mp5MgLaunch PpcThunk_Mp5MgLaunch
+#define Mp5MgRow PpcThunk_Mp5MgRow
+#define Mp5MgTake PpcThunk_Mp5MgTake
+#define Mp7GloveDuelExists PpcThunk_Mp7GloveDuelExists
+#define Mp7MgFilterGet PpcThunk_Mp7MgFilterGet
+#define Mp7MgFilterSet PpcThunk_Mp7MgFilterSet
+#define Mp7MgRecordGet PpcThunk_Mp7MgRecordGet
+#define Mp7MgRecordSet PpcThunk_Mp7MgRecordSet
+#define Mp7SndSeGet PpcThunk_Mp7SndSeGet
+#define MpsCameraCalc PpcThunk_MpsCameraCalc
+#define MpsVsResultTake PpcThunk_MpsVsResultTake
+#define OSCancelThread PpcThunk_OSCancelThread
+#define OSCheckActiveThreads PpcThunk_OSCheckActiveThreads
+#define OSCreateThread PpcThunk_OSCreateThread
+#define OSGetCurrentThread PpcThunk_OSGetCurrentThread
+#define OSGetSoundMode PpcThunk_OSGetSoundMode
+#define OSGetThreadPriority PpcThunk_OSGetThreadPriority
+#define OSGetTick PpcThunk_OSGetTick
+#define OSGetTime PpcThunk_OSGetTime
+#define OSInitSemaphore PpcThunk_OSInitSemaphore
+#define OSIsThreadTerminated PpcThunk_OSIsThreadTerminated
+#define OSPanic PpcThunk_OSPanic
+#define OSReport PpcThunk_OSReport
+#define OSResumeThread PpcThunk_OSResumeThread
+#define OSSignalSemaphore PpcThunk_OSSignalSemaphore
+#define OSSuspendThread PpcThunk_OSSuspendThread
+#define OSTicksToCalendarTime PpcThunk_OSTicksToCalendarTime
+#define OSWaitSemaphore PpcThunk_OSWaitSemaphore
+#define Orb6On PpcThunk_Orb6On
+#define Orb6PlayerHandHookGet PpcThunk_Orb6PlayerHandHookGet
+#define Orb6Ported PpcThunk_Orb6Ported
+#define OrbAdd PpcThunk_OrbAdd
+#define OrbBoardOrbHookSet PpcThunk_OrbBoardOrbHookSet
+#define OrbDataGet PpcThunk_OrbDataGet
+#define OrbHutStockGet PpcThunk_OrbHutStockGet
+#define OrbItemConvert PpcThunk_OrbItemConvert
+#define OrbItemMesGet PpcThunk_OrbItemMesGet
+#define OrbItemsOn PpcThunk_OrbItemsOn
+#define OrbMasuGet PpcThunk_OrbMasuGet
+#define OrbNameGet PpcThunk_OrbNameGet
+#define OrbPriceGet PpcThunk_OrbPriceGet
+#define OrbTextCat PpcThunk_OrbTextCat
+#define PPCSync PpcThunk_PPCSync
+#define PSMTXConcat PpcThunk_PSMTXConcat
+#define PSMTXCopy PpcThunk_PSMTXCopy
+#define PSMTXIdentity PpcThunk_PSMTXIdentity
+#define PSMTXInvXpose PpcThunk_PSMTXInvXpose
+#define PSMTXInverse PpcThunk_PSMTXInverse
+#define PSMTXMultVec PpcThunk_PSMTXMultVec
+#define PSMTXMultVecArray PpcThunk_PSMTXMultVecArray
+#define PSMTXMultVecArraySR PpcThunk_PSMTXMultVecArraySR
+#define PSMTXMultVecSR PpcThunk_PSMTXMultVecSR
+#define PSMTXQuat PpcThunk_PSMTXQuat
+#define PSMTXROMultVecArray PpcThunk_PSMTXROMultVecArray
+#define PSMTXReorder PpcThunk_PSMTXReorder
+#define PSMTXRotAxisRad PpcThunk_PSMTXRotAxisRad
+#define PSMTXRotRad PpcThunk_PSMTXRotRad
+#define PSMTXScale PpcThunk_PSMTXScale
+#define PSMTXScaleApply PpcThunk_PSMTXScaleApply
+#define PSMTXTrans PpcThunk_PSMTXTrans
+#define PSMTXTransApply PpcThunk_PSMTXTransApply
+#define PSMTXTranspose PpcThunk_PSMTXTranspose
+#define PSQUATInverse PpcThunk_PSQUATInverse
+#define PSQUATMultiply PpcThunk_PSQUATMultiply
+#define PSQUATNormalize PpcThunk_PSQUATNormalize
+#define PSVECAdd PpcThunk_PSVECAdd
+#define PSVECCrossProduct PpcThunk_PSVECCrossProduct
+#define PSVECDistance PpcThunk_PSVECDistance
+#define PSVECDotProduct PpcThunk_PSVECDotProduct
+#define PSVECMag PpcThunk_PSVECMag
+#define PSVECNormalize PpcThunk_PSVECNormalize
+#define PSVECScale PpcThunk_PSVECScale
+#define PSVECSquareDistance PpcThunk_PSVECSquareDistance
+#define PSVECSquareMag PpcThunk_PSVECSquareMag
+#define PSVECSubtract PpcThunk_PSVECSubtract
+#define PlayerFXPlay PpcThunk_PlayerFXPlay
+#define SLCommonSet PpcThunk_SLCommonSet
+#define SLLoadBoard PpcThunk_SLLoadBoard
+#define SLLoadBoardStory PpcThunk_SLLoadBoardStory
+#define SLSave PpcThunk_SLSave
+#define SLSaveBoard PpcThunk_SLSaveBoard
+#define SLSaveBoardStory PpcThunk_SLSaveBoardStory
+#define SLSaveFlagGet PpcThunk_SLSaveFlagGet
+#define VIGetRetraceCount PpcThunk_VIGetRetraceCount
+#define WipeColorSet PpcThunk_WipeColorSet
+#define WipeCreate PpcThunk_WipeCreate
+#define WipeStatGet PpcThunk_WipeStatGet
+#define _CheckFlag PpcThunk__CheckFlag
+#define _ClearFlag PpcThunk__ClearFlag
+#define _SetFlag PpcThunk__SetFlag
+#define __cvt_fp2unsigned PpcThunk___cvt_fp2unsigned
+#define __div2u PpcThunk___div2u
+#define __va_arg PpcThunk___va_arg
+#define abort PpcThunk_abort
+#define abs PpcThunk_abs
+#define acos PpcThunk_acos
+#define asin PpcThunk_asin
+#define atan PpcThunk_atan
+#define atan2 PpcThunk_atan2
+#define cos PpcThunk_cos
+#define espAttrReset PpcThunk_espAttrReset
+#define espAttrSet PpcThunk_espAttrSet
+#define espBankSet PpcThunk_espBankSet
+#define espColorSet PpcThunk_espColorSet
+#define espDispOff PpcThunk_espDispOff
+#define espDispOn PpcThunk_espDispOn
+#define espDrawNoSet PpcThunk_espDrawNoSet
+#define espEntry PpcThunk_espEntry
+#define espInit PpcThunk_espInit
+#define espKill PpcThunk_espKill
+#define espPosSet PpcThunk_espPosSet
+#define espPriSet PpcThunk_espPriSet
+#define espScaleSet PpcThunk_espScaleSet
+#define espSpeedSet PpcThunk_espSpeedSet
+#define espTPLvlSet PpcThunk_espTPLvlSet
+#define espZRotSet PpcThunk_espZRotSet
+#define floor PpcThunk_floor
+#define fmod PpcThunk_fmod
+#define fn_8006DDE8 PpcThunk_fn_8006DDE8
+#define fprintf PpcThunk_fprintf
+#define frand PpcThunk_frand
+#define frandf PpcThunk_frandf
+#define frandmod PpcThunk_frandmod
+#define memcmp PpcThunk_memcmp
+#define memcpy PpcThunk_memcpy
+#define memmove PpcThunk_memmove
+#define memset PpcThunk_memset
+#define msmSeStopAll PpcThunk_msmSeStopAll
+#define msmStreamGetStatus PpcThunk_msmStreamGetStatus
+#define msmStreamPlay PpcThunk_msmStreamPlay
+#define msmStreamSetMasterVolume PpcThunk_msmStreamSetMasterVolume
+#define msmStreamSetVolume PpcThunk_msmStreamSetVolume
+#define msmStreamStop PpcThunk_msmStreamStop
+#define mtxRot PpcThunk_mtxRot
+#define mtxRotCat PpcThunk_mtxRotCat
+#define mtxScaleCat PpcThunk_mtxScaleCat
+#define mtxTransCat PpcThunk_mtxTransCat
+#define omAddObjEx PpcThunk_omAddObjEx
+#define omDelObjEx PpcThunk_omDelObjEx
+#define omGameSysInit PpcThunk_omGameSysInit
+#define omGetGroupMemberListEx PpcThunk_omGetGroupMemberListEx
+#define omInitObjMan PpcThunk_omInitObjMan
+#define omMakeGroupEx PpcThunk_omMakeGroupEx
+#define omOutView PpcThunk_omOutView
+#define omOutViewMulti PpcThunk_omOutViewMulti
+#define omOvlCallEx PpcThunk_omOvlCallEx
+#define omOvlGotoEx PpcThunk_omOvlGotoEx
+#define omOvlHisChg PpcThunk_omOvlHisChg
+#define omOvlHisGet PpcThunk_omOvlHisGet
+#define omOvlReturnEx PpcThunk_omOvlReturnEx
+#define omPauseChk PpcThunk_omPauseChk
+#define omResetStatBit PpcThunk_omResetStatBit
+#define omSetRot PpcThunk_omSetRot
+#define omSetSca PpcThunk_omSetSca
+#define omSetStatBit PpcThunk_omSetStatBit
+#define omSetTra PpcThunk_omSetTra
+#define omSysPauseEnable PpcThunk_omSysPauseEnable
+#define omVibrate PpcThunk_omVibrate
+#define pow PpcThunk_pow
+#define print8 PpcThunk_print8
+#define printf PpcThunk_printf
+#define rand8 PpcThunk_rand8
+#define sin PpcThunk_sin
+#define sprintf PpcThunk_sprintf
+#define strcat PpcThunk_strcat
+#define strcmp PpcThunk_strcmp
+#define strcpy PpcThunk_strcpy
+#define strlen PpcThunk_strlen
+#define tan PpcThunk_tan
+#define vprintf PpcThunk_vprintf
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* MP7RECOMP_H */

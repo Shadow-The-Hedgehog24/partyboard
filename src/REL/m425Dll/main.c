@@ -7,6 +7,7 @@
 #include "ext_math.h"
 #include "game/audio.h"
 #include "game/chrman.h"
+#include "game/data.h"
 #include "game/flag.h"
 #include "game/frand.h"
 #include "game/gamework_data.h"
@@ -22,6 +23,7 @@
 #include "string.h"
 
 #include "REL/m425Dll.h"
+#include "game/bowser_mode.h"
 
 SHARED_SYM extern u8 texMtxTbl[]; // TODO maybe put in hsfdraw.h?
 
@@ -168,7 +170,7 @@ omObjData *lbl_1_bss_664;
 omObjData *lbl_1_bss_660;
 omObjData *lbl_1_bss_65C;
 // M425DllWork
-omObjData *lbl_1_bss_64C[4];
+OMOBJ *lbl_1_bss_64C[5]; /* v17z32: [4] = Bowser */
 u16 lbl_1_bss_648;
 s16 lbl_1_bss_646;
 s16 lbl_1_bss_644;
@@ -179,6 +181,332 @@ float lbl_1_bss_C;
 float lbl_1_bss_8;
 float lbl_1_bss_4;
 char lbl_1_bss_0[4];
+
+/* ---- v17z32 Bowser Mode: The Great Deflate ----
+ * The 4 heroes stand on the left inflatable (made bigger) and Bowser on the
+ * right one. Bowser is player object 4: a hidden spare character runs the
+ * jump and ground-pound moves, and Bowser's model follows it. His ground
+ * pound counts as 2 characters pounding together. */
+s32 m425Bowser;
+static OMOBJ *m425BowserObj;
+static s16 m425BowserMdl = -1;
+static s16 m425BowserMot[7];
+static s32 m425BowserMotCur;
+static s32 m425BowserState; /* the hidden character's last move (unk_0E) */
+static s32 m425Idle;
+static s32 m425BowserCom;
+static s32 m425FreeChr;
+static u16 m425BBtn;
+static u16 m425BBtnDown;
+static const Vec m425HeroPos[4] = {
+    { -465.0f, 800.0f, 70.0f },
+    { -355.0f, 1000.0f, -10.0f },
+    { -245.0f, 1200.0f, 70.0f },
+    { -135.0f, 1400.0f, -10.0f },
+};
+/* v17z51 (Kyle): Bowser is the Beach Volley Folly Bowser now (m433 extra
+ * character 0, model DATADIR_M433 97) so he has a real jump. The m433
+ * motions only fit this model, never BKOOPA's skeleton. */
+#define M425_BOWSER_SCALE 1.2f /* heroes are 1.0; guess, tune on the TV */
+#define M425_BMOT_IDLE 0 /* m433 slot 0: idle, loops */
+#define M425_BMOT_WALK 1 /* m433 slot 1: walk, loops */
+#define M425_BMOT_RUN 2  /* m433 slot 2: run, loops */
+#define M425_BMOT_JUMP 3 /* m433 slot 12: the spike jump (leap straight up) */
+#define M425_BMOT_SLAM 4 /* m433 slot 8: the spike hit, both arms smash down */
+#define M425_BMOT_WIN 5  /* m433 slot 15: match won */
+#define M425_BMOT_LOSE 6 /* m433 slot 16: match lost */
+#define M425_BMOT_FLOP 7 /* v17z92 (Kyle): the Bowser Suit's flatten, his ground pound now */
+#define M425_BMOT_MAX 8
+static const s32 m425BowserMotFile[M425_BMOT_MAX] = {
+    DATA_MAKE_NUM(DATADIR_M433, 0x67), DATA_MAKE_NUM(DATADIR_M433, 0x6D), DATA_MAKE_NUM(DATADIR_M433, 0x73),
+    DATA_MAKE_NUM(DATADIR_M433, 0xAF), DATA_MAKE_NUM(DATADIR_M433, 0x97), DATA_MAKE_NUM(DATADIR_M433, 0xBB),
+    DATA_MAKE_NUM(DATADIR_M433, 0xC7), DATA_MAKE_NUM(DATADIR_BKOOPASUIT, 0x1E),
+};
+/* where each motion starts (frames), as Beach Volley Folly plays them:
+ * the spike jump skips its 22-frame wind-up (the hidden character has
+ * already left the ground), the smash starts 12 frames in */
+static const float m425BowserMotStart[M425_BMOT_MAX] = { 0.0f, 0.0f, 0.0f, 22.0f, 12.0f, 0.0f, 0.0f, 0.0f };
+/* v17z92 (Kyle: "use the bowser suit flatten animation when doing a ground
+ * pound"). The Suit's flatten (BKOOPASUIT 0x1E, measured on the Deck for
+ * v17z74) is 215 frames: he rears up at 65-75, tips over at 85-105, lies
+ * flat on his belly at 117, bounces and is back on his feet by 214. The
+ * board plays it at double speed and lands him at the flat frame. Here the
+ * pound has two parts of unknown length (the hidden character's wind-up in
+ * the air, then the fall), so the frames are set by hand: rear up and tip
+ * while he hangs, the rest of the tip while he falls, flat on the frame he
+ * lands, and from there the motion runs on at the board's double speed
+ * (bounce, push up). A new jump cuts the get-up short. */
+#define M425_FLOP_START 62.0f /* the rear-up, where the board's version is at the top of its arc */
+#define M425_FLOP_HANG 92.0f  /* as far as the tip goes before he starts to fall */
+#define M425_FLOP_FALL 114.0f /* as far as it goes before he lands */
+#define M425_FLOP_FLAT 115.0f /* on landing: two frames before the flat pose */
+#define M425_FLOP_SPEED 2.0f  /* the game's own speed for this motion */
+static s32 m425Flop; /* 0 no pound, 1 hanging and falling (frames set by hand), 2 landed (plays on) */
+static float m425FlopTime;
+
+static u16 *M425Down(M425DllWork *w)
+{
+    return (w->unk_00 == 4) ? &m425BBtnDown : &HuPadBtnDown[w->unk_04];
+}
+
+static u16 *M425Held(M425DllWork *w)
+{
+    return (w->unk_00 == 4) ? &m425BBtn : &HuPadBtn[w->unk_04];
+}
+
+static s32 M425FreeChar(void)
+{
+    s32 c, i, used;
+
+    for (c = 0; c < 8; c++) {
+        for (used = 0, i = 0; i < 4; i++) {
+            if (GWPlayerCfg[i].character == c) {
+                used = 1;
+            }
+        }
+        if (!used) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+static void M425BowserMotion(s32 n, s32 restart)
+{
+    s32 loop;
+
+    if (m425BowserMdl == -1 || m425BowserMot[n] == -1) {
+        return;
+    }
+    if (m425BowserMotCur == n && !restart) {
+        return;
+    }
+    m425BowserMotCur = n;
+    m425Flop = 0;
+    loop = (n == M425_BMOT_IDLE || n == M425_BMOT_WALK || n == M425_BMOT_RUN);
+    Hu3DMotionShiftSet(m425BowserMdl, m425BowserMot[n], m425BowserMotStart[n], (n == M425_BMOT_SLAM) ? 4.0f : 8.0f,
+        loop ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    if (n == M425_BMOT_WIN) {
+        HuAudFXPlay(BOWSER_SE_LAUGH); /* Bowser's own voice (v17z57) */
+    }
+    else if (n == M425_BMOT_LOSE) {
+        HuAudFXPlay(BOWSER_SE_UPSET);
+    }
+}
+
+/* v17z92: the flatten's frame and speed, wherever the motion is (still
+ * blending in, or playing). Held frames use speed 0, never the pause flag:
+ * a paused model's skin is not worked out again. */
+static void M425FlopTimeSet(float time, float speed)
+{
+    HU3DMODEL *model = &Hu3DData[m425BowserMdl];
+
+    if (model->motIdShift == m425BowserMot[M425_BMOT_FLOP]) {
+        model->motShiftWork.time = time;
+        model->motShiftWork.speed = speed;
+    }
+    else if (model->motId == m425BowserMot[M425_BMOT_FLOP]) {
+        model->motWork.time = time;
+        model->motWork.speed = speed;
+    }
+}
+
+/* the pound begins: he rears up, held on frames this file sets */
+static void M425FlopStart(void)
+{
+    if (m425BowserMdl == -1 || m425BowserMot[M425_BMOT_FLOP] == -1) {
+        M425BowserMotion(M425_BMOT_SLAM, 1); /* no Suit motion: the volleyball smash, as before */
+        return;
+    }
+    m425BowserMotCur = M425_BMOT_FLOP;
+    m425Flop = 1;
+    m425FlopTime = M425_FLOP_START;
+    Hu3DMotionShiftSet(m425BowserMdl, m425BowserMot[M425_BMOT_FLOP], m425FlopTime, 4.0f, HU3D_MOTATTR_NONE);
+    M425FlopTimeSet(m425FlopTime, 0.0f);
+    HuAudFXPlay(BOWSER_SE_GRUNT);
+}
+
+/* every frame of a pound. falling: the hidden character has finished its
+ * wind-up and drops; landed: it hit the inflatable. */
+static void M425FlopUpdate(s32 falling, s32 landed)
+{
+    float cap;
+
+    if (m425Flop == 0 || m425BowserMotCur != M425_BMOT_FLOP) {
+        return;
+    }
+    if (m425Flop == 1) {
+        if (landed) {
+            m425Flop = 2;
+            if (m425FlopTime < M425_FLOP_FLAT) {
+                m425FlopTime = M425_FLOP_FLAT;
+            }
+            M425FlopTimeSet(m425FlopTime, M425_FLOP_SPEED);
+            return;
+        }
+        cap = falling ? M425_FLOP_FALL : M425_FLOP_HANG;
+        m425FlopTime += M425_FLOP_SPEED;
+        if (m425FlopTime > cap) {
+            m425FlopTime = cap;
+        }
+        M425FlopTimeSet(m425FlopTime, 0.0f);
+    }
+}
+
+/* v17z45: the game reads whole folders from the disc into a small "DVD"
+ * memory area. Loading the entire Bowser folder plus a 5th character's
+ * folders filled it up and crashed (OSPanic dvd.c:75). Bowser's 3 files
+ * are now read one by one, and the spare character's folders are closed
+ * straight after use. */
+static const s32 m425CharMdlDir[8] = {
+    DATADIR_MARIOMDL1, DATADIR_LUIGIMDL1, DATADIR_PEACHMDL1, DATADIR_YOSHIMDL1,
+    DATADIR_WARIOMDL1, DATADIR_DONKEYMDL1, DATADIR_DAISYMDL1, DATADIR_WALUIGIMDL1,
+};
+
+static void *M425BowserFile(s32 file)
+{
+    return HuDataReadNumHeapShortForce(file, HU_MEMNUM_OVL, HEAP_MODEL);
+}
+
+static void M425BowserCreate(void)
+{
+    void *data;
+    s32 i;
+
+    for (i = 0; i < M425_BMOT_MAX; i++) {
+        m425BowserMot[i] = -1;
+    }
+    data = M425BowserFile(DATA_MAKE_NUM(DATADIR_M433, 97));
+    if (data == NULL) {
+        return;
+    }
+    m425BowserMdl = Hu3DModelCreate(data);
+    if (m425BowserMdl == -1) {
+        return;
+    }
+    for (i = 0; i < M425_BMOT_MAX; i++) {
+        data = M425BowserFile(m425BowserMotFile[i]);
+        if (data != NULL) {
+            m425BowserMot[i] = Hu3DJointMotion(m425BowserMdl, data);
+        }
+    }
+    if (m425BowserMot[M425_BMOT_FLOP] != -1) {
+        /* a motion made for the Suit's model: only its joint tracks fit
+         * this one (the bones have the same names); a material or texture
+         * track would index the wrong model (as board/model.c does it) */
+        HSFMOTION *mot = Hu3DMotion[m425BowserMot[M425_BMOT_FLOP]].hsf->motion;
+        HSFTRACK *track = mot->track;
+
+        for (i = 0; i < mot->numTracks; i++, track++) {
+            if (track->type != HSF_TRACK_TRANSFORM) {
+                track->type = 0;
+            }
+        }
+    }
+    m425Flop = 0;
+    if (m425BowserMot[M425_BMOT_IDLE] != -1) {
+        Hu3DMotionSet(m425BowserMdl, m425BowserMot[M425_BMOT_IDLE]);
+        Hu3DModelAttrSet(m425BowserMdl, HU3D_MOTATTR_LOOP);
+    }
+    m425BowserMotCur = M425_BMOT_IDLE;
+    m425BowserState = 0;
+    Hu3DModelScaleSet(m425BowserMdl, M425_BOWSER_SCALE, M425_BOWSER_SCALE, M425_BOWSER_SCALE);
+    Hu3DModelShadowSet(m425BowserMdl);
+    Hu3DModelAttrSet(m425BowserMdl, HU3D_ATTR_DISPOFF);
+}
+
+/* Bowser's controller: A jumps, A or B in the air ground-pounds.
+ * no controller synced to the app and the computer plays for him (v17z40). */
+static void M425BowserInput(M425DllWork *w)
+{
+    BowserModePadUpdate();
+    /* v17z40 (Kyle): the computer plays Bowser only while no controller is
+     * synced to the companion app; with one synced he is never taken over */
+    m425Idle = 0;
+    m425BowserCom = !BowserModePadSynced();
+    w->unk_05 = m425BowserCom;
+    m425BBtn = m425BBtnDown = 0;
+    if (!m425BowserCom) {
+        if (bowserPadBtn & PAD_BUTTON_A) {
+            m425BBtn |= 0x100;
+        }
+        if (bowserPadBtnDown & PAD_BUTTON_A) {
+            m425BBtnDown |= 0x100;
+        }
+        if (bowserPadBtnDown & PAD_BUTTON_B) {
+            m425BBtnDown |= 0x40;
+        }
+    }
+}
+
+/* Bowser's model follows the hidden character and copies its moves.
+ * The hidden character's move numbers (unk_0E): 0 stand, 1 walk, 2 run,
+ * 3 jump, 4 falling from a jump, 5 ground pound, 6 bounced back up off
+ * the pound, 7 landing, 8 won, 9 lost. */
+static void M425BowserFollow(OMOBJ *object, M425DllWork *w)
+{
+    s32 st, prev;
+
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    if (m425BowserMdl == -1) {
+        return;
+    }
+    Hu3DModelAttrReset(m425BowserMdl, HU3D_ATTR_DISPOFF);
+    Hu3DModelPosSet(m425BowserMdl, w->unk_18.x, w->unk_18.y, w->unk_18.z);
+    Hu3DModelRotSet(m425BowserMdl, 0.0f, w->unk_10, 0.0f); /* the smash motion leans him in itself */
+    st = w->unk_0E;
+    if (st != m425BowserState) {
+        prev = m425BowserState;
+        m425BowserState = st;
+        switch (st) {
+            case 0:
+            case 7:
+                /* v17z92: after a pound he lies flat and gets up; the
+                 * get-up plays on through the landing */
+                if (m425Flop == 0) {
+                    M425BowserMotion(M425_BMOT_IDLE, 0);
+                }
+                break;
+            case 1:
+                M425BowserMotion(M425_BMOT_WALK, 0);
+                break;
+            case 2:
+                M425BowserMotion(M425_BMOT_RUN, 0);
+                break;
+            case 3:
+                M425BowserMotion(M425_BMOT_JUMP, 1);
+                break;
+            case 6:
+                /* bounced up off his pound: flat on his belly in the air
+                 * (v17z92). Without the Suit's motion, the jump as before. */
+                if (m425Flop == 0) {
+                    M425BowserMotion(M425_BMOT_JUMP, 1);
+                }
+                break;
+            case 4:
+                break; /* falling: let the jump motion play out */
+            case 5:
+                M425FlopStart();
+                break;
+            case 8:
+                M425BowserMotion(M425_BMOT_WIN, 0);
+                break;
+            case 9:
+                M425BowserMotion(M425_BMOT_LOSE, 0);
+                break;
+        }
+        if (prev == 5 && st != 5) {
+            M425FlopUpdate(1, 1); /* the pound ended: he is down */
+        }
+    }
+    if (st == 5) {
+        M425FlopUpdate(w->unk_24.y < 0.0f, 0);
+    }
+    else if (m425Flop == 2 && (st == 0 || st == 7) && m425BowserMotCur == M425_BMOT_FLOP && Hu3DMotionShiftIDGet(m425BowserMdl) < 0
+        && Hu3DMotionEndCheck(m425BowserMdl)) {
+        M425BowserMotion(M425_BMOT_IDLE, 0); /* back on his feet */
+    }
+}
 
 void ObjectSetup(void)
 {
@@ -193,6 +521,22 @@ void ObjectSetup(void)
     s32 sp8[4] = { 0, 0, 0, 0 };
 
     OSReport("******* M425ObjectSetup *********\n");
+    m425Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 425;
+    m425BowserObj = NULL;
+    m425BowserMdl = -1;
+    m425BowserMotCur = 0;
+    m425BowserState = 0;
+    m425Idle = 0;
+    m425BowserCom = 0;
+    m425BBtn = m425BBtnDown = 0;
+    lbl_1_bss_64C[4] = NULL;
+    if (m425Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+        m425FreeChr = M425FreeChar();
+        /* v17z45: put the spare character's moves in ARAM now, while the
+         * DVD memory is still empty, so they are read one file at a time */
+        CharMotionInit(m425FreeChr);
+    }
     Hu3DLighInit();
     var_r24 = Hu3DGLightCreateV(&lbl_1_data_4, &lbl_1_data_10, &lbl_1_data_40);
     Hu3DGLightInfinitytSet(var_r24);
@@ -227,6 +571,10 @@ void ObjectSetup(void)
         lbl_1_bss_64C[var_r31] = object;
         object->work[0] = var_r31;
         object->work[1] = GWPlayerCfg[var_r31].group;
+        if (m425Bowser) {
+            object->work[1] = var_r31; /* v17z32: all 4 heroes on the left */
+            continue;
+        }
         for (var_r28 = object->work[1] * 2; var_r28 < 4; var_r28++) {
             if (sp8[var_r28] == 0) {
                 object->work[1] = var_r28;
@@ -234,6 +582,14 @@ void ObjectSetup(void)
                 break;
             }
         }
+    }
+    if (m425Bowser) {
+        /* v17z32: Bowser is player object 4, on the right inflatable */
+        object = omAddObjEx(process, 0x30, 2, 0xA, -1, fn_1_2B2C);
+        m425BowserObj = object;
+        lbl_1_bss_64C[4] = object;
+        object->work[0] = 4;
+        object->work[1] = 0;
     }
     omGameSysInit(process);
     HuAudSndGrpSet(0x32);
@@ -365,6 +721,11 @@ void fn_1_8E4(omObjData *object)
                 var_r28 = 0;
             }
             MGSeqParamSet(lbl_1_bss_646, 1, var_r28);
+            if (m425Bowser) {
+                BowserModeLiveInfo(0, var_r28);
+                BowserModeLiveInfo(1, (u8)(fn_1_10CF4(0) / 10.0f));
+                BowserModeLiveInfo(2, (u8)(fn_1_10CF4(1) / 10.0f));
+            }
             if (lbl_1_bss_642 < -1) {
                 var_r30++;
                 if ((fn_1_10CF4(0) == 1000.0f) && (fn_1_10CF4(1) == 1000.0f)) {
@@ -410,7 +771,24 @@ void fn_1_8E4(omObjData *object)
             }
             break;
         case 8:
-            if (lbl_1_data_0 != -1) {
+            if (m425Bowser) {
+                /* v17z32: heroes' inflatable flat first (or lower at the
+                 * time-up) = Heroes Win; otherwise Bowser Wins */
+                if (lbl_1_data_0 == 0) {
+                    s16 c[4];
+                    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+                        c[var_r31] = omObjGetDataAs(lbl_1_bss_64C[var_r31], M425DllWork)->unk_01;
+                        GWPlayerCoinWinAdd(var_r31, 10);
+                    }
+                    lbl_1_bss_644 = MGSeqCreate(5, 3, c[0], c[1], c[2], c[3]);
+                    HuAudSStreamPlay(1);
+                }
+                else {
+                    lbl_1_bss_644 = MGSeqCreate(5, 3, 8, -1, -1, -1);
+                    HuAudSStreamPlay(4);
+                }
+            }
+            else if (lbl_1_data_0 != -1) {
                 for (var_r31 = 0, var_r29 = 0; var_r31 < 4; var_r31++) {
                     if (lbl_1_data_0 == OM_GET_DATA_PTR(lbl_1_bss_64C[var_r31], M425DllWork)->unk_02) {
                         sp8[var_r29] = OM_GET_DATA_PTR(lbl_1_bss_64C[var_r31], M425DllWork)->unk_01;
@@ -444,7 +822,13 @@ void fn_1_8E4(omObjData *object)
 void fn_1_F48(omObjData *object)
 {
     if (WipeStatGet() == 0) {
+        if (m425Bowser) {
+            BowserModePadLive(0);
+        }
         CharModelKill(-1);
+        if (m425Bowser) {
+            CharDataClose(m425FreeChr); /* v17z45: free the spare character */
+        }
         MGSeqKill(lbl_1_bss_646);
         MGSeqKillAll();
         fn_1_6C08();
@@ -803,12 +1187,29 @@ void fn_1_2B2C(omObjData *object)
     var_r31 = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(M425DllWork), MEMORY_DEFAULT_NUM);
     object->data = var_r31;
     var_r31->unk_00 = object->work[0];
-    var_r31->unk_01 = GWPlayerCfg[var_r31->unk_00].character;
-    var_r31->unk_02 = GWPlayerCfg[var_r31->unk_00].group;
-    var_r31->unk_03 = object->work[1] & 1;
-    var_r31->unk_04 = GWPlayerCfg[var_r31->unk_00].pad_idx;
-    var_r31->unk_05 = GWPlayerCfg[var_r31->unk_00].iscom;
-    var_r31->unk_06 = GWPlayerCfg[var_r31->unk_00].diff;
+    if (var_r31->unk_00 == 4) {
+        /* v17z32: Bowser (a hidden spare character does his moves) */
+        var_r31->unk_01 = m425FreeChr;
+        var_r31->unk_02 = 1;
+        var_r31->unk_03 = 0;
+        var_r31->unk_04 = 0;
+        var_r31->unk_05 = 0;
+        var_r31->unk_06 = 2;
+    }
+    else {
+        var_r31->unk_01 = GWPlayerCfg[var_r31->unk_00].character;
+        var_r31->unk_02 = GWPlayerCfg[var_r31->unk_00].group;
+        var_r31->unk_03 = object->work[1] & 1;
+        var_r31->unk_04 = GWPlayerCfg[var_r31->unk_00].pad_idx;
+        var_r31->unk_05 = GWPlayerCfg[var_r31->unk_00].iscom;
+        var_r31->unk_06 = GWPlayerCfg[var_r31->unk_00].diff;
+    }
+    if (m425Bowser && (var_r31->unk_00 < 4)) {
+        /* v17z32: every hero is on team 0. Each needs its own spot number
+         * on the inflatable; spot 2 is the game's own, so they use 0, 1, 3, 4 */
+        var_r31->unk_02 = 0;
+        var_r31->unk_03 = (var_r31->unk_00 < 2) ? var_r31->unk_00 : (var_r31->unk_00 + 1);
+    }
     var_r31->unk_0E = 0;
     var_r31->unk_0B = 1;
     var_r31->unk_0C = 0;
@@ -827,6 +1228,28 @@ void fn_1_2B2C(omObjData *object)
     var_r31->unk_18.x = lbl_1_data_94[var_r27].x;
     var_r31->unk_18.y = lbl_1_data_94[var_r27].y;
     var_r31->unk_18.z = lbl_1_data_94[var_r27].z;
+    if (m425Bowser) {
+        /* v17z32: the computer heroes time their pounds with the first
+         * human hero (or hero 1); Bowser's computer only watches himself */
+        if (var_r31->unk_00 == 4) {
+            var_r31->unk_09 = 4;
+            var_r31->unk_18.x = 300.0f;
+            var_r31->unk_18.y = 1100.0f;
+            var_r31->unk_18.z = 0.0f;
+        }
+        else {
+            for (var_r29 = 0; var_r29 < 4; var_r29++) {
+                if (!GWPlayerCfg[var_r29].iscom) {
+                    break;
+                }
+            }
+            if (var_r29 >= 4) {
+                var_r29 = 0;
+            }
+            var_r31->unk_09 = (var_r31->unk_00 == var_r29) ? ((var_r29 + 1) & 3) : var_r29;
+            var_r31->unk_18 = m425HeroPos[var_r31->unk_00];
+        }
+    }
     var_r31->unk_24.x = var_r31->unk_24.y = var_r31->unk_24.z = 0.0f;
     if (var_r31->unk_02 == 0) {
         var_r31->unk_10 = 30.0f;
@@ -837,7 +1260,14 @@ void fn_1_2B2C(omObjData *object)
     var_r28 = CharModelCreate(var_r31->unk_01, 4);
     object->model[0] = var_r28;
     Hu3DModelAttrSet(var_r28, HU3D_MOTATTR_LOOP);
-    CharModelStepFxSet(var_r31->unk_01, 1);
+    if (var_r31->unk_00 == 4) {
+        Hu3DModelAttrSet(var_r28, HU3D_ATTR_DISPOFF);
+        HuDataDirClose(m425CharMdlDir[m425FreeChr & 7]); /* v17z45 */
+        M425BowserCreate();
+    }
+    else {
+        CharModelStepFxSet(var_r31->unk_01, 1);
+    }
     for (var_r29 = 0; var_r29 < 0xA; var_r29++) {
         object->motion[var_r29] = CharMotionCreate(var_r31->unk_01, lbl_1_data_6C[var_r29]);
         if (var_r29 == 5) {
@@ -869,6 +1299,9 @@ void fn_1_2E78(omObjData *object)
     sp8 = object->model[0];
     var_r31 = object->data;
     var_r31->unk_30 = var_r31->unk_18;
+    if (var_r31->unk_00 == 4) {
+        M425BowserInput(var_r31);
+    }
     if ((lbl_1_bss_648 == 5) && (var_r31->unk_05 != 0)) {
         fn_1_33E0(object);
     }
@@ -892,13 +1325,15 @@ void fn_1_2E78(omObjData *object)
                 if (var_r31->unk_0B == 0) {
                     HuAudFXPlay(0x62F);
                 }
-                CharMotionVoiceOnSet(var_r31->unk_01, object->motion[5], 1);
+                if (var_r31->unk_00 != 4) { /* no spare-character voice for Bowser */
+                    CharMotionVoiceOnSet(var_r31->unk_01, object->mtnId[5], 1);
+                }
                 var_r31->unk_0B = 1;
             }
             break;
         case 5:
             if ((var_r31->unk_0E == 5) && (var_r31->unk_0C == 0)) {
-                var_r26 = 1;
+                var_r26 = (var_r31->unk_00 == 4) ? 2 : 1; /* v17z32: Bowser's pound counts double */
             }
 
         case 4:
@@ -971,6 +1406,9 @@ void fn_1_2E78(omObjData *object)
         }
     }
     omSetTra(object, var_r31->unk_18.x, var_r31->unk_18.y, var_r31->unk_18.z);
+    if (var_r31->unk_00 == 4) {
+        M425BowserFollow(object, var_r31);
+    }
 }
 
 void fn_1_33E0(omObjData *object)
@@ -990,13 +1428,13 @@ void fn_1_33E0(omObjData *object)
         case 0:
             if (var_r30->unk_0E == 3) {
                 if ((var_r30->unk_05 == 0) || ((s32)((0x18 - (var_r31->unk_06 * 3)) * (1.52587890625e-05 * (float)fn_1_64D4())) == 0)) {
-                    HuPadBtnDown[var_r31->unk_04] |= 0x100;
+                    (*M425Down(var_r31)) |= 0x100;
                     break;
                 }
             }
             else {
                 if ((s32)((0x30 - (var_r31->unk_06 * 4)) * (1.52587890625e-05 * (float)fn_1_64D4())) == 0) {
-                    HuPadBtnDown[var_r31->unk_04] |= 0x100;
+                    (*M425Down(var_r31)) |= 0x100;
                     break;
                 }
                 break;
@@ -1004,14 +1442,14 @@ void fn_1_33E0(omObjData *object)
             break;
         case 3:
             if ((s32)(4.0 * (1.52587890625e-05 * (float)fn_1_64D4())) != 0) {
-                HuPadBtn[var_r31->unk_04] |= 0x100;
+                (*M425Held(var_r31)) |= 0x100;
             }
             if ((var_r30->unk_05 == 0) && (var_r30->unk_0E == 5)) {
-                HuPadBtnDown[var_r31->unk_04] |= 0x100;
+                (*M425Down(var_r31)) |= 0x100;
                 break;
             }
             if ((var_r31->unk_24.y < ((VERSION_PAL) ? 6.42400016784668 : 5.353333473205566)) && ((s32)((0xE - (var_r31->unk_06 * 2)) * (1.52587890625e-05 * (float)fn_1_64D4())) == 0)) {
-                HuPadBtnDown[var_r31->unk_04] |= 0x100;
+                (*M425Down(var_r31)) |= 0x100;
             }
             break;
     }
@@ -1037,8 +1475,8 @@ void fn_1_3764(omObjData *object)
     if (lbl_1_bss_648 == 5) {
         var_r26 = 0;
         var_r25 = 0;
-        var_r27 = HuPadBtnDown[var_r31->unk_04];
-        var_r24 = HuPadBtn[var_r31->unk_04];
+        var_r27 = (*M425Down(var_r31));
+        var_r24 = (*M425Held(var_r31));
     }
     else {
         var_r26 = 0;

@@ -1,12 +1,19 @@
+#include "game/bowser_mode.h"
+#include "game/board/era_rules.h"
+#include "game/board/ally.h"
+#include "game/memory.h" /* v17z381 HuMemHeapCheckAll */
 #include "game/board/main.h"
+#include "game/board/mpsboard.h" /* Mario Party Superstars boards */
 #include "ext_math.h"
 #include "game/board/battle.h"
 #include "game/board/lottery.h"
 #include "game/board/model.h"
 #include "game/board/pause.h"
 #include "game/board/player.h"
+#include "game/board/mp6hook.h"
 #include "game/board/shop.h"
 #include "game/board/space.h"
+#include "game/objsub.h"
 #include "game/board/start.h"
 #include "game/board/tutorial.h"
 #include "game/board/ui.h"
@@ -31,6 +38,12 @@
 #include "game/board/roll.h"
 #include "game/board/window.h"
 #include "game/chrman.h"
+#include "game/board/orb.h"
+#include "game/board/item3.h"
+#include "game/board/item2.h"
+#include "game/board/mp3board.h"
+#include "game/board/itemdx.h"
+extern void Mp7DuelCfgRestore(void);
 
 extern void BoardLast5Exec(void);
 
@@ -93,6 +106,201 @@ static s32 ExecTurnStart(void);
 static void CreateBoard(void);
 static void DestroyBoard(void);
 
+/* Grand Canal: point Toad's Midway Madness' data directory at the ported board's archive (or back).
+   Runs before the board reads anything, so a new game, Continue and the return from a minigame all
+   end up on the right files. If the archive is not on the disc the normal board is played. */
+/* The Mario Party 7 boards that play in Toad's Midway Madness' slot: GW_BOARD_CUSTOM_* - 1 -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomTbl[] = {
+    { "data/w71.bin", "Grand Canal" },
+    { "data/w76.bin", "Enchanted Inferno" },
+    { "data/w72.bin", "Pagoda Peak" },
+    { "data/w73.bin", "Windmillville" }, /* v17z124 */
+    { "data/w74.bin", "Neon Heights" },
+    { "data/w75.bin", "Pyramid Park" },
+    /* v17z289: the Mario Party 6 boards (GW_BOARD_CUSTOM_TREETOP - _CLOCKWORK). One archive each, day and
+       night inside it (make_w8x.py), so the time of day needs no second file. */
+    { "data/w81.bin", "Towering Treetop" },
+    { "data/w82.bin", "E. Gadd's Garage" },
+    { "data/w83.bin", "Faire Square" },
+    { "data/w84.bin", "Snowflake Lake" },
+    { "data/w85.bin", "Castaway Bay" },
+    { "data/w86.bin", "Clockwork Castle" },
+};
+
+/* Mario Party 3 boards (Kyle 2026-12-16): GW_BOARD_CUSTOM_MP3_FIRST + n -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomMp3Tbl[] = {
+    { "data/w31.bin", "Chilly Waters" },
+    { "data/w32.bin", "Deep Bloober Sea" },
+    { "data/w33.bin", "Spiny Desert" },
+    { "data/w34.bin", "Woody Woods" },
+    { "data/w35.bin", "Creepy Cavern" },
+    { "data/w36.bin", "Waluigi's Island" },
+    { "data/w37.bin", "the MP3 tutorial board" }, /* GW_BOARD_CUSTOM_MP3_TUTORIAL 33 (index 6) */
+};
+
+/* Mario Party 1 boards (MP1 boards thread 12-20): GW_BOARD_CUSTOM_MP1_FIRST + n -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomMp1Tbl[] = {
+    { "data/w41.bin", "DK's Jungle Adventure" },
+    { "data/w42.bin", "Peach's Birthday Cake" },
+    { "data/w43.bin", "Yoshi's Tropical Island" },
+    { "data/w44.bin", "Wario's Battle Canyon" },
+    { "data/w45.bin", "Luigi's Engine Room" },
+    { "data/w46.bin", "Mario's Rainbow Castle" },
+    { "data/w47.bin", "Bowser's Magma Mountain" },
+    { "data/w48.bin", "Eternal Star" },
+};
+
+/* Mario Party 2 boards (MP2 boards thread 12-20): GW_BOARD_CUSTOM_MP2_FIRST + n -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomMp2Tbl[] = {
+    { "data/w51.bin", "Western Land" },
+    { "data/w52.bin", "Pirate Land" },
+    { "data/w53.bin", "Horror Land" },
+    { "data/w54.bin", "Space Land" },
+    { "data/w55.bin", "Mystery Land" },
+    { "data/w56.bin", "Bowser Land" },
+};
+
+/* Mario Party 5 boards (MP5 boards thread 12-21): GW_BOARD_CUSTOM_MP5_FIRST + n -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomMp5Tbl[] = {
+    { "data/w61.bin", "Toy Dream" },
+    { "data/w62.bin", "Rainbow Dream" },
+    { "data/w63.bin", "Pirate Dream" },
+    { "data/w64.bin", "Undersea Dream" },
+    { "data/w65.bin", "Future Dream" },
+    { "data/w66.bin", "Sweet Dream" },
+    { "data/w67.bin", "Bowser's Nightmare" },
+};
+
+/* Mario Party Superstars boards (MPS boards thread 12-23): GW_BOARD_CUSTOM_MPS_FIRST + n -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomMpsTbl[] = {
+    { "data/w95.bin", "Yoshi's Tropical Island (Superstars)" },
+    { "data/w96.bin", "Peach's Birthday Cake (Superstars)" },
+    { "data/w97.bin", "Space Land (Superstars)" },
+    { "data/w98.bin", "Horror Land (Superstars)" },
+    { "data/w99.bin", "Woody Woods (Superstars)" },
+};
+
+/* Super Mario Party boards (12-23): GW_BOARD_CUSTOM_SMP_FIRST + n -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomSmpTbl[] = {
+    { "data/w91.bin", "Whomp's Domino Ruins" },
+    { "data/w92.bin", "King Bob-omb's Powderkeg Mine" },
+    { "data/w93.bin", "Megafruit Paradise" },
+    { "data/w94.bin", "Kamek's Tantalizing Tower" },
+};
+
+/* Super Mario Party Jamboree boards (Dec 30): GW_BOARD_CUSTOM_SMJ_FIRST + n -> data file */
+static struct {
+    char *file;
+    char *name;
+} boardCustomSmjTbl[] = {
+    { "data/wa1.bin", "Goomba Lagoon" },
+    { "data/wa2.bin", "Western Land (Jamboree)" },
+    { "data/wa3.bin", "Mario's Rainbow Castle (Jamboree)" },
+    { "data/wa4.bin", "Roll 'em Raceway" },
+    { "data/wa5.bin", "Rainbow Galleria" },
+    { "data/wa6.bin", "King Bowser's Keep" },
+    { "data/wa7.bin", "Mega Wiggler's Tree Party" },
+};
+
+static void BoardCustomApply(void)
+{
+    s32 custom = GWBoardCustomGet();
+
+    Mp7MgFilterSet(GWMgFilterGet()); /* the minigame filter of this game (All for Story Mode and older saves) */
+    OrbBoardDataOpen(); /* Kyle 2026-12-11: data/orb.bin when this party plays with Mario Party 7 orbs */
+    Item3BoardDataOpen(); /* Kyle 2026-12-16: data/mp3item.bin when it plays with Mario Party 3 items */
+    Item2BoardDataOpen(); /* Kyle 2026-12-16: data/mp2item.bin when it plays with Mario Party 1 or 2 items */
+    Mp7DuelCfgRestore();  /* back from a Deluxe Dueling Swords duel: the players' configs back (battle.c) */
+    BoardSoloDuelCfgRestore();
+    ItemDxBoardDataOpen(); /* Kyle 2026-12-16: data/mp4dxitem.bin when it plays with Mario Party 4 Deluxe items */
+
+    if(custom > GW_BOARD_CUSTOM_NONE && custom <= (s32)(sizeof(boardCustomTbl) / sizeof(boardCustomTbl[0]))
+        && GWBoardGet() == BOARD_ID_MAIN1) {
+        if(HuDataDirAliasSet(DATADIR_W01, boardCustomTbl[custom - 1].file)) {
+            return;
+        }
+        OSReport("%s: %s not found, playing the normal board\n", boardCustomTbl[custom - 1].name, boardCustomTbl[custom - 1].file);
+    }
+    if(GWBoardCustomIsMP3() && GWBoardGet() == BOARD_ID_MAIN1) { /* 13-18, and 33 the tutorial board */
+        if(HuDataDirAliasSet(DATADIR_W01, boardCustomMp3Tbl[GWBoardCustomMp3Index()].file)) {
+            return;
+        }
+        OSReport("%s: %s not found, playing the normal board\n", boardCustomMp3Tbl[GWBoardCustomMp3Index()].name,
+            boardCustomMp3Tbl[GWBoardCustomMp3Index()].file);
+    }
+    if(custom >= GW_BOARD_CUSTOM_MP1_FIRST
+        && custom < GW_BOARD_CUSTOM_MP1_FIRST + (s32)(sizeof(boardCustomMp1Tbl) / sizeof(boardCustomMp1Tbl[0]))
+        && GWBoardGet() == BOARD_ID_MAIN1) {
+        if(HuDataDirAliasSet(DATADIR_W01, boardCustomMp1Tbl[custom - GW_BOARD_CUSTOM_MP1_FIRST].file)) {
+            return;
+        }
+        OSReport("%s: %s not found, playing the normal board\n", boardCustomMp1Tbl[custom - GW_BOARD_CUSTOM_MP1_FIRST].name,
+            boardCustomMp1Tbl[custom - GW_BOARD_CUSTOM_MP1_FIRST].file);
+    }
+    if(custom >= GW_BOARD_CUSTOM_MP2_FIRST
+        && custom < GW_BOARD_CUSTOM_MP2_FIRST + (s32)(sizeof(boardCustomMp2Tbl) / sizeof(boardCustomMp2Tbl[0]))
+        && GWBoardGet() == BOARD_ID_MAIN1) {
+        if(HuDataDirAliasSet(DATADIR_W01, boardCustomMp2Tbl[custom - GW_BOARD_CUSTOM_MP2_FIRST].file)) {
+            return;
+        }
+        OSReport("%s: %s not found, playing the normal board\n", boardCustomMp2Tbl[custom - GW_BOARD_CUSTOM_MP2_FIRST].name,
+            boardCustomMp2Tbl[custom - GW_BOARD_CUSTOM_MP2_FIRST].file);
+    }
+    if(GWBoardCustomIsMP5() && GWBoardGet() == BOARD_ID_MAIN1) { /* MP5 boards thread 12-21 */
+        if(HuDataDirAliasSet(DATADIR_W01, boardCustomMp5Tbl[GWBoardCustomMp5Index()].file)) {
+            return;
+        }
+        OSReport("%s: %s not found, playing the normal board\n", boardCustomMp5Tbl[GWBoardCustomMp5Index()].name,
+            boardCustomMp5Tbl[GWBoardCustomMp5Index()].file);
+    }
+    if(GWBoardCustomIsMPS() && GWBoardGet() == BOARD_ID_MAIN1) { /* MPS boards thread 12-23: only with their program */
+        if(DVDConvertPathToEntrynum("dll/w01mpsdll.rel") != -1 && HuDataDirAliasSet(DATADIR_W01, boardCustomMpsTbl[GWBoardCustomMpsIndex()].file)) {
+            return;
+        }
+        OSReport("%s: %s or dll/w01mpsdll.rel not found, playing the normal board\n", boardCustomMpsTbl[GWBoardCustomMpsIndex()].name,
+            boardCustomMpsTbl[GWBoardCustomMpsIndex()].file);
+    }
+    if(GWBoardCustomIsSMP() && GWBoardGet() == BOARD_ID_MAIN1) { /* Super Mario Party boards 12-23 */
+        if(HuDataDirAliasSet(DATADIR_W01, boardCustomSmpTbl[GWBoardCustomSmpIndex()].file)) {
+            return;
+        }
+        OSReport("%s: %s not found, playing the normal board\n", boardCustomSmpTbl[GWBoardCustomSmpIndex()].name,
+            boardCustomSmpTbl[GWBoardCustomSmpIndex()].file);
+    }
+    if(GWBoardCustomIsSMJ() && GWBoardGet() == BOARD_ID_MAIN1) { /* Super Mario Party Jamboree boards 12-30 */
+        if(DVDConvertPathToEntrynum("dll/w01smjdll.rel") != -1 && HuDataDirAliasSet(DATADIR_W01, boardCustomSmjTbl[GWBoardCustomSmjIndex()].file)) {
+            return;
+        }
+        OSReport("%s: %s or dll/w01smjdll.rel not found, playing the normal board\n", boardCustomSmjTbl[GWBoardCustomSmjIndex()].name,
+            boardCustomSmjTbl[GWBoardCustomSmjIndex()].file);
+    }
+    GWMp6TimeSet(0); /* v17z289: Toad's Midway Madness after all: no Mario Party 6 night */
+    GWBoardCustomSet(GW_BOARD_CUSTOM_NONE);
+    GWStarStyleSet(GW_STAR_STYLE_MP4);
+    HuDataDirAliasSet(DATADIR_W01, NULL);
+}
+
 void BoardObjectSetup(BoardFunc create, BoardFunc destroy)
 {
     omSysPauseEnable(FALSE);
@@ -131,7 +339,7 @@ void BoardObjectSetup(BoardFunc create, BoardFunc destroy)
     boardBowserHook = NULL;
     boardStarGiveHook = NULL;
     boardTurnStartFunc = NULL;
-    boardObjMan = omInitObjMan(64, 8192);
+    boardObjMan = omInitObjMan(128, 8192); /* v17z243: MP7 orb scenes add many effect objects; 64 could run out (omAddObjEx NULL) */
     omSystemKeyCheckSetup(boardObjMan);
     boardMainObj = omAddObjEx(boardObjMan, 0, 0, 0, -1, InitBoardFunc);
     switch(omcurovl) {
@@ -171,6 +379,10 @@ void BoardObjectSetup(BoardFunc create, BoardFunc destroy)
             GWSystem.board = BOARD_ID_EXTRA2;
             break;
     }
+    /* Grand Canal: must stay in this function. Bowser Mode finds some of its hook sites by their
+       distance from other functions in this file, so nothing may be added from MainFunc onwards. */
+    BoardCustomApply();
+    MpsViewTblApply(camViewTbl, sizeof(camViewTbl)); /* MPS boards: their own camera views, else Mario Party 4's */
 }
 
 static void InitBoardFunc(omObjData *object)
@@ -225,6 +437,11 @@ static void KillBoardFunc(omObjData *object)
             }
             _ClearFlag(FLAG_ID_MAKE(1, 0));
             HuARDirFree(DATADIR_BOARD);
+            HuDataDirAliasSet(DATADIR_W01, NULL); /* Grand Canal: back to the menus, the slot gets its own file back */
+            Item3BoardDataClose();
+            Item2BoardDataClose();
+            ItemDxBoardDataClose();
+            OrbBoardDataClose();
             if(_CheckFlag(FLAG_ID_MAKE(1, 27))) {
                 omOvlReturnEx(2, 1);
             } else {
@@ -282,6 +499,13 @@ void BoardSaveInit(s32 board)
 {
     s32 i;
     GWSystem.board = board;
+    GWBoardCustomSet(GW_BOARD_CUSTOM_NONE); /* Grand Canal: a new game is a normal board until the menu says otherwise */
+    GWStarStyleSet(GW_STAR_STYLE_MP4); /* v17z124: and Mario Party 4's star rule */
+    GWMgFilterClear(); /* and every minigame, with Mario Party 4's rules, until settings page 2 says otherwise */
+    GWRulesClear();
+    GWItemsClear(); /* Mario Party 4 items until settings page 2 says otherwise */
+    GWItemStyleClear(); /* v17z330: the style that came with the items until settings page 2 says otherwise */
+    OrbMasuReset(); /* no orbs on spaces, no orb effects */
     _ClearFlag(FLAG_ID_MAKE(1, 0));
     _ClearFlag(FLAG_ID_MAKE(1, 1));
     _ClearFlag(FLAG_ID_MAKE(1, 5));
@@ -394,12 +618,15 @@ static void DestroyMainFunc(void)
     boardMainProc = NULL;
 }
 
-#define CHECK_LAST5_TURN() ((s32)(GWSystem.max_turn-GWSystem.turn) < 5)
+/* Super Mario Party boards: the last three turns, and their own scene (boardLastTurnsHook) */
+void (*boardLastTurnsHook)(void) = NULL;
+#define CHECK_LAST5_TURN() ((s32)(GWSystem.max_turn-GWSystem.turn) < (GWBoardCustomIsSMP() ? 3 : 5))
 
 static void MainFunc(void)
 {
     s32 i;
     s32 fade_enable, turn_cont, fade_type;
+    s32 glove_resume = 0;
     fade_enable = 0;
     turn_cont = 0;
     BoardPauseDisableSet(1);
@@ -423,7 +650,11 @@ static void MainFunc(void)
     CreateBoard();
     if(!_CheckFlag(FLAG_ID_MAKE(1, 1))) {
         GWSystem.player_curr = -1;
+#ifdef TARGET_PC
+        BowserHook_BoardStart();
+#else
         BoardStartExec();
+#endif
         GWSystem.player_curr = 0;
         fade_enable = 1;
         _SetFlag(FLAG_ID_MAKE(1, 1));
@@ -433,11 +664,25 @@ static void MainFunc(void)
     if(ExecTurnStart()) {
         turn_cont = 1;
     }
+    if(turn_cont && Mp7GloveResumeTake()) {
+        /* MP2 items: back from a Dueling Glove duel (used before the roll), the user's turn goes on (battle.c) */
+        turn_cont = 0;
+        fade_enable = 1;
+        glove_resume = 1;
+    }
     if(CHECK_LAST5_TURN() && GWSystem.player_curr == 0 && !turn_cont) {
         if(!_CheckFlag(FLAG_ID_MAKE(0, 8))) {
-            BoardLast5Exec();
+            if(boardLastTurnsHook != NULL) {
+                boardLastTurnsHook();
+            } else {
+#ifdef TARGET_PC
+                BowserHook_Last5();
+#else
+                BoardLast5Exec();
+#endif
+            }
             _SetFlag(FLAG_ID_MAKE(0, 8));
-        } else {
+        } else if(boardLastTurnsHook == NULL) {
             BoardLast5GfxInit();
         }
     }
@@ -449,7 +694,7 @@ static void MainFunc(void)
     _ClearFlag(FLAG_ID_MAKE(1, 28));
     do {
         BoardStatusShowSetAll(1);
-        if(GWBoardGet() == BOARD_ID_MAIN6 && GWSystem.player_curr == 0 && !turn_cont && boardTurnFunc) {
+        if(GWBoardGet() == BOARD_ID_MAIN6 && GWSystem.player_curr == 0 && !turn_cont && !glove_resume && boardTurnFunc) {
             GWSystem.player_curr = -1;
             boardTurnFunc();
             GWSystem.player_curr = 0;
@@ -494,10 +739,18 @@ static void MainFunc(void)
                     } else {
                         fade_enable = 0;
                     }
+#ifdef TARGET_PC
+                    BowserHook_PlayerTurn(i);
+#else
                     BoardPlayerTurnExec(i);
+#endif
                 }
             }
             turn_cont = 0;
+            Item2BombTurnEnd(i); /* MP2 items: a Bowser Bomb fires at the end of the turn (item2bb.c) */
+            if(i == 3 && !_CheckFlag(FLAG_ID_MAKE(1, 11))) {
+                Mp3RoundEndExec(); /* MP2 boards: Bowser's turn (Appearing Act / Bowser Bomb) */
+            }
             if(_CheckFlag(FLAG_ID_MAKE(1, 11))) {
                 BoardTutorialHookExec(9, 0);
             }
@@ -528,7 +781,11 @@ static void MainFunc(void)
                     }
                 }
             }
+#ifdef TARGET_PC
+            BowserHook_PostTurn(i);
+#else
             BoardPlayerPostTurnHookExec(i);
+#endif
         }
         if(GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
             GWSystem.player_curr = 0;
@@ -549,7 +806,11 @@ static void MainFunc(void)
                 }
                 GWSystem.player_curr = (GWSystem.player_curr+1)&3;
             } else {
+#ifdef TARGET_PC
+                BowserHook_MGSetup();
+#else
                 BoardMGSetupExec();
+#endif
                 HuPrcSleep(-1);
             }
         }
@@ -577,6 +838,9 @@ static s32 ExecTurnStart(void)
     if(!BoardStartCheck()) {
         return 0;
     }
+    if(BoardEraResumeCheck()) {
+        return 1;
+    }
     player = GWSystem.player_curr;
     space = GWPlayer[player].space_curr;
     if(_CheckFlag(FLAG_ID_MAKE(1, 5))) {
@@ -594,7 +858,11 @@ static s32 ExecTurnStart(void)
         BoardCameraMoveSet(0);
         BoardCameraViewSet(2);
         BoardCameraMotionWait();
+#ifdef TARGET_PC
+        turn_end = BowserHook_TurnNext();
+#else
         turn_end = BoardTurnNext();
+#endif
         if(turn_end) {
             BoardKill();
             HuPrcEnd();
@@ -650,24 +918,75 @@ static void CreateBoard(void)
     if(!BoardStartCheck()) {
         GWSystem.lucky_value = 1;
     }
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("board start");
+#endif
     guest_status = BoardDataDirReadAsync(DATADIR_BGUEST);
     if(guest_status != -1) {
         BoardDataAsyncWait(guest_status);
     }
+    if(wipeData.mode == WIPE_MODE_BLANK) {
+        HuPrcVSleep();
+    }
     BoardAudSeqClear();
     BoardModelInit();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardModelInit");
+#endif
     BoardRandInit();
     BoardWinInit();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardWinInit");
+#endif
     BoardPlayerModelInit();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardPlayerModelInit");
+#endif
+    if(wipeData.mode == WIPE_MODE_BLANK) {
+        HuPrcVSleep();
+    }
     createFunc();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after createFunc");
+#endif
     BoardLightSetExec();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardLightSetExec");
+#endif
     BoardLotteryInit();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardLotteryInit");
+#endif
     BoardShopInit();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardShopInit");
+#endif
     BoardBooHouseCreate();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardBooHouseCreate");
+#endif
     BoardCameraInit();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardCameraInit");
+#endif
+    if(wipeData.mode == WIPE_MODE_BLANK) {
+        HuPrcVSleep();
+    }
     BoardStatusCreate();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardStatusCreate");
+#endif
     CharModelDataClose(-1);
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after CharModelDataClose");
+#endif
     BoardPlayerInit();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardPlayerInit");
+#endif
+    if(wipeData.mode == WIPE_MODE_BLANK) {
+        HuPrcVSleep();
+    }
     if(GWSystem.last5_effect == 2) {
         BoardSpaceTypeForce(2, 3);
     }
@@ -678,7 +997,14 @@ static void CreateBoard(void)
     BoardCameraTargetPlayerSet(0);
     BoardCameraViewSet(2);
     BoardCameraMotionWait();
+#ifdef TARGET_PC
+    BowserHook_CreateBoard();
+#else
     BoardTauntInit();
+#endif
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("after BoardTauntInit");
+#endif
     _SetFlag(FLAG_ID_MAKE(1, 14));
     HuDataDirClose(DATADIR_BKOOPASUIT);
     HuDataDirClose(DATADIR_BBATTLE);
@@ -688,6 +1014,10 @@ static void CreateBoard(void)
     HuDataDirClose(DATADIR_BPAUSE);
     HuDataDirClose(DATADIR_BLAST5);
     HuDataDirClose(DATADIR_EFFECT);
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("board set up");
+    HuMemReport("board"); /* v17z411 */
+#endif
     _SetFlag(FLAG_ID_MAKE(1, 16));
 }
 
@@ -717,7 +1047,11 @@ static void DestroyBoard(void)
     if(destroyFunc) {
         destroyFunc();
     }
+#ifdef TARGET_PC
+    BowserHook_DestroyBoard();
+#else
     BoardModelKillAll();
+#endif
     BoardWinKillAll();
     HuDataDirClose(dir_table[GWBoardGet()]);
     HuDataDirClose(DATADIR_EFFECT);

@@ -34,10 +34,28 @@ static void *HuDvdDataReadWait(DVDFileInfo *file, int heap, int mode, int num, D
     }
     len = file->length;
     DirDataSize = len;
+    if(heap == HEAP_DVD) {
+        HuMemQuietAllocSet(TRUE);
+    }
     if(mode == 1) {
         buf = HuMemDirectMallocNum(heap, OSRoundUp32B(len), num);
     } else {
         buf = HuMemDirectMalloc(heap, OSRoundUp32B(len));
+    }
+    if(heap == HEAP_DVD) {
+        HuMemQuietAllocSet(FALSE);
+    }
+    if(!buf && heap == HEAP_DVD) {
+        /* v17z389: on Mario Party 3 boards the board program (2.9 MB) sits in the disc heap, and a 2 MB archive
+         * found no free piece that big there (Woody Woods, Kyle's log 12-17): read it into the model heap */
+        if(mode == 1) {
+            buf = HuMemDirectMallocNum(HEAP_MODEL, OSRoundUp32B(len), num);
+        } else {
+            buf = HuMemDirectMalloc(HEAP_MODEL, OSRoundUp32B(len));
+        }
+        if(buf) {
+            OSReport("dvd.c: %x bytes did not fit the disc heap: read into the model heap\n", len);
+        }
     }
     if(!buf) {
         OSReport("dvd.c: Memory Allocation Error (Length %x) (mode %d)\n", len, mode);
@@ -47,7 +65,9 @@ static void *HuDvdDataReadWait(DVDFileInfo *file, int heap, int mode, int num, D
     }
     
     DCInvalidateRange(buf, OSRoundUp32B(len));
+#ifdef DEBUG_DVD_LOG
     OSReport("Rest Memory %x\n", HuMemHeapSizeGet(3)-HuMemUsedMallocSizeGet(3));
+#endif
     CallBackStatus = 0;
     DVDReadAsync(file, buf, OSRoundUp32B(len), 0, cb);
     if(!async) {

@@ -15,6 +15,7 @@
 #include "game/sprite.h"
 #include "game/window.h"
 #include "game/wipe.h"
+#include "game/bowser_mode.h"
 
 #include "ext_math.h"
 #include <string.h>
@@ -100,6 +101,152 @@ s16 lbl_1_bss_C;
 char lbl_1_bss_8[4]; // unused
 s32 lbl_1_bss_4;
 s32 lbl_1_bss_0;
+
+/* ---- Bowser Mode (v17z41): Panel Panic, Bowser plays on the grid --------
+ * Kyle: no Bowser in the background any more. The game's own Bowser (one of
+ * the 5 computer players, character -1) is Bowser's player: he picks the
+ * panel he lands on and stops his own roulette like everyone else; the
+ * other 4 computer players stay random. Bowser's controller: while the
+ * heroes pick their panels the D-pad or stick moves a cursor over the grid
+ * (top row = the far row, as the TV shows it) and A locks his panel; then A
+ * stops his roulette. The app does the same: live slot 0 = his panel
+ * (0-8, 255 none), live slot 1 = a counter, any change = stop. With no
+ * controller synced (BowserModePadSynced) the computer plays him as
+ * normal. The last one standing wins: a hero = every hero gets 10 coins;
+ * Bowser = each hero loses 10; another player or nobody = each loses 5
+ * (BowserModeMGLossSet). Status: info0 standing panels bits 0-7, info1
+ * bit 0 panel 8, bits 1-3 Bowser's phase (0 wait, 1 picking, 2 panel
+ * locked, 3 roulette spinning: press A, 4 roulette stopped, 5 Bowser
+ * fell, 6 game over), bits 4-7 Bowser's panel (cursor while picking, 15
+ * none), info2 hero 0 | hero 1 << 4, info3 hero 2 | hero 3 << 4 (panel
+ * 0-8, 15 = out), by GWPlayer index. */
+static s32 m463Bowser;
+static s32 m463Cursor = 4;
+static s32 m463Tile = -1;    /* Bowser's locked panel, -1 = random */
+static s32 m463AppTile = 0xFF;
+static s32 m463AppStop = 0xFF;
+static s32 m463StopReq;
+static s32 m463Out;          /* bit per GWPlayer index: hero fell */
+static s32 m463StkHeld;
+
+#define M463_IS_BOWSER(d) ((d)->player >= 4 && (d)->character == -1)
+
+/* is panel 'tile' free of every player before 'upto' (and of heroes)? */
+static s32 M463TileFree(s32 tile, s32 upto)
+{
+    M463PlayerData *d;
+    s32 i;
+
+    for (i = 0; i < upto; i++) {
+        d = playerObjs[i]->data;
+        if (d->unk38 == tile) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* once a frame: Bowser's controller, the app's picks, the status bytes */
+static void M463BowserUpdate(void)
+{
+    M463PlayerData *d;
+    M463PlayerData *bw = NULL;
+    s32 i, v, mask, dx, dy, phase, bpos;
+    s32 pos[4] = { 15, 15, 15, 15 };
+    s32 picking = (lbl_1_bss_50 <= 1002);
+
+    for (i = 4; i < 9; i++) {
+        d = playerObjs[i]->data;
+        if (M463_IS_BOWSER(d)) {
+            bw = d;
+        }
+    }
+    BowserModePadUpdate();
+    v = BowserModeLive(0, 0xFF);
+    if (v != m463AppTile) {
+        m463AppTile = v;
+        if (picking && v < 9) {
+            m463Cursor = m463Tile = v;
+        }
+    }
+    v = BowserModeLive(1, 0xFF);
+    if (v != m463AppStop) {
+        if (m463AppStop != 0xFF || v != 0xFF) {
+            m463StopReq = 1; /* the app's STOP button */
+        }
+        m463AppStop = v;
+    }
+    if (picking) {
+        dx = ((bowserPadBtnDown & PAD_BUTTON_RIGHT) != 0) - ((bowserPadBtnDown & PAD_BUTTON_LEFT) != 0);
+        dy = ((bowserPadBtnDown & PAD_BUTTON_DOWN) != 0) - ((bowserPadBtnDown & PAD_BUTTON_UP) != 0);
+        if (bowserPadStkX > 40 || bowserPadStkX < -40 || bowserPadStkY > 40 || bowserPadStkY < -40) {
+            if (!m463StkHeld) {
+                dx = (bowserPadStkX > 40) - (bowserPadStkX < -40);
+                dy = (bowserPadStkY < -40) - (bowserPadStkY > 40); /* stick up = the far row */
+            }
+            m463StkHeld = 1;
+        }
+        else {
+            m463StkHeld = 0;
+        }
+        if (dx != 0 && m463Cursor % 3 + dx >= 0 && m463Cursor % 3 + dx <= 2) {
+            m463Cursor += dx;
+        }
+        if (dy != 0 && m463Cursor / 3 + dy >= 0 && m463Cursor / 3 + dy <= 2) {
+            m463Cursor += dy * 3;
+        }
+        if (bowserPadBtnDown & PAD_BUTTON_A) {
+            m463Tile = m463Cursor;
+            HuAudFXPlay(BOWSER_SE_LAUGH); /* v17z57 */
+        }
+        m463StopReq = 0;
+    }
+    else if (bw != NULL && bw->unk18 == 3 && bw->unk1C >= 360) {
+        if (bowserPadBtnDown & PAD_BUTTON_A) {
+            m463StopReq = 1;
+        }
+    }
+    else {
+        m463StopReq = 0; /* a press only counts while his roulette spins */
+    }
+    mask = 0;
+    for (i = 0; i < 9; i++) {
+        if (lbl_1_bss_51C[i].unk0C != 0) {
+            mask |= 1 << i;
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        d = playerObjs[i]->data;
+        if (d->playerCfg >= 0 && d->playerCfg < 4) {
+            pos[d->playerCfg] = (m463Out & (1 << d->playerCfg)) ? 15 : (d->unk38 & 15);
+        }
+    }
+    if (picking) {
+        phase = (m463Tile >= 0) ? 2 : 1;
+        bpos = (m463Tile >= 0) ? m463Tile : m463Cursor;
+    }
+    else if (lbl_1_bss_50 >= 1007 || lbl_1_bss_38 != -1) {
+        phase = 6;
+        bpos = (bw != NULL && bw->unk5C == 0 && lbl_1_bss_51C[bw->unk38].unk0C != 0) ? bw->unk38 : 15;
+    }
+    else if (bw == NULL || lbl_1_bss_50 < 1004) {
+        phase = 0;
+        bpos = (bw != NULL && lbl_1_bss_50 >= 1003) ? bw->unk38 : 15;
+    }
+    else if (bw->unk5C != 0 || lbl_1_bss_51C[bw->unk38].unk0C == 0) {
+        phase = 5;
+        bpos = 15;
+    }
+    else {
+        phase = (bw->unk18 == 3 && bw->unk1C >= 360) ? 3 : (bw->unk18 == 4) ? 4 : 0;
+        bpos = bw->unk38;
+    }
+    BowserModeLiveInfo(0, mask & 0xFF);
+    BowserModeLiveInfo(1, ((mask >> 8) & 1) | (phase << 1) | ((bpos & 15) << 4));
+    BowserModeLiveInfo(2, pos[0] | (pos[1] << 4));
+    BowserModeLiveInfo(3, pos[2] | (pos[3] << 4));
+}
+
 
 s32 lbl_1_data_0[9] = { DATA_MAKE_NUM(DATADIR_M458, 38), DATA_MAKE_NUM(DATADIR_M458, 38), DATA_MAKE_NUM(DATADIR_M458, 38),
     DATA_MAKE_NUM(DATADIR_M458, 38), DATA_MAKE_NUM(DATADIR_M458, 38), DATA_MAKE_NUM(DATADIR_M458, 38), DATA_MAKE_NUM(DATADIR_M458, 38),
@@ -223,7 +370,12 @@ void fn_1_4C8(omObjData *object)
         if (data->unk1C == 360) {
             data->unk14 = rand8() % 15;
         }
-        if (data->padIdx != -1) {
+        if (m463Bowser && M463_IS_BOWSER(data) && (m463StopReq || BowserModePadSynced())) {
+            /* v17z41: Bowser's player stops his roulette (A or the app) */
+            var_r22 = m463StopReq;
+            m463StopReq = 0;
+        }
+        else if (data->padIdx != -1) {
             var_r22 = (HuPadBtnDown[data->padIdx] & PAD_BUTTON_A) ? 1 : 0;
         }
         else {
@@ -368,6 +520,15 @@ void fn_1_4C8(omObjData *object)
                     object->trans.x = 500.0 * data->unk3C;
                     object->trans.z = 500.0 * data->unk40;
                 }
+                else if (m463Bowser && M463_IS_BOWSER(data) && m463Tile >= 0 && m463Tile < 9
+                    && M463TileFree(m463Tile, data->player)) {
+                    /* v17z41: Bowser lands on the panel he picked */
+                    data->unk38 = m463Tile;
+                    data->unk3C = data->unk38 % 3 - 1;
+                    data->unk40 = data->unk38 / 3 - 1;
+                    object->trans.x = 500.0 * data->unk3C;
+                    object->trans.z = 500.0 * data->unk40;
+                }
                 else {
                     do {
                         data->unk38 = rand8() % 9;
@@ -376,6 +537,11 @@ void fn_1_4C8(omObjData *object)
                             if (data->unk38 == spC4->unk38) {
                                 break;
                             }
+                        }
+                        /* v17z41: keep Bowser's panel for him (if no hero took it) */
+                        if (spC8 == data->player && m463Bowser && !M463_IS_BOWSER(data) && data->unk38 == m463Tile
+                            && M463TileFree(m463Tile, 4)) {
+                            spC8 = -1;
                         }
                     } while (spC8 != data->player);
                     data->unk3C = data->unk38 % 3 - 1;
@@ -964,6 +1130,9 @@ void fn_1_45F8(omObjData *arg0)
     for (i = 0; i < 9; i++) {
         sp14[i] = playerObjs[i]->data;
     }
+    if (m463Bowser) {
+        M463BowserUpdate();
+    }
     if (omSysExitReq != 0 && WipeStatGet() == 0) {
         WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
         arg0->func = fn_1_659C;
@@ -1073,6 +1242,24 @@ void fn_1_45F8(omObjData *arg0)
             if (lbl_1_bss_54 == 1) {
                 HuWinExCleanup(lbl_1_bss_C);
             }
+            if (m463Bowser && lbl_1_bss_54 == 120) {
+                /* the panels are gone now (dropped at frames 0-1) */
+                s32 fell = 0;
+                for (i = 0; i < 4; i++) {
+                    s32 cfg = sp14[i]->playerCfg;
+                    if (cfg < 0 || cfg >= 4 || (m463Out & (1 << cfg))) {
+                        continue;
+                    }
+                    if (lbl_1_bss_51C[sp14[i]->unk38].unk0C == 0) {
+                        m463Out |= 1 << cfg;
+                        BowserModeHeroOut(cfg);
+                        fell++;
+                    }
+                }
+                if (fell) {
+                    HuAudFXPlay(BOWSER_SE_LAUGH); /* Bowser laughs */
+                }
+            }
             lbl_1_bss_54++;
             if (lbl_1_bss_54 == 3) {
                 lbl_1_bss_54 = 118;
@@ -1097,6 +1284,22 @@ void fn_1_45F8(omObjData *arg0)
                 }
                 if (var_r30 <= 1) {
                     lbl_1_bss_38 = (var_r30 == 0) ? 9 : var_r27;
+                }
+                if (m463Bowser) {
+                    /* v17z41: play on until 1 player (or nobody) is left */
+                    s32 left = 0, last = -1;
+                    for (i = 0; i < 9; i++) {
+                        if (lbl_1_bss_51C[sp14[i]->unk38].unk0C != 0 && sp14[i]->unk5C == 0) {
+                            left++;
+                            last = i;
+                        }
+                    }
+                    if (left <= 1 || var_r30 <= 1) {
+                        lbl_1_bss_38 = (left == 1) ? last : 9;
+                    }
+                    else {
+                        lbl_1_bss_38 = -1;
+                    }
                 }
                 if (lbl_1_bss_38 != -1) {
                     lbl_1_data_14C = MGSeqFinishCreate();
@@ -1130,6 +1333,24 @@ void fn_1_45F8(omObjData *arg0)
                     }
                     if (lbl_1_bss_38 < 4 && sp14[lbl_1_bss_38]->playerCfg != -1) {
                         GWPlayerCoinWinSet(sp14[lbl_1_bss_38]->playerCfg, 10);
+                    }
+                }
+                if (m463Bowser) {
+                    /* v17z41 (Kyle): a hero last = every hero gets 10 coins
+                     * (BowserModeMGReturn: heroes win). Otherwise nobody gets
+                     * coins and each hero loses 10 (Bowser last) or 5 */
+                    s32 heroWin = (lbl_1_bss_38 >= 0 && lbl_1_bss_38 < 4);
+                    s32 bowserWin = (lbl_1_bss_38 >= 4 && lbl_1_bss_38 < 9 && M463_IS_BOWSER(sp14[lbl_1_bss_38]));
+                    for (i = 0; i < 4; i++) {
+                        if (sp14[i]->playerCfg >= 0 && sp14[i]->playerCfg < 4) {
+                            GWPlayerCoinWinSet(sp14[i]->playerCfg, heroWin ? 10 : 0);
+                        }
+                    }
+                    if (!heroWin) {
+                        BowserModeMGLossSet(bowserWin ? 10 : 5, bowserWin ? 0 : 1);
+                    }
+                    if (lbl_1_bss_38 == 9) {
+                        HuAudSStreamPlay(4);
                     }
                 }
                 else if (lbl_1_bss_38 == 9) {
@@ -1316,6 +1537,16 @@ void ObjectSetup(void)
     OSReport("******* M463 ObjectSetup *********\n");
     lbl_1_bss_40 = omInitObjMan(600, 0x2000);
     omGameSysInit(lbl_1_bss_40);
+    m463Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 463;
+    m463Cursor = 4;
+    m463Tile = -1;
+    m463AppTile = m463AppStop = 0xFF;
+    m463StopReq = 0;
+    m463Out = 0;
+    m463StkHeld = 0;
+    if (m463Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     Hu3DCameraCreate(1);
     Hu3DCameraPerspectiveSet(1, 30.0f, 20.0f, 25000.0f, 1.2f);
     Hu3DCameraViewportSet(1, 0.0f, 0.0f, 640.0f, 480.0f, 0.0f, 1.0f);

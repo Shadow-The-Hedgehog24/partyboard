@@ -17,6 +17,8 @@
 #include "game/hu3d.h"
 
 #include "game/esprite.h"
+#include "game/window.h"
+#include "game/bowser_mode.h"
 #include "game/sprite.h"
 
 #include "ext_math.h"
@@ -529,9 +531,11 @@ typedef WorkPlayerOld *(*PlayerOldFind)(int no);
 
 PlayerOldFind lbl_1_bss_A8;
 float lbl_1_bss_A4;
-omObjData *lbl_1_bss_A0;
-omObjData *lbl_1_bss_9C;
-omObjData *lbl_1_bss_4C[20];
+OMOBJ *lbl_1_bss_A0;
+OMOBJ *lbl_1_bss_9C;
+/* v17z55 (Kyle): room for twice as many Bob-ombs in Bowser Mode */
+#define M461_BOMB_MAX 40
+OMOBJ *lbl_1_bss_4C[M461_BOMB_MAX];
 int lbl_1_bss_48;
 int lbl_1_bss_3C[3];
 int lbl_1_bss_2C[4];
@@ -1270,9 +1274,514 @@ typedef struct work_bomhei {
     s32 unk34;
 } WorkBomhei;
 
+/* v17z25: Bob-omb X-ing in Bowser Mode. All 4 heroes dodge together; a
+ * hero caught in a blast flies off and is out. The heroes win if 1 or
+ * more last M461_SECONDS. Bowser stands on the back left street corner.
+ * v17z55 (Kyle's controls): L / R (or D-pad left / right) pick who the
+ * chasing Bob-ombs go after. A sends Bowser's own big Bob-omb, which he
+ * steers with the stick; A again blows it up. B lights every fuse (twice a
+ * game). X sends a walker Bob-omb, Y a runner. The app has the same buttons
+ * (live slots: 0 target, 1 big bomb / blow up, 2 fuses, 3 walker, 4
+ * runner counters, 5 steer direction 0-7 or 0xFF). */
+void fn_1_75B0(WorkBomhei *bomhei, OMOBJ *obj);
+void fn_1_956C(Vec *pos, float rotY, s32 type, s32 mode, s32 time);
+#define M461_SECONDS 60
+#define M461_FUSES 2
+#define M461_WALK_WAIT (1 * REFRESH_RATE)   /* X: walker Bob-omb */
+#define M461_RUN_WAIT (2 * REFRESH_RATE)    /* Y: runner Bob-omb */
+#define M461_BIG_WAIT (2 * REFRESH_RATE)    /* after the big one is gone */
+#define M461_BIG_FUSE (8 * REFRESH_RATE)    /* it blows up by itself after this */
+#define M461_BIG_POP 12                     /* frames from A (blow up) to the blast */
+#define M461_BIG_SPEED 11.0f                /* heroes run at 10, walkers 3, runners 9 */
+#define M461_BIG_SCALE 1.35f
+#define M461_BIG_BLAST 240.0f               /* the others blast 200 */
+#define M461_BOWSER_SCALE 1.5f
+#define M461_BOWSER_X -680.0f               /* v17z55: on the back left street corner (was -1050) */
+#define M461_BOWSER_Z -680.0f
+static s32 m461Bowser;
+static OMOBJ *m461Players[4];
+static s32 m461Hit[4];
+static s32 m461Out;        /* bit per GWPlayer index: blasted */
+static s32 m461Target = -1;
+static s32 m461Fuses;
+static s32 m461WalkWait, m461RunWait, m461BigWait;
+static OMOBJ *m461Big;     /* Bowser's big Bob-omb, until it is gone */
+static OMOBJ *m461LastSpawn;
+static s32 m461App[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+static s32 m461AppUsed;    /* the app sent something: no Bowser AI */
+static s32 m461AppIdle;    /* QA3: frames since the app last sent something */
+#define M461_APP_GONE (12 * 60) /* this long without a word (and no controller): the computer takes over again */
+static float m461SteerX, m461SteerY; /* stick -72..72, up = + */
+static s32 m461AiWalk, m461AiRun, m461AiBig, m461AiFuse;
+static s16 m461BowserMdl = -1;
+static s16 m461BowserMot[3] = { -1, -1, -1 }; /* idle, laugh, fire */
+static s32 m461BowserMotCur;
+static s16 m461Win = -1;
+static s32 m461WinTime;
+
+static void M461BowserMotion(s32 which)
+{
+    if (m461BowserMdl == -1 || m461BowserMot[which] == -1) {
+        return;
+    }
+    Hu3DMotionShiftSet(m461BowserMdl, m461BowserMot[which], 0.0f, 8.0f, which == 0 ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    m461BowserMotCur = which;
+}
+
+static void M461BowserCreate(void)
+{
+    /* DATADIR_BKOOPA 7 is Bowser as m418 loads him; motions 8 idle, 11
+     * laugh, 13 fire breath */
+    m461BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m461BowserMdl == -1) {
+        return;
+    }
+    m461BowserMot[0] = Hu3DJointMotionFile(m461BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+    m461BowserMot[1] = Hu3DJointMotionFile(m461BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+    m461BowserMot[2] = Hu3DJointMotionFile(m461BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 13));
+    Hu3DMotionSet(m461BowserMdl, m461BowserMot[0]);
+    Hu3DModelAttrSet(m461BowserMdl, HU3D_MOTATTR_LOOP);
+    m461BowserMotCur = 0;
+    Hu3DModelPosSet(m461BowserMdl, M461_BOWSER_X, 0.0f, M461_BOWSER_Z);
+    Hu3DModelRotSet(m461BowserMdl, 0.0f, 45.0f, 0.0f); /* facing the middle */
+    Hu3DModelScaleSet(m461BowserMdl, M461_BOWSER_SCALE, M461_BOWSER_SCALE, M461_BOWSER_SCALE);
+    Hu3DModelLayerSet(m461BowserMdl, 2);
+    Hu3DModelShadowSet(m461BowserMdl);
+}
+
+static s16 M461Text(const char *text)
+{
+    static char buf[200]; /* QA8: static, the window draws it a frame later */
+    float size[2];
+    s16 win;
+
+    BowserModeText(buf, text, sizeof(buf));
+    HuWinMesMaxSizeGet(1, size, PPC_MES_PTR(buf));
+    win = HuWinCreate(-10000.0f, 330.0f, size[0], size[1], 0);
+    HuWinMesSpeedSet(win, 0);
+    HuWinMesSet(win, PPC_MES_PTR(buf));
+    return win;
+}
+
+static s32 M461Alive(s32 i)
+{
+    return m461Players[i] != NULL && m461Players[i]->data != NULL && !(m461Out & (1 << i)) && !m461Hit[i];
+}
+
+/* the hero a chasing Bob-omb goes after: Bowser's pick, else the nearest */
+static Vec *M461TargetPos(Vec *from)
+{
+    static Vec zero = { 0.0f, 0.0f, 0.0f };
+    Vec *best = &zero;
+    float d, bestD = 1e9f;
+    s32 i;
+
+    if (!m461Bowser) {
+        return &((WorkPlayer *)lbl_1_bss_9C->data)->unk0;
+    }
+    if (m461Target >= 0 && M461Alive(m461Target)) {
+        return &((WorkPlayer *)m461Players[m461Target]->data)->unk0;
+    }
+    for (i = 0; i < 4; i++) {
+        if (M461Alive(i)) {
+            d = VECDistance(from, &((WorkPlayer *)m461Players[i]->data)->unk0);
+            if (d < bestD) {
+                bestD = d;
+                best = &((WorkPlayer *)m461Players[i]->data)->unk0;
+            }
+        }
+    }
+    return best;
+}
+
+/* a COM hero (v17z27, Kyle: the COMs didn't know how to play).
+ * A lit Bob-omb blasts everything within 200, so a lit or blasting one is
+ * the first thing to run from, at full speed, sideways along a wall if a
+ * wall is behind. Walking Bob-ombs (Bowser's chasers most of all) are kept
+ * at a distance so they don't light up next to the hero. Otherwise the
+ * hero keeps to open ground away from the walls and the other heroes.
+ * Weaker COMs see lit Bob-ombs later and react a little late. */
+static s32 m461ComWait[4];
+static float m461ComX[4], m461ComZ[4];
+
+static void M461ComStick(WorkPlayer *player, s32 idx)
+{
+    float vx, vz, dx, dz, d, w, r, px, pz, mag;
+    s32 i, diff, danger;
+
+    diff = GWPlayerCfg[idx].diff & 3;
+    px = player->unk0.x;
+    pz = player->unk0.z;
+    if (m461ComWait[idx] > 0) {
+        /* still reacting: keep the last direction */
+        m461ComWait[idx]--;
+        player->unk4C = (s32)m461ComX[idx];
+        player->unk50 = (s32)m461ComZ[idx];
+        return;
+    }
+    vx = 0.0f;
+    vz = 0.0f;
+    danger = 0;
+    for (i = 0; i < M461_BOMB_MAX; i++) {
+        WorkBomhei *b;
+        if (lbl_1_bss_4C[i] == NULL) {
+            continue;
+        }
+        b = lbl_1_bss_4C[i]->data;
+        if (b == NULL || b->unk34 == 3005) {
+            continue;
+        }
+        dx = px - b->unk0.x;
+        dz = pz - b->unk0.z;
+        d = sqrtf(dx * dx + dz * dz);
+        if (d < 1.0f) {
+            dx = 1.0f;
+            dz = 0.0f;
+            d = 1.0f;
+        }
+        if (b->unk34 == 3003 || b->unk34 == 3004) {
+            w = 280.0f + 30.0f * diff; /* the blast is 200 */
+            if (lbl_1_bss_4C[i] == m461Big) {
+                w += M461_BIG_BLAST - 200.0f;
+            }
+            if (d < w) {
+                vx += (dx / d) * (1.0f + 4.0f * (w - d) / w);
+                vz += (dz / d) * (1.0f + 4.0f * (w - d) / w);
+                danger = 1;
+            }
+        }
+        else {
+            w = (b->unk30 != 0) ? 260.0f : 180.0f; /* chasers come at you */
+            if (lbl_1_bss_4C[i] == m461Big) {
+                w = 340.0f; /* Bowser's big one: keep well away */
+            }
+            if (d < w) {
+                vx += (dx / d) * (w - d) / w * 1.5f;
+                vz += (dz / d) * (w - d) / w * 1.5f;
+            }
+        }
+    }
+    /* the other heroes: a little room (a blast takes everyone near) */
+    for (i = 0; i < 4; i++) {
+        WorkPlayer *o;
+        if (i == idx || !M461Alive(i)) {
+            continue;
+        }
+        o = m461Players[i]->data;
+        dx = px - o->unk0.x;
+        dz = pz - o->unk0.z;
+        d = sqrtf(dx * dx + dz * dz);
+        if (d > 1.0f && d < 200.0f) {
+            vx += (dx / d) * (200.0f - d) / 200.0f * 0.4f;
+            vz += (dz / d) * (200.0f - d) / 200.0f * 0.4f;
+        }
+    }
+    /* the walls: the floor is an octagon, about 630 to a side */
+    r = sqrtf(px * px + pz * pz);
+    if (r > 380.0f) {
+        w = (r - 380.0f) / 200.0f * (danger ? 2.0f : 1.0f);
+        vx -= px / r * w;
+        vz -= pz / r * w;
+        if (danger && r > 480.0f) {
+            /* cornered: slide along the wall instead of into it */
+            float t = vx * (-pz / r) + vz * (px / r);
+            float s = (t >= 0.0f) ? 1.0f : -1.0f;
+            vx += -pz / r * s * 1.5f;
+            vz += px / r * s * 1.5f;
+        }
+    }
+    mag = sqrtf(vx * vx + vz * vz);
+    if (danger || mag > 0.35f) {
+        /* run: full speed (stick 40 is the top speed) */
+        if (mag > 0.001f) {
+            vx = vx / mag * 40.0f;
+            vz = vz / mag * 40.0f;
+        }
+    }
+    else if (r > 120.0f) {
+        /* nothing close: walk back toward the open middle */
+        vx = -px / r * 22.0f + vx * 20.0f;
+        vz = -pz / r * 22.0f + vz * 20.0f;
+    }
+    else {
+        vx *= 20.0f;
+        vz *= 20.0f;
+    }
+    m461ComX[idx] = vx;
+    m461ComZ[idx] = -vz;
+    if (danger) {
+        /* weaker COMs commit to a direction a little longer */
+        m461ComWait[idx] = (3 - diff) * 3 + frandmod(3);
+    }
+    player->unk4C = (s32)m461ComX[idx];
+    player->unk50 = (s32)m461ComZ[idx];
+}
+
+/* v17z55: Bowser sends a Bob-omb (X walker type 0, Y runner type 2).
+ * v17z56 (Kyle: X and Y did nothing): they used to walk in from a street
+ * gate, off screen, and took about 4 seconds to show up, so a press looked
+ * like nothing. Now they pop out of Bowser's corner at once, spread along
+ * its edge, already in the square, and Bowser laughs. */
+static s32 M461SendBomb(s32 type)
+{
+    Vec pos;
+    float t;
+    WorkBomhei *b;
+
+    if (lbl_1_bss_20 >= M461_BOMB_MAX) {
+        return 0;
+    }
+    t = frandf() * 300.0f - 150.0f;
+    pos.x = -470.0f + t * 0.7071f;
+    pos.y = 0.0f;
+    pos.z = -470.0f - t * 0.7071f;
+    m461LastSpawn = NULL;
+    fn_1_956C(&pos, 45.0f, type, 3002, -1);
+    if (m461LastSpawn != NULL && m461LastSpawn->data != NULL) {
+        b = m461LastSpawn->data;
+        b->unkC.z = 45.0f + frandf() * 60.0f - 30.0f; /* a walker heads out into the square first */
+        b->unk18.z = REFRESH_RATE;
+    }
+    HuAudFXPlay(0x3E);
+    M461BowserMotion(1);
+    return 1;
+}
+
+/* v17z55: Bowser's big Bob-omb walks out of his corner, already in the
+ * square. He steers it (fn_1_7AD8) until he blows it up or its fuse runs out. */
+static void M461BigSend(void)
+{
+    Vec pos;
+    WorkBomhei *b;
+
+    if (m461Big != NULL || m461BigWait > 0 || lbl_1_bss_20 >= M461_BOMB_MAX) {
+        return;
+    }
+    pos.x = -460.0f;
+    pos.y = 0.0f;
+    pos.z = -460.0f;
+    m461LastSpawn = NULL;
+    fn_1_956C(&pos, 45.0f, 2, 3002, -1);
+    if (m461LastSpawn == NULL) {
+        return;
+    }
+    m461Big = m461LastSpawn;
+    b = m461Big->data;
+    b->unk24 = M461_BIG_FUSE;
+    M461BowserMotion(1);
+}
+
+static void M461BigPop(void)
+{
+    WorkBomhei *b;
+
+    if (m461Big == NULL || m461Big->data == NULL) {
+        return;
+    }
+    b = m461Big->data;
+    if (b->unk34 == 3002) {
+        fn_1_75B0(b, m461Big);
+        b->unk24 = M461_BIG_POP;
+    }
+}
+
+static s32 M461BigSteering(void)
+{
+    return m461Big != NULL && m461Big->data != NULL && ((WorkBomhei *)m461Big->data)->unk34 == 3002;
+}
+
+/* v17z55: Bowser's computer, only while no controller is synced to the app
+ * and the app hasn't been used this game (Kyle 2026-11-27 rule) */
+static void M461BowserAi(void)
+{
+    s32 left = M461_SECONDS - lbl_1_bss_200 / REFRESH_RATE;
+
+    if (--m461AiWalk <= 0) {
+        m461AiWalk = 4 * REFRESH_RATE + frandmod(3 * REFRESH_RATE);
+        M461SendBomb(0);
+    }
+    if (--m461AiRun <= 0) {
+        m461AiRun = 7 * REFRESH_RATE + frandmod(4 * REFRESH_RATE);
+        M461SendBomb(2);
+    }
+    if (m461Big == NULL && --m461AiBig <= 0) {
+        m461AiBig = 6 * REFRESH_RATE + frandmod(4 * REFRESH_RATE);
+        M461BigSend();
+    }
+    if (M461BigSteering()) {
+        /* walk it at the target hero a little slower than a person would,
+         * and blow it up when it gets close */
+        WorkBomhei *b = m461Big->data;
+        Vec *t = M461TargetPos(&b->unk0);
+        float dx = t->x - b->unk0.x, dz = t->z - b->unk0.z;
+        float d = sqrtf(dx * dx + dz * dz);
+        if (d > 1.0f) {
+            m461SteerX = dx / d * 56.0f;
+            m461SteerY = -dz / d * 56.0f;
+        }
+        if (d < 150.0f) {
+            M461BigPop();
+        }
+    }
+    if (m461Fuses > 0 && (left == 35 || left == 12) && m461AiFuse != left) {
+        s32 i;
+        m461AiFuse = left;
+        m461Fuses--;
+        for (i = 0; i < M461_BOMB_MAX; i++) {
+            if (lbl_1_bss_4C[i] != NULL && lbl_1_bss_4C[i]->data != NULL
+                && ((WorkBomhei *)lbl_1_bss_4C[i]->data)->unk34 == 3002) {
+                fn_1_75B0(lbl_1_bss_4C[i]->data, lbl_1_bss_4C[i]);
+            }
+        }
+        M461BowserMotion(2);
+    }
+}
+
+/* a live slot used as a press counter: 1 = it changed (pressed in the app) */
+static s32 M461AppPress(s32 slot)
+{
+    s32 v = BowserModeLive(slot, 0xFF);
+    s32 hit = 0;
+
+    if (v != m461App[slot]) {
+        if (m461App[slot] != 0xFF || v != 0xFF) {
+            hit = 1;
+            m461AppUsed = 1;
+            m461AppIdle = 0;
+        }
+        m461App[slot] = v;
+    }
+    return hit;
+}
+
+static void M461BowserUpdate(void)
+{
+    s32 v, i, n, ready;
+    s32 big, fuse, walk, run;
+    u16 down;
+
+    if (m461BowserMotCur != 0 && m461BowserMdl != -1 && Hu3DMotionEndCheck(m461BowserMdl)) {
+        M461BowserMotion(0);
+    }
+    if (m461WalkWait > 0) {
+        m461WalkWait--;
+    }
+    if (m461RunWait > 0) {
+        m461RunWait--;
+    }
+    if (m461BigWait > 0 && m461Big == NULL) {
+        m461BigWait--;
+    }
+    v = BowserModeLive(0, 0xFF);
+    if (v != m461App[0]) {
+        m461App[0] = v;
+        m461Target = (v < 4) ? v : -1;
+        m461AppUsed = 1;
+        m461AppIdle = 0;
+    }
+    BowserModePadUpdate();
+    down = bowserPadBtnDown;
+    /* L / R (bumpers or triggers) or the D-pad pick the target */
+    if (down & (PAD_TRIGGER_R | PAD_BUTTON_RIGHT)) {
+        m461Target = (m461Target >= 3) ? -1 : m461Target + 1;
+    }
+    if (down & (PAD_TRIGGER_L | PAD_BUTTON_LEFT)) {
+        m461Target = (m461Target < 0) ? 3 : m461Target - 1;
+    }
+    /* the stick steers the big Bob-omb; the app's arrows too */
+    m461SteerX = bowserPadStkX;
+    m461SteerY = bowserPadStkY;
+    v = BowserModeLive(5, 0xFF);
+    if (v != m461App[5]) {
+        m461App[5] = v;
+        if (v != 0xFF) {
+            m461AppUsed = 1;
+            m461AppIdle = 0;
+        }
+    }
+    if (v < 8 && m461SteerX * m461SteerX + m461SteerY * m461SteerY < 20.0f * 20.0f) {
+        m461SteerX = 72.0f * sind(45.0f * v);
+        m461SteerY = 72.0f * cosd(45.0f * v);
+    }
+    if (lbl_1_bss_A0 != NULL && lbl_1_bss_A0->work[0] == 1004) {
+        big = (down & PAD_BUTTON_A) != 0;
+        fuse = (down & PAD_BUTTON_B) != 0;
+        walk = (down & PAD_BUTTON_X) != 0;
+        run = (down & PAD_BUTTON_Y) != 0;
+        big |= M461AppPress(1);
+        fuse |= M461AppPress(2);
+        walk |= M461AppPress(3);
+        run |= M461AppPress(4);
+        if (m461AppUsed && ++m461AppIdle > M461_APP_GONE) {
+            m461AppUsed = 0;
+        }
+        if (!m461AppUsed && !BowserModePadSynced()) {
+            M461BowserAi();
+        }
+        if (big) {
+            if (M461BigSteering()) {
+                M461BigPop();
+            }
+            else {
+                M461BigSend();
+            }
+        }
+        if (walk && m461WalkWait == 0 && M461SendBomb(0)) {
+            m461WalkWait = M461_WALK_WAIT;
+        }
+        if (run && m461RunWait == 0 && M461SendBomb(2)) {
+            m461RunWait = M461_RUN_WAIT;
+        }
+        if (fuse && m461Fuses > 0) {
+            m461Fuses--;
+            for (i = 0; i < M461_BOMB_MAX; i++) {
+                WorkBomhei *b;
+                if (lbl_1_bss_4C[i] == NULL) {
+                    continue;
+                }
+                b = lbl_1_bss_4C[i]->data;
+                if (b->unk34 == 3002) {
+                    fn_1_75B0(b, lbl_1_bss_4C[i]);
+                }
+            }
+            M461BowserMotion(2);
+        }
+    }
+    n = M461_SECONDS - lbl_1_bss_200 / REFRESH_RATE;
+    ready = (m461Big == NULL && m461BigWait == 0 && lbl_1_bss_20 < M461_BOMB_MAX) ? 0x10 : 0;
+    ready |= M461BigSteering() ? 0x20 : 0;
+    ready |= (m461WalkWait == 0) ? 0x40 : 0;
+    ready |= (m461RunWait == 0) ? 0x80 : 0;
+    BowserModeLiveInfo(0, n < 0 ? 0 : n);
+    BowserModeLiveInfo(1, (m461Out & 15) | (m461Fuses << 4));
+    BowserModeLiveInfo(2, (m461Target + 1) | ready);
+    BowserModeLiveInfo(3, lbl_1_bss_20 & 0xFF);
+    if (m461Win >= 0 && lbl_1_bss_204 - m461WinTime > 5 * REFRESH_RATE) {
+        HuWinKill(m461Win);
+        m461Win = -1;
+    }
+}
+
 void fn_1_5438(Vec *pos)
 {
-    float dist = VECDistance(pos, &((WorkPlayer *)lbl_1_bss_9C->data)->unk0);
+    float dist;
+    if (m461Bowser) {
+        s32 i;
+        for (i = 0; i < 4; i++) {
+            if (!M461Alive(i) || GWPlayerCfg[i].iscom) {
+                continue;
+            }
+            dist = VECDistance(pos, &((WorkPlayer *)m461Players[i]->data)->unk0);
+            if (dist <= 300) {
+                omVibrate(i, 12, 12, 0);
+            }
+            else if (dist <= 1000) {
+                omVibrate(i, 12, 4, 2);
+            }
+        }
+        return;
+    }
+    dist = VECDistance(pos, &((WorkPlayer *)lbl_1_bss_9C->data)->unk0);
     if (2000 < dist) {
         return;
     }
@@ -1400,7 +1909,7 @@ void fn_1_5BF4(WorkPlayer *player, omObjData *obj)
     }
     VECAdd(&player->unk0, &player->unkC, &player->unk0);
     fn_1_5528(&player->unk0, 70);
-    for (i = 0; i < 20; i++) {
+    for (i = 0; i < M461_BOMB_MAX; i++) {
         WorkBomhei *bomhei;
         if (NULL == lbl_1_bss_4C[i]) {
             continue;
@@ -1409,12 +1918,24 @@ void fn_1_5BF4(WorkPlayer *player, omObjData *obj)
         if (bomhei->unk34 == 3004 && 30 > Hu3DMotionTimeGet(lbl_1_bss_4C[i]->model[2])) {
             float dx = player->unk0.x - bomhei->unk0.x;
             float dz = player->unk0.z - bomhei->unk0.z;
-            if (200 > sqrtf((dx * dx) + (dz * dz))) {
-                lbl_1_bss_14 = 1;
+            if ((lbl_1_bss_4C[i] == m461Big ? M461_BIG_BLAST : 200) > sqrtf((dx * dx) + (dz * dz))) {
+                if (m461Bowser) {
+                    m461Hit[obj->work[0] & 3] = 1;
+                }
+                else {
+                    lbl_1_bss_14 = 1;
+                }
             }
         }
         else {
             fn_1_5894(&player->unk0, &bomhei->unk0, 70, 70);
+        }
+    }
+    if (m461Bowser) {
+        for (i = 0; i < 4; i++) {
+            if (i != (obj->work[0] & 3) && M461Alive(i)) {
+                fn_1_5894(&player->unk0, &((WorkPlayer *)m461Players[i]->data)->unk0, 70, 70);
+            }
         }
     }
     fn_1_5528(&player->unk0, 70);
@@ -1438,9 +1959,22 @@ void fn_1_6A00(omObjData *obj)
             break;
 
         case 2001:
-            player->unk4C = HuPadStkX[player->unk60];
-            player->unk50 = HuPadStkY[player->unk60];
+            if (m461Bowser && GWPlayerCfg[obj->work[0] & 3].iscom) {
+                M461ComStick(player, obj->work[0] & 3);
+            }
+            else {
+                player->unk4C = HuPadStkX[player->unk60];
+                player->unk50 = HuPadStkY[player->unk60];
+            }
             fn_1_5BF4(player, obj);
+            if (m461Bowser && m461Hit[obj->work[0] & 3]) {
+                /* v17z25: blasted, this hero is out */
+                m461Out |= 1 << (obj->work[0] & 3);
+                BowserModeHeroOut(obj->work[0] & 3);
+                M461BowserMotion(1);
+                fn_1_5A7C(player, obj);
+                break;
+            }
             if (lbl_1_bss_A0->work[0] >= 1005) {
                 if (lbl_1_bss_14) {
                     fn_1_5A7C(player, obj);
@@ -1479,15 +2013,19 @@ void fn_1_6A00(omObjData *obj)
             fn_1_5438(&player->unk24);
             if (lbl_1_bss_A0->work[0] >= 1007) {
                 player->unk58 = 2005;
-                HuAudSStreamPlay(4);
+                if (!m461Bowser) {
+                    HuAudSStreamPlay(4);
+                }
             }
             break;
 
         case 2003:
             if (lbl_1_bss_A0->work[0] >= 1007) {
                 player->unk58 = 2004;
-                HuAudSStreamPlay(1);
-                Hu3DMotionShiftSet(obj->model[0], obj->motion[4], 0, 8, HU3D_MOTATTR_NONE);
+                if (!m461Bowser) {
+                    HuAudSStreamPlay(1);
+                }
+                Hu3DMotionShiftSet(obj->mdlId[0], obj->mtnId[4], 0, 8, HU3D_MOTATTR_NONE);
             }
             break;
 
@@ -1512,8 +2050,8 @@ void fn_1_7328(omObjData *obj)
     s32 i;
     obj->data = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(WorkPlayer), MEMORY_DEFAULT_NUM);
     player = obj->data;
-    player->unk5C = GWPlayerCfg[lbl_1_bss_18].character;
-    player->unk60 = GWPlayerCfg[lbl_1_bss_18].pad_idx;
+    player->unk5C = GWPlayerCfg[m461Bowser ? (obj->work[0] & 3) : lbl_1_bss_18].character;
+    player->unk60 = GWPlayerCfg[m461Bowser ? (obj->work[0] & 3) : lbl_1_bss_18].pad_idx;
     player->unk58 = 2000;
     player->unk54 = 0;
     obj->model[0] = CharModelCreate(lbl_1_data_0[player->unk5C], 2);
@@ -1532,6 +2070,12 @@ void fn_1_7328(omObjData *obj)
     player->unk0.x = 0;
     player->unk0.y = 0;
     player->unk0.z = 0;
+    if (m461Bowser) {
+        /* v17z25: the 4 heroes start around the middle */
+        player->unk0.x = (obj->work[0] & 1) ? 110.0f : -110.0f;
+        player->unk0.z = (obj->work[0] & 2) ? 110.0f : -110.0f;
+        player->unk18.y = atan2d(-player->unk0.x, -player->unk0.z) + 180.0f;
+    }
     omSetTra(obj, player->unk0.x, player->unk0.y, player->unk0.z);
     omSetRot(obj, player->unk18.x, player->unk18.y, 0);
     Hu3DModelAttrReset(obj->model[0], HU3D_ATTR_DISPOFF);
@@ -1589,8 +2133,20 @@ void fn_1_7AD8(WorkBomhei *bomhei, omObjData *obj)
     s32 state;
     BOOL temp_r25;
 
+    float turn = 0.05f;
+
     angle.x = bomhei->unkC.y;
-    if (bomhei->unk34 == 3002) {
+    if (obj == m461Big && bomhei->unk34 == 3002) {
+        /* v17z55: Bowser steers his big Bob-omb with the stick */
+        float mag = sqrtf(m461SteerX * m461SteerX + m461SteerY * m461SteerY);
+        radius = 0;
+        if (mag > 12.0f) {
+            angle.x = atan2d(m461SteerX, -m461SteerY);
+            radius = M461_BIG_SPEED * (mag > 60.0f ? 1.0f : mag / 60.0f);
+            turn = 0.3f;
+        }
+    }
+    else if (bomhei->unk34 == 3002) {
         switch (bomhei->unk30) {
             case 0:
                 bomhei->unk18.x--;
@@ -1613,12 +2169,12 @@ void fn_1_7AD8(WorkBomhei *bomhei, omObjData *obj)
 
             case 1:
             case 2:
-                VECSubtract(&((WorkPlayer *)lbl_1_bss_9C->data)->unk0, &bomhei->unk0, &playerOfs);
+                VECSubtract(M461TargetPos(&bomhei->unk0), &bomhei->unk0, &playerOfs);
                 angle.x = atan2d(playerOfs.x, playerOfs.z);
                 break;
         }
     }
-    bomhei->unkC.y = fn_1_1E20(bomhei->unkC.y, angle.x, 0.05f);
+    bomhei->unkC.y = fn_1_1E20(bomhei->unkC.y, angle.x, turn);
     angle.z = radius * sind(bomhei->unkC.y);
     angle.y = radius * cosd(bomhei->unkC.y);
     bomhei->unk0.x += angle.z;
@@ -1639,8 +2195,17 @@ void fn_1_7AD8(WorkBomhei *bomhei, omObjData *obj)
     if (fn_1_76CC(bomhei)) {
         temp_r25 = TRUE;
     }
-    fn_1_5894(&bomhei->unk0, &((WorkPlayer *)lbl_1_bss_9C->data)->unk0, 70, 70);
-    for (i = 0; i < 20; i++) {
+    if (m461Bowser) {
+        for (i = 0; i < 4; i++) {
+            if (M461Alive(i)) {
+                fn_1_5894(&bomhei->unk0, &((WorkPlayer *)m461Players[i]->data)->unk0, 70, 70);
+            }
+        }
+    }
+    else {
+        fn_1_5894(&bomhei->unk0, &((WorkPlayer *)lbl_1_bss_9C->data)->unk0, 70, 70);
+    }
+    for (i = 0; i < M461_BOMB_MAX; i++) {
         WorkBomhei *bomhei2;
         if (NULL == lbl_1_bss_4C[i]) {
             continue;
@@ -1729,8 +2294,13 @@ void fn_1_8D08(omObjData *obj)
     omSetTra(obj, bomhei->unk0.x, bomhei->unk0.y, bomhei->unk0.z);
     omSetRot(obj, 0, bomhei->unkC.x, 0);
     for (i = 0; i < 3; i++) {
-        Hu3DModelPosSet(obj->model[i], bomhei->unk0.x, bomhei->unk0.y, bomhei->unk0.z);
-        Hu3DModelRotSet(obj->model[i], 0, bomhei->unkC.x, 0);
+        Hu3DModelPosSet(obj->mdlId[i], bomhei->unk0.x, bomhei->unk0.y, bomhei->unk0.z);
+        Hu3DModelRotSet(obj->mdlId[i], 0, bomhei->unkC.x, 0);
+        if (obj == m461Big) {
+            /* v17z55: Bowser's big one, and its bigger blast */
+            float sc = (i == 2) ? M461_BIG_BLAST / 200.0f : M461_BIG_SCALE;
+            Hu3DModelScaleSet(obj->mdlId[i], sc, sc, sc);
+        }
     }
 }
 
@@ -1766,18 +2336,18 @@ void fn_1_9164(omObjData *obj)
         obj->motion[i] = lbl_1_bss_2C[i];
     }
     for (i = 0; i < 3; i++) {
-        Hu3DModelAttrSet(obj->model[i], HU3D_ATTR_DISPOFF);
-        Hu3DModelAttrSet(obj->model[i], HU3D_MOTATTR_LOOP);
-        Hu3DModelAttrReset(obj->model[i], HU3D_MOTATTR_PAUSE);
-        Hu3DModelLayerSet(obj->model[i], 3);
-        Hu3DMotionTimeSet(obj->model[i], 0);
-        Hu3DModelPosSet(obj->model[i], bomhei->unk0.x, bomhei->unk0.y, bomhei->unk0.z);
-        Hu3DModelRotSet(obj->model[i], 0, bomhei->unkC.x, 0);
+        Hu3DModelAttrSet(obj->mdlId[i], HU3D_ATTR_DISPOFF);
+        Hu3DModelAttrSet(obj->mdlId[i], HU3D_MOTATTR_LOOP);
+        Hu3DModelAttrReset(obj->mdlId[i], HU3D_MOTATTR_PAUSE);
+        Hu3DModelLayerSet(obj->mdlId[i], 3);
+        Hu3DMotionTimeSet(obj->mdlId[i], 0);
+        Hu3DModelPosSet(obj->mdlId[i], bomhei->unk0.x, bomhei->unk0.y, bomhei->unk0.z);
+        Hu3DModelRotSet(obj->mdlId[i], 0, bomhei->unkC.x, 0);
     }
-    Hu3DModelLayerSet(obj->model[2], 4);
-    Hu3DModelShadowSet(obj->model[0]);
-    Hu3DModelShadowSet(obj->model[1]);
-    for (i = 0; i < 20; i++) {
+    Hu3DModelLayerSet(obj->mdlId[2], 4);
+    Hu3DModelShadowSet(obj->mdlId[0]);
+    Hu3DModelShadowSet(obj->mdlId[1]);
+    for (i = 0; i < M461_BOMB_MAX; i++) {
         if (NULL == lbl_1_bss_4C[i]) {
             lbl_1_bss_4C[i] = obj;
             break;
@@ -1795,7 +2365,8 @@ void fn_1_956C(Vec *pos, float rotY, s32 type, s32 mode, s32 time)
     omObjData *obj;
     lbl_1_bss_20++;
     obj = omAddObjEx(lbl_1_bss_238, 101, 3, 4, -1, fn_1_9164);
-    obj->data = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(WorkBomhei), MEMORY_DEFAULT_NUM);
+    obj->data = HuMemDirectMallocNum(HEAP_HEAP, sizeof(WorkBomhei), HU_MEMNUM_OVL);
+    m461LastSpawn = obj;
     bomhei = obj->data;
     bomhei->unk0 = *pos;
     bomhei->unkC.x = rotY;
@@ -1815,7 +2386,14 @@ void fn_1_9724(omObjData *obj)
 {
     s32 i;
     lbl_1_bss_20--;
-    for (i = 0; i < 20; i++) {
+    if (obj == m461Big) {
+        m461Big = NULL;
+        m461BigWait = M461_BIG_WAIT;
+    }
+    for (i = 0; i < 3; i++) {
+        Hu3DModelScaleSet(obj->mdlId[i], 1.0f, 1.0f, 1.0f); /* pooled: Bowser's big one was scaled up */
+    }
+    for (i = 0; i < M461_BOMB_MAX; i++) {
         if (obj == lbl_1_bss_4C[i]) {
             lbl_1_bss_4C[i] = NULL;
             break;
@@ -2113,12 +2691,16 @@ void fn_1_D70C(omObjData *obj);
 
 void fn_1_BA2C(omObjData *obj)
 {
+    s32 i;
     if (omSysExitReq) {
         fn_1_1F58(-1);
         WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
         obj->func = fn_1_D70C;
     }
     lbl_1_bss_204++;
+    if (m461Bowser) {
+        M461BowserUpdate();
+    }
     switch (obj->work[0]) {
         case 1000:
             if (!WipeStatGet()) {
@@ -2155,6 +2737,10 @@ void fn_1_BA2C(omObjData *obj)
         case 1003:
             if (lbl_1_bss_1FA < 0) {
                 lbl_1_bss_1FA = MGSeqStartCreate();
+                if (m461Bowser && m461Win < 0) {
+                    m461Win = M461Text("Dodge the blasts! A blasted hero is out.\nBowser sends Bob-ombs and steers a big one.\nOne hero left after 60 seconds is enough.");
+                    m461WinTime = lbl_1_bss_204;
+                }
             }
             else {
                 if (lbl_1_bss_1F4 < 0 && (MGSeqStatGet(lbl_1_bss_1FA) & 0x10)) {
@@ -2170,7 +2756,13 @@ void fn_1_BA2C(omObjData *obj)
         case 1004:
             lbl_1_bss_200++;
             fn_1_580(lbl_1_bss_1AC, 0, lbl_1_bss_200);
-            if (lbl_1_bss_14 || (REFRESH_RATE * 600 - 1) <= lbl_1_bss_200) {
+            if (m461Bowser) {
+                if ((m461Out & 15) == 15 || M461_SECONDS * REFRESH_RATE <= lbl_1_bss_200) {
+                    obj->work[0] = 1005;
+                    lbl_1_bss_1C = 0;
+                }
+            }
+            else if (lbl_1_bss_14 || (REFRESH_RATE * 600 - 1) <= lbl_1_bss_200) {
                 obj->work[0] = 1005;
                 lbl_1_bss_1C = 0;
             }
@@ -2181,13 +2773,37 @@ void fn_1_BA2C(omObjData *obj)
             if (lbl_1_bss_1FA < 0) {
                 lbl_1_bss_1FA = MGSeqFinishCreate();
                 fn_1_1F58(100);
-                mgRecordExtra = lbl_1_bss_200;
+                if (m461Bowser) {
+                    for (i = 0; i < 4; i++) {
+                        GWPlayerCoinWinSet(i, (m461Out & (1 << i)) ? 0 : 10);
+                    }
+                }
+                else {
+                    mgRecordExtra = lbl_1_bss_200;
+                }
             }
             else {
                 lbl_1_bss_1C++;
                 if (60.0f < lbl_1_bss_1C && !MGSeqStatGet(lbl_1_bss_1FA)) {
                     obj->work[0] = 1007;
-                    if (lbl_1_bss_1FC < lbl_1_bss_200) {
+                    if (m461Bowser) {
+                        /* v17z25: no record; the heroes or Bowser celebrate */
+                        if ((m461Out & 15) == 15) {
+                            HuAudSStreamPlay(4);
+                            M461BowserMotion(2);
+                            HuAudFXPlay(BOWSER_SE_LAUGH);
+                        }
+                        else {
+                            HuAudSStreamPlay(1);
+                            HuAudFXPlay(BOWSER_SE_UPSET); /* v17z57 */
+                        }
+                        if (m461Win >= 0) {
+                            HuWinKill(m461Win);
+                        }
+                        m461Win = M461Text((m461Out & 15) == 15 ? "Bowser blasted every hero!" : "The heroes made it!");
+                        m461WinTime = lbl_1_bss_204;
+                    }
+                    else if (lbl_1_bss_1FC < lbl_1_bss_200) {
                         obj->work[0] = 1006;
                         fn_1_798(13);
                     }
@@ -2213,6 +2829,10 @@ void fn_1_BA2C(omObjData *obj)
         case 1007:
             lbl_1_bss_1C++;
             if (210.0f < lbl_1_bss_1C) {
+                if (m461Win >= 0) {
+                    HuWinKill(m461Win);
+                    m461Win = -1;
+                }
                 fn_1_1F58(-1);
                 lbl_1_bss_1FA = -1;
                 WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
@@ -2277,6 +2897,35 @@ void ObjectSetup(void)
     lbl_1_bss_0 = 2300;
     lbl_1_bss_200 = 0;
     lbl_1_bss_1FC = GWMGRecordGet(13);
+    m461Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 461;
+    m461Out = 0;
+    m461Target = -1;
+    m461Fuses = M461_FUSES;
+    m461WalkWait = m461RunWait = m461BigWait = 0;
+    m461Big = NULL;
+    m461LastSpawn = NULL;
+    m461AppUsed = 0;
+    m461AppIdle = 0;
+    m461SteerX = m461SteerY = 0.0f;
+    m461AiWalk = 5 * REFRESH_RATE;
+    m461AiRun = 9 * REFRESH_RATE;
+    m461AiBig = 4 * REFRESH_RATE;
+    m461AiFuse = -1;
+    for (i = 0; i < 6; i++) {
+        m461App[i] = 0xFF;
+    }
+    m461BowserMdl = -1;
+    m461BowserMot[0] = m461BowserMot[1] = m461BowserMot[2] = -1;
+    m461Win = -1;
+    for (i = 0; i < 4; i++) {
+        m461Players[i] = NULL;
+        m461Hit[i] = 0;
+        m461ComWait[i] = 0;
+    }
+    if (m461Bowser) {
+        lbl_1_bss_1FC = M461_SECONDS * REFRESH_RATE; /* the top counter shows the goal */
+        BowserModePadLive(1);
+    }
     lbl_1_bss_1EC = -1;
     Hu3DCameraViewportSet(HU3D_CAM0, 0, 0, HU_FB_WIDTHF, HU_FB_HEIGHTF, 0, 1);
     Hu3DCameraPerspectiveSet(HU3D_CAM0, 30, 20, 30000, 1.2f);
@@ -2288,9 +2937,11 @@ void ObjectSetup(void)
     Hu3DShadowTPLvlSet(0.5f);
     Hu3DShadowPosSet(&lbl_1_data_104, &lbl_1_data_11C, &lbl_1_data_110);
     fn_1_0();
+    for (i = 0; i < M461_BOMB_MAX; i++) {
+        lbl_1_bss_4C[i] = NULL;
+    }
     for (i = 0; i < 20; i++) {
         s32 modelId;
-        lbl_1_bss_4C[i] = NULL;
         modelId = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M461, 0x08));
         Hu3DModelAttrSet(modelId, HU3D_ATTR_DISPOFF);
         fn_1_24(12288, modelId);
@@ -2323,12 +2974,27 @@ void ObjectSetup(void)
         }
     }
     for (i = 0; i < 4; i++) {
-        WorkBomhei2 *bomhei2 = fn_1_9CAC(fn_1_B234, 103);
+        WorkBomhei2 *bomhei2;
+        if (m461Bowser && i == 3) {
+            continue; /* v17z55: Bowser stands on that corner (-600, -600) */
+        }
+        bomhei2 = fn_1_9CAC(fn_1_B234, 103);
         bomhei2->unk8 = lbl_1_data_2F0[i];
         bomhei2->unk2C = atan2d(-bomhei2->unk8.x, -bomhei2->unk8.z);
         bomhei2->unk48 = frandmod(REFRESH_RATE * 20) + REFRESH_RATE * 5;
     }
     lbl_1_bss_9C = omAddObjEx(lbl_1_bss_238, 100, 1, 5, -1, fn_1_7328);
+    lbl_1_bss_9C->work[0] = 0;
+    if (m461Bowser) {
+        lbl_1_bss_9C->data = NULL; /* M461Alive: not set up until its first frame */
+        m461Players[0] = lbl_1_bss_9C;
+        for (i = 1; i < 4; i++) {
+            m461Players[i] = omAddObjEx(lbl_1_bss_238, 100, 1, 5, -1, fn_1_7328);
+            m461Players[i]->work[0] = i;
+            m461Players[i]->data = NULL;
+        }
+        M461BowserCreate();
+    }
     lbl_1_bss_A0 = omAddObjEx(lbl_1_bss_238, 104, 2, 0, -1, fn_1_C970);
     lbl_1_bss_A0->work[0] = 1000;
     lbl_1_bss_1C = 0;

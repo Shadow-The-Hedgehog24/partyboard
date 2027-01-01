@@ -1,3 +1,4 @@
+#include "game/board/orb.h"
 #include "REL/w01Dll.h"
 #include "game/audio.h"
 #include "game/data.h"
@@ -559,7 +560,8 @@ static void ItemGetWinExec(void)
     omObjData *obj;
 
     BoardWinCreate(2, MAKE_MESSID(10, 6), 0);
-    BoardWinInsertMesSet(MAKE_MESSID(8, itemGetObj->work[1]), 0);
+    itemGetObj->work[1] = OrbItemConvert(itemGetObj->work[1]); /* MP7 items: name the orb handed over */
+    BoardWinInsertMesSet(OrbItemMesGet(itemGetObj->work[1]), 0);
     BoardWinWait();
     BoardWinKill();
     obj = HuPrcCurrentGet()->user_data;

@@ -6,6 +6,10 @@
 #include "game/wipe.h"
 
 #include "game/chrman.h"
+extern u8 mgSelLancelot[4]; /* main.c: Lancelot picked (Z on Bowser) */
+extern u8 mgSelLnGame[4]; /* main.c v17z266: the skin last picked, kept between Free Play games */
+extern u8 mgSelPgGame[4]; /* main.c: Pangoro picked (Z on Dry Bones), kept between Free Play games */
+#include "game/objsub.h"
 
 #include "math.h"
 
@@ -16,12 +20,38 @@ s16 lbl_1_bss_2C24[4];
 s16 lbl_1_bss_2C1C[4];
 s16 lbl_1_bss_2C14[4];
 s16 lbl_1_bss_2BC4[4][10];
-s16 lbl_1_bss_264C[10][70];
+s16 lbl_1_bss_264C[10][512];
 s16 lbl_1_bss_2638[10];
-s16 lbl_1_bss_20C0[10][70];
+s16 lbl_1_bss_20C0[10][512];
 s16 lbl_1_bss_20AC[10];
 s16 lbl_1_bss_20AA;
 s16 lbl_1_bss_20A8;
+s32 mgListMp7F;
+
+/* The list (tab) a minigame belongs in:
+ * Free Play tabs (free_play.c fn_1_B770):
+ *   0 = 4-Player, 1 = 1-vs-3, 2 = 2-vs-2, 4 = Battle,
+ *   3 = Bowser (MP4 Doom games m435-m437),
+ *   6 = Story / Duel (MP4 1v1 Story duels m445-m449),
+ *   8 = Other / Special (MP4 Final Battle / Bowser Wrestling / Panels of Doom).
+ * Map all ported types so none are silently dropped. */
+s16 MgListType(s16 mgNo)
+{
+    s16 type = mgInfoTbl[mgNo].type;
+
+    if (mgInfoTbl[mgNo].flag & 0x80) {
+        if (type == 9) {
+            return 6; /* Ported Duels -> Story / Duel tab */
+        }
+        if (type == 12 || type == 13 || type == 14) {
+            return 3; /* Ported Bowser games (everyone, solo, Lovely Lift) -> Bowser tab */
+        }
+        if (type == 10 || type == 11 || type == 5 || type == 15) {
+            return 8; /* Ported DK (everyone, solo), 1-Player, and Special games -> Other tab */
+        }
+    }
+    return type;
+}
 
 s32 lbl_1_data_9C0[8] = {
     DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x00),
@@ -159,14 +189,22 @@ s16 fn_1_271B4(s16 mgNo, s16 x, s16 y)
     }
     lbl_1_data_A00 = HuSprGrpCreate(1);
     mgpic = mgInfoTbl[mgNo].mg_pic[0];
-    if (GWMGAvailGet(mgNo + 401)) {
-        anim = HuSprAnimReadFile(mgpic);
+    if (mgpic != 0 && GWMGAvailGet(mgNo + 401)) {
+        void *picData = HuDataSelHeapReadNum(mgpic, HU_MEMNUM_OVL, HEAP_MODEL);
+        anim = (picData != NULL) ? HuSprAnimRead(picData) : HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MGMODE, 0x2C));
     }
     else {
         anim = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MGMODE, 0x2C));
     }
     sprite = HuSprCreate(anim, 100, 0);
     HuSprGrpMemberSet(lbl_1_data_A00, 0, sprite);
+    if (anim != NULL && anim->bmp != NULL &&
+        anim->bmp[0].sizeX > 0 && anim->bmp[0].sizeY > 0 &&
+        (anim->bmp[0].sizeX != 320 || anim->bmp[0].sizeY != 320)) {
+        HuSprScaleSet(lbl_1_data_A00, 0,
+            320.0f / (float)anim->bmp[0].sizeX,
+            320.0f / (float)anim->bmp[0].sizeY);
+    }
     HuSprGrpPosSet(lbl_1_data_A00, x, y);
     HuSprGrpScaleSet(lbl_1_data_A00, 0.55f, 0.55f);
     HuSprGrpDrawNoSet(lbl_1_data_A00, 64);
@@ -215,10 +253,17 @@ void fn_1_2783C(s16 evtno)
     omOvlHisData *his;
     for (i = 0; i < 4; i++) {
         GWPlayerCfg[i].character = lbl_1_bss_8.unk24[i].unk68;
+        if (lbl_1_bss_8.unk24[i].unk68 == 14 && mgSelLnGame[i]) {
+            GWPlayerCfg[i].character = CHARNO_MAX + ((mgSelLnGame[i] == 2) ? CHAR_GUEST_SHADOW : CHAR_GUEST_LANCELOT); /* Z on Bowser (main.c MgSelPick); Z + L/Y = Shadow */
+        }
+        if (lbl_1_bss_8.unk24[i].unk68 == 8 + CHAR_GUEST_DRYBONES && mgSelPgGame[i]) {
+            GWPlayerCfg[i].character = CHARNO_MAX + CHAR_GUEST_PANGORO; /* Z on Dry Bones (main.c MgSelPick) */
+        }
         GWPlayerCfg[i].iscom = lbl_1_bss_8.unk24[i].unk60;
         GWPlayerCfg[i].pad_idx = lbl_1_bss_8.unk24[i].unk6C;
         GWPlayerCfg[i].diff = lbl_1_bss_8.unk24[i].unk64;
     }
+    CharGuestCfgAssign(); /* v17z163: unk68 is the select slot (8-14 = guest) */
     WipeColorSet(255, 255, 255);
     WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
     HuAudSeqAllFadeOut(1000);
@@ -248,7 +293,13 @@ void fn_1_279FC(s32 coinSkipF)
         lbl_1_bss_2638[i] = lbl_1_bss_20AC[i] = 0;
     }
     for (i = 0; i < mgNum; i++) {
-        s16 type = mgInfoTbl[i].type;
+        s16 type = MgListType(i);
+        if (mgInfoTbl[i].flag & 0x80) {
+            /* MP7 port: MP7 minigames are in free play only (Kyle), and only when their files are on the disc */
+            if (!mgListMp7F || !Mp7MgUsable(i)) {
+                continue;
+            }
+        }
         if (type >= 0 && type < 9) {
             if (coinSkipF) {
                 s16 ovl = mgInfoTbl[i].ovl;
@@ -256,9 +307,11 @@ void fn_1_279FC(s32 coinSkipF)
                     continue;
                 }
             }
-            lbl_1_bss_264C[type][lbl_1_bss_2638[type]] = i;
-            lbl_1_bss_2638[type]++;
-            if (GWMGAvailGet(i + 401)) {
+            if (lbl_1_bss_2638[type] < 512) {
+                lbl_1_bss_264C[type][lbl_1_bss_2638[type]] = i;
+                lbl_1_bss_2638[type]++;
+            }
+            if (GWMGAvailGet(i + 401) && lbl_1_bss_20AC[type] < 512) {
                 lbl_1_bss_20C0[type][lbl_1_bss_20AC[type]] = i;
                 lbl_1_bss_20AC[type]++;
             }
@@ -270,9 +323,13 @@ void fn_1_27C0C(s16 type)
 {
     s16 i;
     s16 j;
+    if (lbl_1_bss_20AC[type] <= 0) {
+        lbl_801D3E94 = 0;
+        return;
+    }
     for (i = 0; i < 256;) {
         for (j = 0; j < lbl_1_bss_20AC[type]; j++, i++) {
-            if (i > 256) {
+            if (i >= 256) {
                 break;
             }
             mgIndexList[i] = lbl_1_bss_20C0[type][j];

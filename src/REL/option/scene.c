@@ -15,6 +15,10 @@
 
 #include "math.h"
 
+#ifndef GW_ANNOUNCER_MAX
+extern s32 GWAnnouncerGet(void);
+#endif
+
 typedef struct {
     /* 0x00 */ s16 id;
     /* 0x04 */ float tplvl;
@@ -30,6 +34,7 @@ static void KillScene(void);
 Process *optionObjMan;
 static omObjData *scene;
 static s32 rumbleF;
+static s32 announcerBak;
 
 void ObjectSetup(void)
 {
@@ -37,6 +42,7 @@ void ObjectSetup(void)
     omGameSysInit(optionObjMan);
     HuWinInit(1);
     rumbleF = GWGameStat.rumble;
+    announcerBak = GWAnnouncerGet();
     scene = omAddObjEx(optionObjMan, 1000, 0, 0, 0, SceneMain);
     scene->unk10 = 0;
     optionState = OptionStateCreate();
@@ -177,7 +183,7 @@ static void SceneMain(omObjData *object)
         case 3:
             if (WipeStatGet() == 0) {
                 OptionStateKill(optionState);
-                if (rumbleF != GWGameStat.rumble) {
+                if (rumbleF != GWGameStat.rumble || announcerBak != GWAnnouncerGet()) {
                     omSysExitReq = 0;
                     KillScene();
                 }

@@ -5,6 +5,7 @@
 
 void BoardMusStartBoard(void);
 void BoardMusStart(s32 boardNo, s32 musId, s8 vol, u16 speed);
+void BoardMusStartFallback(s32 boardNo, s32 stream, s32 seq, s8 vol, u16 speed);
 void BoardAudSeqFadeOutFast(s32 boardNo);
 void BoardAudSeqFadeOut(s32 boardNo, u16 speed);
 void BoardMusLoudSet(s32 boardNo, s32 isQuieter);

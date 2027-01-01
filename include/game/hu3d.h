@@ -20,7 +20,7 @@
 #define HU3D_GLIGHT_MAX 8
 #define HU3D_LLIGHT_MAX 48
 #define HU3D_PROJ_MAX 4
-#define HU3D_MOTION_MAX 256
+#define HU3D_MOTION_MAX 512 /* Deluxe Cruise: 8 characters need more than 256 motions (was 256) */
 #define HU3D_TEXANIM_MAX 256
 #define HU3D_TEXSCROLL_MAX 16
 #define HU3D_PARMAN_MAX 64
@@ -187,6 +187,8 @@
 #define HU3D_CONST_NEAR (1 << 16)
 #define HU3D_CONST_MATHOOK (1 << 17)
 #define HU3D_CONST_REFLECTMODEL (1 << 18)
+#define HU3D_CONST_KEEP_MESH (1 << 28) /* v17z434: still draw owner mesh when a part is hooked on it (Pokey, MP1/MP2 host props) */
+#define HU3D_CONST_MP7_UPRIGHT (1 << 29) /* v17z233: hooked model keeps the owner's root orientation (hsfdraw.c) */
 
 #define HU3D_LIGHT_TYPE_SPOT 0
 #define HU3D_LIGHT_TYPE_INFINITYT 1
@@ -194,9 +196,16 @@
 #define HU3D_LIGHT_TYPE_STATIC 0x8000
 #define HU3D_LIGHT_TYPE_NONE -1
 
-#define Hu3DModelCreateFile(data_id) (Hu3DModelCreate(HuDataSelHeapReadNum((data_id), MEMORY_DEFAULT_NUM, HEAP_DATA)))
-#define Hu3DMotionCreateFile(data_id) (Hu3DMotionCreate(HuDataSelHeapReadNum((data_id), MEMORY_DEFAULT_NUM, HEAP_DATA)))
-#define Hu3DJointMotionFile(model, data_id) (Hu3DJointMotion((model), HuDataSelHeapReadNum((data_id), MEMORY_DEFAULT_NUM, HEAP_DATA)))
+#define Hu3DModelDispOff(modelId) Hu3DModelAttrSet(modelId, HU3D_ATTR_DISPOFF)
+#define Hu3DModelDispOn(modelId) Hu3DModelAttrReset(modelId, HU3D_ATTR_DISPOFF)
+
+#define Hu3DModelZWriteOff(modelId) Hu3DModelAttrSet(modelId, HU3D_ATTR_ZWRITE_OFF)
+#define Hu3DModelZWriteOn(modelId) Hu3DModelAttrReset(modelId, HU3D_ATTR_ZWRITE_OFF)
+
+s16 Hu3DJointMotionFileFunc(s16 model, s32 data_id);
+#define Hu3DModelCreateFile(data_id) (Hu3DModelCreate(HuDataSelHeapReadNum((data_id), HU_MEMNUM_OVL, HEAP_MODEL)))
+#define Hu3DMotionCreateFile(data_id) (Hu3DMotionCreate(HuDataSelHeapReadNum((data_id), HU_MEMNUM_OVL, HEAP_MODEL)))
+#define Hu3DJointMotionFile(model, data_id) Hu3DJointMotionFileFunc((model), (data_id))
 
 
 //Typedefs for various IDs
@@ -469,7 +478,7 @@ typedef struct Hu3DParMan_s {
     HU3DPARMANPARAM *param;
 } HU3DPARMAN;
 
-extern void GXWaitDrawDone(); /* extern */
+SHARED_SYM extern void GXWaitDrawDone(); /* extern */
 extern void GXInitSpecularDir(GXLightObj *, float, float, float);
 
 void Hu3DDrawPreInit(void);
@@ -701,39 +710,43 @@ void Hu3DParManTimeLimitSet(HU3DPARMANID parManId, s32 timeLimit);
 void Hu3DParManVacumeSet(HU3DPARMANID parManId, float x, float y, float z, float speed);
 void Hu3DParManColorSet(HU3DPARMANID parManId, s16 color);
 
-extern Vec PGMaxPos;
-extern Vec PGMinPos;
-extern u32 totalPolyCnt;
-extern u32 totalPolyCnted;
-extern u32 totalMatCnt;
-extern u32 totalMatCnted;
-extern u32 totalTexCnt;
-extern u32 totalTexCnted;
-extern u32 totalTexCacheCnt;
-extern u32 totalTexCacheCnted;
+SHARED_SYM extern Vec PGMaxPos;
+SHARED_SYM extern Vec PGMinPos;
+SHARED_SYM extern u32 totalPolyCnt;
+SHARED_SYM extern u32 totalPolyCnted;
+SHARED_SYM extern u32 totalMatCnt;
+SHARED_SYM extern u32 totalMatCnted;
+SHARED_SYM extern u32 totalTexCnt;
+SHARED_SYM extern u32 totalTexCnted;
+SHARED_SYM extern u32 totalTexCacheCnt;
+SHARED_SYM extern u32 totalTexCacheCnted;
 
 SHARED_SYM extern HU3DMODEL Hu3DData[0x200];
 SHARED_SYM extern HU3DCAMERA Hu3DCamera[0x10];
-extern ANIMDATA *reflectAnim[5];
+SHARED_SYM extern ANIMDATA *reflectAnim[5];
 SHARED_SYM extern ANIMDATA *hiliteAnim[4];
-extern HU3DPROJECTION Hu3DProjection[4];
+SHARED_SYM extern HU3DPROJECTION Hu3DProjection[4];
 SHARED_SYM extern HU3DSHADOW Hu3DShadowData;
 SHARED_SYM extern Mtx Hu3DCameraMtx;
 SHARED_SYM extern Mtx Hu3DCameraMtxXPose;
 SHARED_SYM extern HU3DLIGHT Hu3DGlobalLight[0x8];
-extern s16 reflectMapNo;
-extern ANIMDATA *toonAnim;
+SHARED_SYM extern s16 reflectMapNo;
+SHARED_SYM extern ANIMDATA *toonAnim;
 SHARED_SYM extern s16 Hu3DShadowCamBit;
 SHARED_SYM extern s32 Hu3DShadowF;
 SHARED_SYM extern s32 shadowModelDrawF;
 SHARED_SYM extern s16 Hu3DCameraNo;
-extern s16 Hu3DCameraBit;
-extern s16 Hu3DPauseF;
+SHARED_SYM extern s16 Hu3DCameraBit;
+SHARED_SYM extern s16 Hu3DPauseF;
 SHARED_SYM extern GXColor BGColor;
 
-SHARED_SYM extern HU3DMOTION Hu3DMotion[256];
+SHARED_SYM extern HU3DMOTION Hu3DMotion[HU3D_MOTION_MAX];
 
 SHARED_SYM extern HU3DTEXANIM Hu3DTexAnimData[HU3D_TEXANIM_MAX];
 SHARED_SYM extern HU3DTEXSCROLL Hu3DTexScrData[HU3D_TEXSCROLL_MAX];
+
+void Hu3DShadowCamCreate(float fov, float nnear, float ffar, s32 camBit);
+void Hu3DShadowCamPosSet(HuVecF *pos, HuVecF *up, HuVecF *target, s32 camBit);
+void Hu3DShadowCamTPLvlSet(float tpLvl, s32 camBit);
 
 #endif

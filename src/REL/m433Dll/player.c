@@ -3454,6 +3454,7 @@ static inline float fn_1_10D24_inline(Vec *arg0)
     else {
         *arg0 = var_r31->unk_3C;
     }
+    return 0;
 }
 
 s32 fn_1_10D24(Vec *sp8)

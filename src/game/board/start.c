@@ -6,9 +6,12 @@
  * including the creation of the player start objects, the execution of the
  * start roll, and the initialization of the camera and host. 
  */
+#include "game/board/windmill.h"
+#include "game/board/mpsboard.h" /* Mario Party Superstars boards */
 #include "game/board/start.h"
 #include "game/audio.h"
 #include "game/gamework_data.h"
+#include "game/data.h"
 #include "game/flag.h"
 #include "game/hu3d.h"
 #include "game/memory.h"
@@ -26,6 +29,7 @@
 #include "game/board/tutorial.h"
 #include "game/board/ui.h"
 #include "game/board/window.h"
+#include "game/board/mp3board.h"
 
 #include "dolphin.h"
 #include "ext_math.h"
@@ -97,6 +101,8 @@ static s32 hitFX[4] = {
     -1, -1, -1, -1
 };
 
+u32 (*boardStartMesHook)(s32 no, s16 focusMdl) = NULL; /* Super Mario Party boards: their own opening; 0 = MP4's text */
+
 static s32 startMesTbl[9][5] = {
     { MAKE_MESSID(0x15, 0x01), MAKE_MESSID(0x15, 0x07), MAKE_MESSID(0x15, 0x0D), MAKE_MESSID(0x15, 0x16), MAKE_MESSID(0x15, 0x1C) },
     { MAKE_MESSID(0x15, 0x02), MAKE_MESSID(0x15, 0x08), MAKE_MESSID(0x15, 0x0E), MAKE_MESSID(0x15, 0x17), MAKE_MESSID(0x15, 0x1D) },
@@ -108,6 +114,9 @@ static s32 startMesTbl[9][5] = {
     { MAKE_MESSID(0x15, 0x33), MAKE_MESSID(0x15, 0x34), MAKE_MESSID(0x15, 0x35), MAKE_MESSID(0x15, 0x36), MAKE_MESSID(0x15, 0x37) },
     { MAKE_MESSID(0x15, 0x3B), MAKE_MESSID(0x15, 0x3C), MAKE_MESSID(0x15, 0x3D), MAKE_MESSID(0x15, 0x3E), MAKE_MESSID(0x15, 0x3F) }
 };
+
+/* Windmillville, Mario Party 7 style (w01Dll): there is no Star to show at the start */
+void (*boardStartStarHook)(void) = NULL;
 
 static s32 logoSprTbl[] = {
     DATA_MAKE_NUM(DATADIR_BOARD, 0x57), DATA_MAKE_NUM(DATADIR_BOARD, 0x58), DATA_MAKE_NUM(DATADIR_BOARD, 0x59),
@@ -147,13 +156,19 @@ static void ExecStart(void) {
     BoardCameraNearFarSet(100.0f, 23000.0f);
     GWSystem.player_curr = -1;
     startSpace = BoardSpaceFlagPosGet(0, 0x80000000, &spacePos);
-    if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6) && boardLightResetHook) {
+    if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6 || GWBoardCustomIsMP6() /* v17z309 MP6 boards (mbLightFuncSet) */) && boardLightResetHook) {
         boardLightResetHook();
     }
     for (i = 0; i < 4; i++) {
         BoardModelVisibilitySet(BoardPlayerModelGet(i), 0);
     }
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("start: before camera"); /* v17z381 diagnostic */
+#endif
     InitCamera();
+#ifdef DEBUG_MEM_AUDIT
+    HuMemHeapCheckAll("start: before window");
+#endif
     CreateTapWin();
     InitHost();
     WipeCreate(WIPE_MODE_IN, WIPE_TYPE_NORMAL, 21);
@@ -165,15 +180,34 @@ static void ExecStart(void) {
         streamStatus = HuAudSStreamPlay(5);
         ShowLogo();
         FocusStart();
-        if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6) && boardLightSetHook) {
+        if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6 || GWBoardCustomIsMP6() /* v17z309 MP6 boards (mbLightFuncSet) */) && boardLightSetHook) {
             boardLightSetHook();
         }
         BoardCameraMotionWait();
     } else {
         BoardMusStart(0, 0x28, 0x7F, 0);
     }
+    if (!_CheckFlag(FLAG_ID_MAKE(1, 11))) {
+        Mp3CeremonyBegin(MP3_CEREMONY_START, &spacePos, TRUE); /* Kyle 12-20: MP3 boards: on their ceremony picture */
+    }
     CreatePlayerStart();
     ExecStartRoll();
+    if (Mp3CeremonyOn()) {
+        /* Kyle 12-20: one fade from the ceremony picture to the Star: fade out here, and BoardStarShowNext fades
+           in on the Star (it skips its own fade-out when the screen is already out) */
+        WipeColorSet(255, 255, 255);
+        WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 32);
+        while (WipeStatGet() != 0) {
+            HuPrcVSleep();
+        }
+        Mp3CeremonyEnd(FALSE);
+        if (GWBoardStarHiddenCheck()) {
+            WipeCreate(WIPE_MODE_IN, WIPE_TYPE_NORMAL, 32); /* no Star to show: back in on the board */
+            while (WipeStatGet() != 0) {
+                HuPrcVSleep();
+            }
+        }
+    }
     if (!_CheckFlag(FLAG_ID_MAKE(1, 11))) {
         BoardAudSeqFadeOut(0, 0x1F4);
     }
@@ -225,10 +259,294 @@ static void ExecStart(void) {
         while (WipeStatGet() != 0) {
             HuPrcVSleep();
         }
+    } else if (boardStartStarHook && (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL || GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON /* v17z127 */
+                                  || GWBoardCustomGet() == GW_BOARD_CUSTOM_CLOCKWORK /* v17z303: MP6 w06 opening (fn_1_E104 / E224) */
+                                  || GWBoardCustomGet() == GW_BOARD_CUSTOM_GADD /* v17z306: MP6 w02 opening (mbOpeningInstHookSet fn_30F4) */
+                                  || GWBoardCustomGet() == GW_BOARD_CUSTOM_CASTAWAY /* v17z316: MP6 w05 opening (fn_1_1FB8) */
+                                  || GWBoardCustomIsMP5() /* MP5 boards 12-21: MP5's DK spot + opening capsules (mp5engine.c) */)) {
+        boardStartStarHook();
     } else {
         BoardStarShowNext(-1);
     }
     HuPrcEnd();
+}
+
+/* v17z431: Mario Party 1 two-layer board title logo intro, matching each board's original N64 ROM animation
+   (overlay rom 0x2a2500-0x2a9970, funcs 0x800f6854..0x800f73fc, pos_tbl 0x800fd554).
+   Layer textures in w41-w48 files 113 (base/bg) and 114 (name/fg) are scaled by 1.44x native MP1 (0.72x 2x PNG). */
+#define MP1_LOGO_S 1.44f
+#define MP1_LOGO_X(mx) (((float)(mx) - 160.0f) * MP1_LOGO_S)
+#define MP1_LOGO_Y(my) (((float)(my) - 90.0f) * MP1_LOGO_S)
+
+static BOOL ShowMp1Logo(void) {
+    s16 bgSpr;
+    s16 fgSpr;
+    s32 board;
+    s32 bgFile;
+    s32 fgFile;
+    s16 angleS;
+    float angleF;
+    float scale;
+    float amp;
+    float deg;
+    float x;
+    float y;
+    float rx;
+    float ry;
+    float bgX;
+    float bgY;
+    float fgX;
+    float fgY;
+
+    bgFile = DATA_MAKE_NUM(DATADIR_W01, BOARD_MP1_LOGO_BG_FILE);
+    fgFile = DATA_MAKE_NUM(DATADIR_W01, BOARD_MP1_LOGO_FG_FILE);
+    if (HuDataDirFileCountGet(DATA_MAKE_NUM(DATADIR_W01, 0)) <= BOARD_MP1_LOGO_FG_FILE
+        || HuDataPackedSizeGet(bgFile) <= 16
+        || HuDataPackedSizeGet(fgFile) <= 16) {
+        return FALSE;
+    }
+    board = GWBoardCustomGet();
+    bgX = 0.0f;
+    bgY = 0.0f;
+    fgX = 0.0f;
+    fgY = 0.0f;
+    logoSprGrp = HuSprGrpCreate(2);
+    HuSprGrpPosSet(logoSprGrp, 288.0f, 232.0f);
+    /* member 0 = bg (prio 1000), member 1 = fg (prio 999, drawn on top) */
+    BoardSpriteCreate(bgFile, 1000, 0, &bgSpr);
+    BoardSpriteCreate(fgFile, 999, 0, &fgSpr);
+    HuSprGrpMemberSet(logoSprGrp, 0, bgSpr);
+    HuSprGrpMemberSet(logoSprGrp, 1, fgSpr);
+    HuSprAttrSet(logoSprGrp, 0, HUSPR_ATTR_NOANIM | HUSPR_ATTR_LINEAR | HUSPR_ATTR_DISPOFF);
+    HuSprAttrSet(logoSprGrp, 1, HUSPR_ATTR_NOANIM | HUSPR_ATTR_LINEAR | HUSPR_ATTR_DISPOFF);
+    HuSprScaleSet(logoSprGrp, 0, 1.0f, 1.0f);
+    HuSprScaleSet(logoSprGrp, 1, 1.0f, 1.0f);
+
+    if (board == GW_BOARD_CUSTOM_DK) {
+        /* 0x800f6854: base (160,84) zooms 0->1 (+0.2/f), wait 34f, swap to full (160,84) with bounce */
+        bgX = MP1_LOGO_X(160);
+        bgY = MP1_LOGO_Y(84);
+        fgX = MP1_LOGO_X(160);
+        fgY = MP1_LOGO_Y(84);
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(30);
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        for (scale = 0.0f; scale <= 1.0f; scale += 0.2f) {
+            HuSprScaleSet(logoSprGrp, 0, scale > 0.01f ? scale : 0.01f, scale > 0.01f ? scale : 0.01f);
+            HuPrcVSleep();
+        }
+        HuSprScaleSet(logoSprGrp, 0, 1.0f, 1.0f);
+        HuPrcSleep(34);
+        HuSprAttrSet(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        amp = 0.5f;
+        deg = 180.0f;
+        while (amp > 0.0f) {
+            scale = 1.0f + amp * sind(deg);
+            HuSprScaleSet(logoSprGrp, 1, scale, scale);
+            HuPrcVSleep();
+            amp -= 0.033f;
+            deg += 30.0f;
+        }
+        HuSprScaleSet(logoSprGrp, 1, 1.0f, 1.0f);
+        HuPrcSleep(12);
+    } else if (board == GW_BOARD_CUSTOM_PEACH) {
+        /* 0x800f69f8: base slides from left (-161 -> 159, +8/f) at y=80, wait 30f, name unfolds X 0->1 (+0.1/f) */
+        bgX = MP1_LOGO_X(159);
+        bgY = MP1_LOGO_Y(80);
+        fgX = MP1_LOGO_X(162);
+        fgY = MP1_LOGO_Y(102);
+        HuSprPosSet(logoSprGrp, 0, MP1_LOGO_X(-161), bgY);
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(10);
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        for (x = -161.0f; x < 160.0f; x += 8.0f) {
+            HuSprPosSet(logoSprGrp, 0, MP1_LOGO_X(x), bgY);
+            HuPrcVSleep();
+        }
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuPrcSleep(30);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        for (scale = 0.0f; scale <= 1.0f; scale += 0.1f) {
+            HuSprScaleSet(logoSprGrp, 1, scale > 0.01f ? scale : 0.01f, 1.0f);
+            HuPrcVSleep();
+        }
+        HuSprScaleSet(logoSprGrp, 1, 1.0f, 1.0f);
+        HuPrcSleep(20);
+    } else if (board == GW_BOARD_CUSTOM_YOSHI) {
+        /* 0x800f6b18: base (160,84) unfolds Y 0->1 (+0.1/f), wait 34f, name (161,97) pops on */
+        bgX = MP1_LOGO_X(160);
+        bgY = MP1_LOGO_Y(84);
+        fgX = MP1_LOGO_X(161);
+        fgY = MP1_LOGO_Y(97);
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(10);
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        for (scale = 0.0f; scale <= 1.0f; scale += 0.1f) {
+            HuSprScaleSet(logoSprGrp, 0, 1.0f, scale > 0.01f ? scale : 0.01f);
+            HuPrcVSleep();
+        }
+        HuSprScaleSet(logoSprGrp, 0, 1.0f, 1.0f);
+        HuPrcSleep(34);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        HuPrcSleep(42);
+    } else if (board == GW_BOARD_CUSTOM_WARIO) {
+        /* 0x800f6be4: base drops from top (y=-79 -> 81, +16/f) at x=156, damped Y bounce, wait 12f, name pops on */
+        bgX = MP1_LOGO_X(156);
+        bgY = MP1_LOGO_Y(81);
+        fgX = MP1_LOGO_X(161);
+        fgY = MP1_LOGO_Y(99);
+        HuSprPosSet(logoSprGrp, 0, bgX, MP1_LOGO_Y(-79));
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(10);
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        for (y = -79.0f; y < 81.0f; y += 16.0f) {
+            HuSprPosSet(logoSprGrp, 0, bgX, MP1_LOGO_Y(y));
+            HuPrcVSleep();
+        }
+        amp = 16.0f;
+        deg = 5.0f;
+        while (amp > 1.0f) {
+            HuSprPosSet(logoSprGrp, 0, bgX, MP1_LOGO_Y(81.0f + amp * sind(deg)));
+            HuPrcVSleep();
+            amp -= 0.4f;
+            deg += 50.0f;
+        }
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuPrcSleep(12);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        HuPrcSleep(27);
+    } else if (board == GW_BOARD_CUSTOM_LUIGI) {
+        /* 0x800f6dac: base drops from top (-73 -> 87, +16/f), wait 23f, name slides from right (485 -> 165, -16/f), both shake X */
+        bgX = MP1_LOGO_X(165);
+        bgY = MP1_LOGO_Y(87);
+        fgX = MP1_LOGO_X(165);
+        fgY = MP1_LOGO_Y(87);
+        HuSprPosSet(logoSprGrp, 0, bgX, MP1_LOGO_Y(-73));
+        HuSprPosSet(logoSprGrp, 1, MP1_LOGO_X(485), fgY);
+        HuPrcSleep(10);
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        for (y = -73.0f; y < 88.0f; y += 16.0f) {
+            HuSprPosSet(logoSprGrp, 0, bgX, MP1_LOGO_Y(y));
+            HuPrcVSleep();
+        }
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuPrcSleep(23);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        for (x = 485.0f; x >= 166.0f; x -= 16.0f) {
+            HuSprPosSet(logoSprGrp, 1, MP1_LOGO_X(x), fgY);
+            HuPrcVSleep();
+        }
+        amp = 16.0f;
+        deg = 180.0f;
+        while (amp > 1.0f) {
+            float dx = amp * sind(deg) * MP1_LOGO_S;
+            HuSprPosSet(logoSprGrp, 0, bgX + dx, bgY);
+            HuSprPosSet(logoSprGrp, 1, fgX + dx, fgY);
+            HuPrcVSleep();
+            amp -= 2.0f;
+            deg += 50.0f;
+        }
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(25);
+    } else if (board == GW_BOARD_CUSTOM_MARIO) {
+        /* 0x800f7054: base spirals into (160,100), wait 20f, name (160,111) zooms 0->1 (+0.2/f) + bounce */
+        bgX = MP1_LOGO_X(160);
+        bgY = MP1_LOGO_Y(100);
+        fgX = MP1_LOGO_X(160);
+        fgY = MP1_LOGO_Y(111);
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(10);
+        rx = 164.0f;
+        ry = 54.0f;
+        deg = -90.0f;
+        HuSprPosSet(logoSprGrp, 0, MP1_LOGO_X(160.0f - 110.0f * sind(deg) + rx), MP1_LOGO_Y(100.0f + 70.0f * cosd(deg) + ry));
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        while (deg <= 450.0f) {
+            HuSprPosSet(logoSprGrp, 0, MP1_LOGO_X(160.0f - 110.0f * sind(deg) + rx), MP1_LOGO_Y(100.0f + 70.0f * cosd(deg) + ry));
+            HuPrcVSleep();
+            rx -= 1.0f;
+            ry -= 1.0f;
+            deg += 10.0f;
+        }
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuPrcSleep(20);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        for (scale = 0.0f; scale < 1.0f; scale += 0.2f) {
+            HuSprScaleSet(logoSprGrp, 1, scale > 0.01f ? scale : 0.01f, scale > 0.01f ? scale : 0.01f);
+            HuPrcVSleep();
+        }
+        amp = 0.3f;
+        deg = 0.0f;
+        while (amp > 0.0f) {
+            scale = 1.0f + amp * sind(deg);
+            HuSprScaleSet(logoSprGrp, 1, scale, scale);
+            HuPrcVSleep();
+            amp -= 0.01f;
+            deg += 30.0f;
+        }
+        HuSprScaleSet(logoSprGrp, 1, 1.0f, 1.0f);
+    } else if (board == GW_BOARD_CUSTOM_MAGMA) {
+        /* 0x800f7330: base (160,93) unfolds X 0->1 (+0.1/f), wait 34f, name (161,103) pops on */
+        bgX = MP1_LOGO_X(160);
+        bgY = MP1_LOGO_Y(93);
+        fgX = MP1_LOGO_X(161);
+        fgY = MP1_LOGO_Y(103);
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(10);
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        for (scale = 0.0f; scale <= 1.0f; scale += 0.1f) {
+            HuSprScaleSet(logoSprGrp, 0, scale > 0.01f ? scale : 0.01f, 1.0f);
+            HuPrcVSleep();
+        }
+        HuSprScaleSet(logoSprGrp, 0, 1.0f, 1.0f);
+        HuPrcSleep(34);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        HuPrcSleep(42);
+    } else {
+        /* Eternal Star 0x800f73fc: name (160,88) on top zooms 0->1 (+0.1/f), wait 25f, shooting star zips from (811,-80) behind it */
+        bgX = MP1_LOGO_X(171);
+        bgY = MP1_LOGO_Y(80);
+        fgX = MP1_LOGO_X(160);
+        fgY = MP1_LOGO_Y(88);
+        HuSprPosSet(logoSprGrp, 0, MP1_LOGO_X(811), MP1_LOGO_Y(-80));
+        HuSprPosSet(logoSprGrp, 1, fgX, fgY);
+        HuPrcSleep(18);
+        HuSprAttrReset(logoSprGrp, 1, HUSPR_ATTR_DISPOFF);
+        for (scale = 0.0f; scale <= 1.0f; scale += 0.1f) {
+            HuSprScaleSet(logoSprGrp, 1, scale > 0.01f ? scale : 0.01f, scale > 0.01f ? scale : 0.01f);
+            HuPrcVSleep();
+        }
+        HuSprScaleSet(logoSprGrp, 1, 1.0f, 1.0f);
+        HuPrcSleep(25);
+        HuSprAttrReset(logoSprGrp, 0, HUSPR_ATTR_DISPOFF);
+        x = 811.0f;
+        y = -80.0f;
+        while (x >= 171.0f && y < 81.0f) {
+            HuSprPosSet(logoSprGrp, 0, MP1_LOGO_X(x), MP1_LOGO_Y(y));
+            HuPrcVSleep();
+            x -= 64.0f;
+            y += 16.0f;
+        }
+        HuSprPosSet(logoSprGrp, 0, bgX, bgY);
+        HuPrcSleep(30);
+    }
+
+    HuPrcSleep(60);
+    for (angleS = 0; angleS < 90; angleS += 4) {
+        OSs16tof32(&angleS, &angleF);
+        scale = cosd(angleF);
+        HuSprScaleSet(logoSprGrp, 0, scale, scale);
+        HuSprScaleSet(logoSprGrp, 1, scale, scale);
+        HuPrcVSleep();
+    }
+    HuSprGrpKill(logoSprGrp);
+    logoSprGrp = -1;
+    return TRUE;
 }
 
 static void ShowLogo(void) {
@@ -236,9 +554,41 @@ static void ShowLogo(void) {
     float angleF;
     s16 angleS;
     s16 anglePosY;
+    s32 logoFile;
 
+    /* v17z103: the ported boards' own title cards (Kyle's pictures), the last file of their archive:
+       w71.bin 36 (Grand Canal, since w71 test4), w76.bin 34 (Bowser's Enchanted Inferno, since w76 test2) */
+    logoFile = logoSprTbl[GWBoardGet()];
+    if (GWBoardCustomIsMP6()) {
+        static const s32 mp6SplashCard[6] = { 315, 929, 556, 929, 661, 555 };
+        s32 idx = GWBoardCustomGet() - GW_BOARD_CUSTOM_MP6_FIRST;
+        if (idx < 0 || idx >= 6 || HuDataDirFileCountGet(DATA_MAKE_NUM(DATADIR_W01, 0)) <= mp6SplashCard[idx]) {
+            return;
+        }
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, mp6SplashCard[idx]); /* v17z434: MP6 title card */
+    }
+    if (GWBoardCustomIsMP1() && ShowMp1Logo()) {
+        return; /* v17z431: authentic two-layer Mario Party 1 intro logo animation */
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, 36);
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, 34);
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, 38); /* v17z111: Kyle's picture, w72.bin 38 since w72 test2 */
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, 37); /* v17z131: Kyle's picture, w74.bin 37 since w74 test3 */
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, 43); /* Kyle's picture (a placeholder), w75.bin 43 since w75 test3 (v17z132) */
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, 56); /* v17z151: Kyle's picture, w73.bin 56 since w73 test5 */
+    } else if (GWBoardCustomIsSMP()) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, 99); /* Super Mario Party boards: card.anm */
+    } else if (BoardMp3CardHas()) {
+        logoFile = DATA_MAKE_NUM(DATADIR_W01, BOARD_MP3_CARD_FILE); /* v17z405: Kyle's MP3 title card (add_mp3select.py) */
+    }
     logoSprGrp = HuSprGrpCreate(1);
-    BoardSpriteCreate(logoSprTbl[GWBoardGet()], 1000, 0, &logoSpr);
+    BoardSpriteCreate(logoFile, 1000, 0, &logoSpr);
     HuSprGrpMemberSet(logoSprGrp, 0, logoSpr);
     HuSprAttrSet(logoSprGrp, 0, 1);
     HuSprAttrSet(logoSprGrp, 0, 8);
@@ -356,6 +706,16 @@ static void ExecPlayerStart(omObjData *object) {
         if (hitFX[data->index] != -1) {
             HuAudFXStop(hitFX[data->index]);
             hitFX[data->index] = -1;
+        }
+        /* Bowser Mode fix: free the ceremony's dice and number models,
+         * vanilla kept all 8 loaded (hidden) for the whole of round 1 */
+        if (data->diceMdl != -1) {
+            BoardModelKill(data->diceMdl);
+            data->diceMdl = -1;
+        }
+        if (data->model != -1) {
+            BoardModelKill(data->model);
+            data->model = -1;
         }
         playerStartObj[data->index] = NULL;
         omDelObjEx(HuPrcCurrentGet(), object);
@@ -510,7 +870,7 @@ static void PlayerDiceRoll(omObjData *object, PlayerStartWork *data) {
         } else {
             jumpCheck = HuPadBtnDown[GWPlayer[playerOrderOld[data->index]].port];
         }
-        if (jumpCheck == PAD_BUTTON_A) {
+        if (jumpCheck & PAD_BUTTON_A) {
             BoardPlayerDiceJumpStart(playerOrderOld[data->index]);
             data->hasRolled = 1;
         }
@@ -644,6 +1004,13 @@ static s32 GetPlayerStartState(s32 player) {
     return data->state;
 }
 
+static u32 StartMes(s32 no)
+{
+    u32 id = (boardStartMesHook != NULL) ? boardStartMesHook(no, camFocus) : 0;
+
+    return (id != 0) ? id : startMesTbl[GWBoardGet()][no];
+}
+
 static void ExecStartRoll(void) {
     s32 sp84[] = { 0, 1, 2, 3, 4, 5, 6, 7 };
     s32 id;
@@ -660,12 +1027,16 @@ static void ExecStartRoll(void) {
             HuPrcVSleep();
         }
         _CheckFlag(FLAG_ID_MAKE(1, 11));
-        id = startMesTbl[GWBoardGet()][0];
+        if (MpsOpeningTalk()) {
+            goto mpsTalked; /* Superstars boards: their own opening words */
+        }
+        id = StartMes(0);
         BoardWinCreate(2, id, BoardWinPortraitGetStar());
         BoardWinWait();
-        id = startMesTbl[GWBoardGet()][1];
+        id = StartMes(1);
         BoardWinCreate(2, id, BoardWinPortraitGetStar());
         BoardWinWait();
+    mpsTalked:
         BoardWinKill();
         for (i = 0; i < 4; i++) {
             SetPlayerStartState(i, 2);
@@ -680,12 +1051,18 @@ static void ExecStartRoll(void) {
     if (tapWin != -1) {
         HuWinDispOn(tapWin);
     }
+    if (GWBoardCustomIsMP2()) {
+        OSReport("mp2dbg: ExecStartRoll waiting for order rolls\n");
+    }
     while (1) {
         if (GetPlayerStartState(0) == 0 && GetPlayerStartState(1) == 0
             && GetPlayerStartState(2) == 0 && GetPlayerStartState(3) == 0) {
             break;
         }
         HuPrcVSleep();
+    }
+    if (GWBoardCustomIsMP2()) {
+        OSReport("mp2dbg: ExecStartRoll order rolls done\n");
     }
     if (tapWin != -1) {
         HuWinDispOff(tapWin);
@@ -702,9 +1079,9 @@ static void ExecStartRoll(void) {
             BoardTutorialHookExec(3, i);
         } else {
             if (i == 0) {
-                id = startMesTbl[GWBoardGet()][2];
+                id = StartMes(2);
             } else {
-                id = playerOrderMesTbl[i - 1];
+                id = (boardStartMesHook != NULL) ? boardStartMesHook(4 + i, camFocus) : playerOrderMesTbl[i - 1];
             }
             BoardWinCreate(0, id, -1);
             BoardWinInsertMesSet(BoardPlayerGetCharMess(i), i);
@@ -723,7 +1100,7 @@ static void ExecStartRoll(void) {
         BoardPlayerIdleSet(i);
     }
     if (!_CheckFlag(FLAG_ID_MAKE(1, 11))) {
-        id = startMesTbl[GWBoardGet()][3];
+        id = StartMes(3);
         BoardWinCreate(2, id, BoardWinPortraitGetStar());
         BoardWinWait();
         HuPrcSleep(30);
@@ -731,7 +1108,7 @@ static void ExecStartRoll(void) {
             coinCount = 100;
             time = 1;
         } else {
-            coinCount = 10;
+            coinCount = GWBoardCustomIsSMP() ? 5 : 10; /* Super Mario Party boards: 5 coins each */
             time = 6;
         }
         for (i = 0; i < coinCount; i++) {
@@ -756,10 +1133,13 @@ static void ExecStartRoll(void) {
         for (i = 0; i < 4; i++) {
             BoardPlayerIdleSet(i);
         }
-        id = startMesTbl[GWBoardGet()][4];
+        id = StartMes(4);
         BoardWinCreate(2, id, BoardWinPortraitGetStar());
         BoardWinWait();
         BoardWinKill();
+    }
+    if (GWBoardCustomIsMP2()) {
+        OSReport("mp2dbg: ExecStartRoll exit\n");
     }
 }
 
@@ -795,6 +1175,46 @@ static void InitCamera(void) {
             camStartFocusPos.x -= 150.0f;
             break;
     }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL) {
+        /* Grand Canal: open on the middle of the board, which reaches much further north */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = -1400.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+        /* Bowser's Enchanted Inferno: open on the centre island */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = 0.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA) {
+        /* Pagoda Peak: open on the middle of the mountain */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = -200.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON) {
+        /* v17z127 Neon Heights: open on the middle of the town */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = -2400.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID) {
+        /* v17z126 Pyramid Park: open on the bridges between its two halves */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = 0.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL) {
+        /* Windmillville: open on the big windmill in the middle */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = 1500.0f;
+    }
+    if (GWBoardCustomIsMP6()) {
+        /* v17z289 Mario Party 6 boards: the middle of the map until each board sets its own */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = 0.0f;
+    }
+    if (MpsCameraGet() != NULL) {
+        /* Superstars boards: open on their own whole-board view */
+        camStartFocusPos.x = 0.0f;
+        camStartFocusPos.z = MpsCameraGet()->allZ;
+    }
     camFocus = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BOARD, 0x0A), NULL, 0);
     BoardModelVisibilitySet(camFocus, 0);
     BoardModelPosSetV(camFocus, &camStartFocusPos);
@@ -819,7 +1239,24 @@ static void InitCamera(void) {
         rotTarget.y = 0.0f;
         rotTarget.z = 0.0f;
         BoardCameraMoveSet(0);
-        BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 14000.0f, -1.0f, 1);
+        if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL) {
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 19000.0f, -1.0f, 1);
+        } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 20000.0f, -1.0f, 1);
+        } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA || GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON) {
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 21000.0f, -1.0f, 1);
+        } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID) {
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 17000.0f, -1.0f, 1);
+        } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL) {
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 21000.0f, -1.0f, 1);
+        } else if (GWBoardCustomIsMP6()) {
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 20000.0f, -1.0f, 1); /* v17z289 */
+        } else if (MpsCameraGet() != NULL) {
+            rotTarget.x = MpsCameraGet()->allRot;
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, MpsCameraGet()->allZoom, -1.0f, 1);
+        } else {
+            BoardCameraMotionStartEx(camFocus, &rotTarget, &offset, 14000.0f, -1.0f, 1);
+        }
         BoardCameraMotionWait();
         BoardCameraMoveSet(1);
     }

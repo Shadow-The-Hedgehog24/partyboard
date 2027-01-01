@@ -124,7 +124,7 @@ void fn_1_2720(Process *arg0)
     sp8[8] = 8;
 
     for (var_r31 = 0, var_r29 = 0; var_r31 < 4; var_r31++) {
-        if (GWPlayerCfg[var_r31].group != 0) {
+        if (m424Bowser || GWPlayerCfg[var_r31].group != 0) {
             var_r30 = omAddObjEx(arg0, 0x3E, 3, 11, 0, fn_1_28A0);
             lbl_1_bss_5AC[var_r29] = var_r30;
             var_r30->work[0] = var_r31;
@@ -133,7 +133,9 @@ void fn_1_2720(Process *arg0)
         }
     }
 
-    for (var_r31 = 0; var_r31 < 6; var_r29++, var_r31++) {
+    /* Bowser Mode: 4 hero capsules, so one decoy fewer (9 capsules in all,
+     * as lbl_1_bss_60 and the 9 start spots expect) */
+    for (var_r31 = 0; var_r31 < (m424Bowser ? 5 : 6); var_r29++, var_r31++) {
         var_r30 = omAddObjEx(arg0, 0x3F, 2, 5, 0, fn_1_4220);
         lbl_1_bss_594[var_r31] = var_r30;
         var_r30->work[0] = var_r31;
@@ -669,8 +671,8 @@ void fn_1_469C(omObjData *object)
     if (var_r30 != temp_r31->unk1A) {
         temp_r31->unk1A = var_r30;
         temp_r31->unk18 = var_r30;
-        Hu3DMotionShiftSet(temp_r27, object->motion[temp_r31->unk18], 0.0f, 8.0f, (u32)var_r28);
-        temp_r31->unk2C = Hu3DMotionMaxTimeGet(temp_r31->unk1);
+        Hu3DMotionShiftSet(temp_r27, object->mtnId[temp_r31->unk18], 0.0f, 8.0f, (u32)var_r28);
+        temp_r31->unk2C = Hu3DMotionMaxTimeGet(temp_r27); /* v17z218: was unk1 (0xFF here), model 255 */
     }
 }
 
@@ -1575,6 +1577,17 @@ void fn_1_88E8(u8 arg0, f32 arg8, f32 arg9, f32 argA)
     temp_r31->unk3C.x = arg8;
     temp_r31->unk3C.y = arg9;
     temp_r31->unk3C.z = argA;
+}
+
+/* Bowser Mode: the player riding capsule idx, or -1 for a decoy */
+s32 M424BallPlayer(u8 idx)
+{
+    M424DllBallStruct2 *ball = &lbl_1_bss_60[idx];
+
+    if (idx >= lbl_1_bss_58 || ball->unk5 == 0 || ball->unk0 == NULL || ball->unk0->data == NULL) {
+        return -1;
+    }
+    return ((M424DllBallStruct *)ball->unk0->data)->unk0;
 }
 
 void fn_1_8924(u8 arg0, u8 arg1)

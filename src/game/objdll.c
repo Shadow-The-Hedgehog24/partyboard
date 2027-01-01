@@ -1,12 +1,17 @@
 #include "game/object.h"
 #include "game/dvd.h"
 #include "game/memory.h"
+#include "game/gamework_data.h"
 
 #ifndef __MWERKS__
+#include <ctype.h>
+#include <stdio.h>
 #include <string.h>
+#include <SDL3/SDL_filesystem.h>
 #endif
 
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
+#include <dirent.h>
 #include <dlfcn.h>
 #endif
 
@@ -15,209 +20,333 @@ typedef void (*DLLEpilog)(void);
 
 #ifdef TARGET_PC
 typedef void (*DLLObjectSetup)(void);
+
+#ifdef _WIN32
+#define PC_DLL_EXT ".dll"
+static HMODULE TryLoadRelWin32(const char *relName)
+{
+    char path[1024];
+    const char *base = SDL_GetBasePath();
+    HMODULE h = NULL;
+    if (base != NULL) {
+        snprintf(path, sizeof(path), "%sdll\\%s", base, relName);
+        h = LoadLibraryA(path);
+        if (h != NULL) return h;
+        snprintf(path, sizeof(path), "%s%s", base, relName);
+        h = LoadLibraryA(path);
+        if (h != NULL) return h;
+    }
+    snprintf(path, sizeof(path), "dll\\%s", relName);
+    h = LoadLibraryA(path);
+    if (h != NULL) return h;
+    return LoadLibraryA(relName);
+}
+#elif defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
+#ifdef __APPLE__
+#define PC_DLL_EXT ".dylib"
+#else
+#define PC_DLL_EXT ".so"
+#endif
+
+static int StrEqNoCase(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) {
+            return 0;
+        }
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static void *TryDlopenDir(const char *dirPath, const char *relName)
+{
+    char full[1024];
+    void *h;
+    DIR *d;
+    struct dirent *ent;
+
+    snprintf(full, sizeof(full), "%s/%s", dirPath, relName);
+    h = dlopen(full, RTLD_LAZY);
+    if (h != NULL) {
+        return h;
+    }
+    d = opendir(dirPath);
+    if (d == NULL) {
+        return NULL;
+    }
+    while ((ent = readdir(d)) != NULL) {
+        if (StrEqNoCase(ent->d_name, relName)) {
+            snprintf(full, sizeof(full), "%s/%s", dirPath, ent->d_name);
+            closedir(d);
+            return dlopen(full, RTLD_LAZY);
+        }
+    }
+    closedir(d);
+    return NULL;
+}
+
+static void *TryLoadRelPosix(const char *relName)
+{
+    char dirBuf[1024];
+    const char *base = SDL_GetBasePath();
+    void *h = NULL;
+
+    if (base != NULL) {
+        size_t n = strlen(base);
+        snprintf(dirBuf, sizeof(dirBuf), "%sdll", base);
+        h = TryDlopenDir(dirBuf, relName);
+        if (h != NULL) return h;
+
+        snprintf(dirBuf, sizeof(dirBuf), "%s../lib", base);
+        h = TryDlopenDir(dirBuf, relName);
+        if (h != NULL) return h;
+
+        snprintf(dirBuf, sizeof(dirBuf), "%s", base);
+        if (n > 1 && (dirBuf[n - 1] == '/' || dirBuf[n - 1] == '\\')) {
+            dirBuf[n - 1] = '\0';
+        }
+        h = TryDlopenDir(dirBuf, relName);
+        if (h != NULL) return h;
+    }
+    h = TryDlopenDir("dll", relName);
+    if (h != NULL) return h;
+    h = TryDlopenDir(".", relName);
+    if (h != NULL) return h;
+    return dlopen(relName, RTLD_LAZY);
+}
+#endif
 #endif
 
 omDllData *omDLLinfoTbl[OM_DLL_MAX];
-
 static FileListEntry *omDLLFileList;
 
 void omDLLDBGOut(void)
 {
-	OSReport("DLL DBG OUT\n");
 }
 
 void omDLLInit(FileListEntry *ovl_list)
 {
-	s32 i;
-	OSReport("DLL DBG OUT\n");
-	for(i=0; i<OM_DLL_MAX; i++) {
-		omDLLinfoTbl[i] = NULL;
-	}
-	omDLLFileList = ovl_list;
+    s32 i;
+    for (i = 0; i < OM_DLL_MAX; i++) {
+        omDLLinfoTbl[i] = NULL;
+    }
+    omDLLFileList = ovl_list;
+}
+
+static const char *omDLLW01PartName(s16 overlay, const char *name)
+{
+    const char *partRel = NULL;
+    const char *partPc = NULL;
+    s32 custom;
+
+    if (overlay != DLL_w01dll) {
+        return name;
+    }
+    custom = GWBoardCustomGet();
+    if (GWBoardCustomIsSMJ()) {
+        partRel = "dll/w01smjdll.rel";
+        partPc  = "w01smjdll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsMPS()) {
+        partRel = "dll/w01mpsdll.rel";
+        partPc  = "w01mpsdll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsSMP()) {
+        partRel = "dll/w01smpdll.rel";
+        partPc  = "w01smpdll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsMP7()) {
+        partRel = "dll/w01mp7dll.rel";
+        partPc  = "w01mp7dll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsMP6()) {
+        partRel = "dll/w01mp6dll.rel";
+        partPc  = "w01mp6dll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsMP5()) {
+        partRel = "dll/w01mp5dll.rel";
+        partPc  = "w01mp5dll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsMP3()) {
+        partRel = "dll/w01mp3dll.rel";
+        partPc  = "w01mp3dll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsMP2()) {
+        partRel = "dll/w01mp2dll.rel";
+        partPc  = "w01mp2dll" PC_DLL_EXT;
+    } else if (GWBoardCustomIsMP1()) {
+        partRel = "dll/w01mp1dll.rel";
+        partPc  = "w01mp1dll" PC_DLL_EXT;
+    } else if (custom == GW_BOARD_CUSTOM_NONE) {
+        partRel = "dll/w01mp4dll.rel";
+        partPc  = "w01mp4dll" PC_DLL_EXT;
+    } else {
+        return name;
+    }
+#ifdef TARGET_PC
+    (void)partRel;
+    return partPc;
+#else
+    if (DVDConvertPathToEntrynum((char *)partRel) == -1) {
+        return name;
+    }
+    return partRel;
+#endif
 }
 
 s32 omDLLStart(s16 overlay, s16 flag)
 {
-	s32 dllno;
-	OSReport("DLLStart %d %d\n", overlay, flag);
-	dllno = omDLLSearch(overlay);
-	if(dllno >= 0 && !flag) {
-		omDllData *dll = omDLLinfoTbl[dllno];
-#ifdef TARGET_PC
-		OSReport("objdll>Already Loaded %s\n", dll->name);
-#else
-		OSReport("objdll>Already Loaded %s(%08x %08x)\n", dll->name, dll->module, dll->bss);
-		
-		omDLLInfoDump(&dll->module->info);
-		omDLLHeaderDump(dll->module);
-		memset(dll->bss, 0, dll->module->bssSize);
-		HuMemDCFlushAll();
-		dll->ret = ((DLLProlog)dll->module->prolog)();
-#endif
-		OSReport("objdll> %s prolog end\n", dll->name);
-		return dllno;
-	} else {
-		for(dllno=0; dllno<OM_DLL_MAX; dllno++) {
-			if(omDLLinfoTbl[dllno] == NULL) {
-				break;
-			}
-		}
-		if(dllno == OM_DLL_MAX) {
-			return -1;
-		}
-		omDLLLink(&omDLLinfoTbl[dllno], overlay, TRUE);
-		return dllno;
-	}
+    s32 dllno = omDLLSearch(overlay);
+    if (dllno >= 0 && !flag) {
+        omDllData *dll = omDLLinfoTbl[dllno];
+        omDLLUnlink(dll, 1);
+        omDLLinfoTbl[dllno] = NULL;
+        if (omDLLLink(&omDLLinfoTbl[dllno], overlay, TRUE) == NULL) {
+            return -1;
+        }
+        return dllno;
+    } else {
+        for (dllno = 0; dllno < OM_DLL_MAX; dllno++) {
+            if (omDLLinfoTbl[dllno] == NULL) {
+                break;
+            }
+        }
+        if (dllno == OM_DLL_MAX) {
+            return -1;
+        }
+        if (omDLLLink(&omDLLinfoTbl[dllno], overlay, TRUE) == NULL) {
+            return -1;
+        }
+        return dllno;
+    }
 }
 
 void omDLLNumEnd(s16 overlay, s16 flag)
 {
-	s16 dllno;
-	if(overlay < 0) {
-		OSReport("objdll>omDLLNumEnd Invalid dllno %d\n", overlay);
-		return;
-	}
-	OSReport("objdll>omDLLNumEnd %d %d\n", overlay, flag);
-	dllno = omDLLSearch(overlay);
-	if(dllno < 0) {
-		OSReport("objdll>omDLLNumEnd not found DLL No%d\n", overlay);
-		return;
-	}
-	omDLLEnd(dllno, flag);
+    s16 dllno;
+    if (overlay < 0) {
+        return;
+    }
+    dllno = omDLLSearch(overlay);
+    if (dllno < 0) {
+        return;
+    }
+    omDLLEnd(dllno, flag);
 }
 
 void omDLLEnd(s16 dllno, s16 flag)
 {
-	OSReport("objdll>omDLLEnd %d %d\n", dllno, flag);
-	if(flag == 1) {
-		OSReport("objdll>End DLL:%s\n", omDLLinfoTbl[dllno]->name);
-		omDLLUnlink(omDLLinfoTbl[dllno], 1);
-		omDLLinfoTbl[dllno] = NULL;
-	} else {
-		omDllData *dll;
-		dll = omDLLinfoTbl[dllno];
-#ifdef __MWERKS__
-		OSReport("objdll>Call Epilog\n");
-		((DLLEpilog)dll->module->epilog)();
-#endif
-		OSReport("objdll>End DLL stayed:%s\n", omDLLinfoTbl[dllno]->name);
-	}
-	OSReport("objdll>End DLL finish\n");
+    if (flag == 1) {
+        omDLLUnlink(omDLLinfoTbl[dllno], 1);
+        omDLLinfoTbl[dllno] = NULL;
+    }
 }
 
 omDllData *omDLLLink(omDllData **dll_ptr, s16 overlay, s16 flag)
 {
-	omDllData *dll;
-	FileListEntry *dllFile = &omDLLFileList[overlay];
-	OSReport("objdll>Link DLL:%s\n", dllFile->name);
-	dll = HuMemDirectMalloc(HEAP_SYSTEM, sizeof(omDllData));
-	*dll_ptr = dll;
-	dll->name = dllFile->name;
+    omDllData *dll;
+    FileListEntry *dllFile = &omDLLFileList[overlay];
+    const char *dllName = omDLLW01PartName(overlay, dllFile->name);
+
+    OSReport("objdll>Link DLL:%s\n", dllName);
+    dll = HuMemDirectMalloc(HEAP_SYSTEM, sizeof(omDllData));
+    *dll_ptr = dll;
+    if (dll == NULL) {
+        return NULL;
+    }
+    memset(dll, 0, sizeof(*dll));
+    dll->name = (char *)dllName;
 #ifdef _WIN32
-    dll->hModule = LoadLibrary(dllFile->name);
-	if (dll->hModule == NULL) {
-		OSReport("objdll>++++++++++++++++ DLL Link Failed\n");
-	}
+    dll->hModule = TryLoadRelWin32(dllName);
+    if (dll->hModule == NULL && dllName != dllFile->name) {
+        dllName = dllFile->name;
+        dll->name = (char *)dllName;
+        dll->hModule = TryLoadRelWin32(dllName);
+    }
+    if (dll->hModule == NULL) {
+        OSReport("objdll>++++++++++++++++ DLL Link Failed (%s)\n", dllName);
+    }
 #elif defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
-	{
-		// RPATH has to be set properly in CMake
-		dll->handle = dlopen(dllFile->name, RTLD_LAZY);
-		if (dll->handle == NULL) {
-			OSReport("objdll>++++++++++++++++ DLL Link Failed %s\n", dlerror());
-		}
-	}
-#elif defined(__MWERKS__)
-	dll->module = HuDvdDataReadDirect(dllFile->name, HEAP_SYSTEM);
-	dll->bss = HuMemDirectMalloc(HEAP_SYSTEM, dll->module->bssSize);
-	if(OSLink(&dll->module->info, dll->bss) != TRUE) {
-		OSReport("objdll>++++++++++++++++ DLL Link Failed\n");
-	}
-	omDLLInfoDump(&dll->module->info);
-	omDLLHeaderDump(dll->module);
-	OSReport("objdll>LinkOK %08x %08x\n", dll->module, dll->bss);
-#else
-	OSReport("DLL/so loading is not implemented for this platform");
+    dll->handle = TryLoadRelPosix(dllName);
+    if (dll->handle == NULL && dllName != dllFile->name) {
+        dllName = dllFile->name;
+        dll->name = (char *)dllName;
+        dll->handle = TryLoadRelPosix(dllName);
+    }
+    if (dll->handle == NULL) {
+        OSReport("objdll>++++++++++++++++ DLL Link Failed (%s): %s\n", dllName, dlerror());
+    }
 #endif
-	if(flag == 1) {
-		OSReport("objdll> %s prolog start\n", dllFile->name);
+    if (flag == 1) {
 #ifdef _WIN32
-		{
-		DLLObjectSetup objectSetup = (DLLObjectSetup)GetProcAddress(dll->hModule, "ObjectSetup");
-		objectSetup();
-		}
-#elif defined(__linux__) || defined(__APPLE__)
-		DLLObjectSetup objectSetup = (DLLObjectSetup)dlsym(dll->handle, "ObjectSetup");
-		objectSetup();
-#else
-		dll->ret = ((DLLProlog)dll->module->prolog)();
+        if (dll->hModule != NULL) {
+            DLLObjectSetup objectSetup = (DLLObjectSetup)GetProcAddress(dll->hModule, "ObjectSetup");
+            if (objectSetup != NULL) {
+                objectSetup();
+            } else {
+                OSReport("objdll> ObjectSetup missing in %s\n", dllName);
+            }
+        }
+#elif defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
+        if (dll->handle != NULL) {
+            DLLObjectSetup objectSetup = (DLLObjectSetup)dlsym(dll->handle, "ObjectSetup");
+            if (objectSetup != NULL) {
+                objectSetup();
+            } else {
+                OSReport("objdll> ObjectSetup missing in %s\n", dllName);
+            }
+        }
 #endif
-		OSReport("objdll> %s prolog end\n", dllFile->name);
-	}
-	return dll;
+    }
+    return dll;
 }
 
 void omDLLUnlink(omDllData *dll_ptr, s16 flag)
 {
-	OSReport("odjdll>Unlink DLL:%s\n", dll_ptr->name);
+    extern void PpcRegisterEraSync(void (*toPpc)(void), void (*fromPpc)(void));
+    (void)flag;
+    if (dll_ptr == NULL) {
+        return;
+    }
 #ifdef _WIN32
-    FreeLibrary(dll_ptr->hModule);
-#elif defined(__linux__) || defined(__APPLE__)
-	dlclose(dll_ptr->handle);
-#else
-	if(flag == 1) {
-		OSReport("objdll>Unlink DLL epilog\n");
-		((DLLEpilog)dll_ptr->module->epilog)();
-		OSReport("objdll>Unlink DLL epilog finish\n");
-	}
-	if(OSUnlink(&dll_ptr->module->info) != TRUE) {
-		OSReport("objdll>+++++++++++++++++ DLL Unlink Failed\n");
-	}
-	HuMemDirectFree(dll_ptr->bss);
-	HuMemDirectFree(dll_ptr->module);
+    if (dll_ptr->hModule != NULL) {
+        DLLObjectSetup epilog = (DLLObjectSetup)GetProcAddress(dll_ptr->hModule, "ModuleEpilog");
+        if (epilog != NULL) {
+            epilog();
+        }
+        PpcRegisterEraSync(NULL, NULL);
+        FreeLibrary(dll_ptr->hModule);
+        dll_ptr->hModule = NULL;
+    }
+#elif defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
+    if (dll_ptr->handle != NULL) {
+        DLLObjectSetup epilog = (DLLObjectSetup)dlsym(dll_ptr->handle, "ModuleEpilog");
+        if (epilog != NULL) {
+            epilog();
+        }
+        PpcRegisterEraSync(NULL, NULL);
+        dlclose(dll_ptr->handle);
+        dll_ptr->handle = NULL;
+    }
 #endif
-	HuMemDirectFree(dll_ptr);
+    HuMemDirectFree(dll_ptr);
 }
 
 s32 omDLLSearch(s16 overlay)
 {
-	s32 i;
-	FileListEntry *dllFile = &omDLLFileList[overlay];
-	OSReport("Search:%s\n", dllFile->name);
-	for(i=0; i<OM_DLL_MAX; i++) {
-		omDllData *dll = omDLLinfoTbl[i];
-		if(dll != NULL && strcmp(dll->name, dllFile->name) == 0) {
-			OSReport("+++++++++++ Find%d: %s\n", i, dll->name);
-			return i;
-		}
-	}
-	return -1;
+    s32 i;
+    FileListEntry *dllFile = &omDLLFileList[overlay];
+    const char *want = omDLLW01PartName(overlay, dllFile->name);
+    for (i = 0; i < OM_DLL_MAX; i++) {
+        omDllData *dll = omDLLinfoTbl[i];
+        if (dll != NULL && (strcmp(dll->name, want) == 0 || strcmp(dll->name, dllFile->name) == 0)) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 void omDLLInfoDump(OSModuleInfo *module)
 {
-	OSReport("===== DLL Module Info dump ====\n");
-	OSReport("                   ID:0x%08x\n", module->id);
-	OSReport("             LinkPrev:0x%08x\n", module->link.prev);
-	OSReport("             LinkNext:0x%08x\n", module->link.next);
-	OSReport("          Section num:%d\n", module->numSections);
-	OSReport("Section info tbl ofst:0x%08x\n", module->sectionInfoOffset);
-	OSReport("           nameOffset:0x%08x\n", module->nameOffset);
-	OSReport("             nameSize:%d\n", module->nameSize);
-	OSReport("              version:0x%08x\n", module->version);
-	OSReport("===============================\n");
+    (void)module;
 }
 
 void omDLLHeaderDump(OSModuleHeader *module)
 {
-	OSReport("==== DLL Module Header dump ====\n");
-	OSReport("          bss Size:0x%08x\n", module->bssSize);
-	OSReport("        rel Offset:0x%08x\n", module->relOffset);
-	OSReport("        imp Offset:0x%08x\n", module->impOffset);
-	OSReport("    prolog Section:%d\n", module->prologSection);
-	OSReport("    epilog Section:%d\n", module->epilogSection);
-	OSReport("unresolved Section:%d\n", module->unresolvedSection);
-	OSReport("       prolog func:0x%08x\n", module->prolog);
-	OSReport("       epilog func:0x%08x\n", module->epilog);
-	OSReport("   unresolved func:0x%08x\n", module->unresolved);
-	OSReport("================================\n");
+    (void)module;
 }

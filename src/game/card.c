@@ -143,8 +143,11 @@ s32 HuCardCreate(s16 slot, const char *fileName, s32 size, CARDFileInfo *fileInf
 	s32 byteNotUsed, filesNotUsed;
 	s32 result;
 	result = CARDGetSectorSize(slot, (u32 *)&sectorSize);
-	if(result == CARD_RESULT_FATAL_ERROR || result == CARD_RESULT_NOCARD) {
+	if(result < 0) {
 		return result;
+	}
+	if(sectorSize <= 0) {
+		return CARD_RESULT_FATAL_ERROR;
 	}
 	if(size % sectorSize) {
 		size = sectorSize*(size+((sectorSize-1)/sectorSize));

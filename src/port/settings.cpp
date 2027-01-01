@@ -45,8 +45,8 @@ UserSettings g_userSettings = {
 
         // Cheats
         .infiniteHearts {"game.infiniteHearts", false},
-        .unlockAllMinigames {"game.unlockAllMinigames", false},
-        .unlockBowsersGnarlyParty {"game.unlockBowsersGnarlyParty", false},
+        .unlockAllMinigames {"game.unlockAllMinigames", true},
+        .unlockBowsersGnarlyParty {"game.unlockBowsersGnarlyParty", true},
 
         // Technical
 
@@ -60,6 +60,7 @@ UserSettings g_userSettings = {
 
     .backend = {
         .isoPath {"backend.isoPath", ""},
+        .modRootPath {"backend.modRootPath", ""},
         .isoVerification {"backend.isoVerification", DiscVerificationState::Unknown},
         .graphicsBackend {"backend.graphicsBackend", "auto"},
         .skipPreLaunchUI {"backend.skipPreLaunchUI", false},
@@ -67,7 +68,7 @@ UserSettings g_userSettings = {
         .showPipelineCompilation {"backend.showPipelineCompilation", false},
         .wasPresetChosen {"backend.wasPresetChosen", false},
         .enableCrashReporting {"backend.enableCrashReporting", true},
-        .checkForUpdates {"backend.checkForUpdates", true},
+        .checkForUpdates {"backend.checkForUpdates", false},
         .cardFileType {"backend.cardFileType", static_cast<int>(CARD_RAWIMAGE)},
         .enableAdvancedSettings {"backend.enableAdvancedSettings", false},
     }
@@ -112,6 +113,7 @@ void registerSettings() {
     Register(g_userSettings.game.allowBackgroundInput);
 
     Register(g_userSettings.backend.isoPath);
+    Register(g_userSettings.backend.modRootPath);
     Register(g_userSettings.backend.isoVerification);
     Register(g_userSettings.backend.graphicsBackend);
     Register(g_userSettings.backend.skipPreLaunchUI);

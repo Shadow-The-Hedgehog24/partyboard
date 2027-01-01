@@ -1,3 +1,5 @@
+#include "game/board/item2.h" /* BoardItemFull: MP2 items hold one, MP1 none */
+#include "game/board/orb.h"
 #include "REL/executor.h"
 #include "REL/w03Dll.h"
 #include "dolphin.h"
@@ -220,7 +222,7 @@ s32 fn_1_9CF4(s32 arg0)
     s16 spaceCur;
     s16 temp_r29;
 
-    if (BoardPlayerItemCount(arg0) == 3) {
+    if (BoardItemFull(arg0)) {
         BoardWinCreate(2, MAKE_MESSID(22, 30), 2);
         BoardWinWait();
         BoardWinKill();
@@ -373,9 +375,9 @@ void fn_1_A44C(s32 arg0)
         HuPrcVSleep();
     }
 
-    temp_r29 = fn_1_BBC4() + 0x80000;
+    temp_r29 = OrbItemConvert(fn_1_BBC4()); /* MP7 items: name the orb handed over */
     BoardWinCreate(2, MAKE_MESSID(22, 28), 2);
-    BoardWinInsertMesSet(temp_r29, 0);
+    BoardWinInsertMesSet(OrbItemMesGet(temp_r29), 0);
     BoardWinWait();
     fn_1_B8E8(4);
 
@@ -384,7 +386,7 @@ void fn_1_A44C(s32 arg0)
     }
 
     omVibrate(arg0, 0xC, 6, 6);
-    BoardPlayerItemAdd(arg0, fn_1_BBC4());
+    BoardPlayerItemAdd(arg0, temp_r29);
     fn_1_ACD8(3);
     temp_r28 = HuAudSStreamPlay(2);
 

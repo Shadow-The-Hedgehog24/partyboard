@@ -1,3 +1,5 @@
+#include "game/board/item2.h" /* BoardItemFull: MP2 items hold one, MP1 none */
+#include "game/board/orb.h"
 #include "REL/w06Dll.h"
 #include "game/audio.h"
 #include "game/board/audio.h"
@@ -128,6 +130,7 @@ static Process *lbl_1_bss_18;
 
 static s16 lbl_1_data_1A8 = -1;
 static s8 lbl_1_data_1AA[3] = { -1, -1, -1 };
+static s32 orbItemGot; /* the item (or MP7 orb) handed over */
 static s8 lbl_1_data_1AD[3] = { 0, 0, 0 };
 static s16 lbl_1_data_1B0 = -1;
 static omObjData *lbl_1_data_1B4[3] = { NULL, NULL, NULL };
@@ -234,7 +237,7 @@ static s32 fn_1_12A0(s32 arg0)
     Vec sp8;
     s16 var_r30;
 
-    if (BoardPlayerItemCount(arg0) == 3) {
+    if (BoardItemFull(arg0)) {
         BoardWinCreate(2, MAKE_MESSID(48, 17), 6);
         BoardWinWait();
         BoardWinKill();
@@ -375,7 +378,8 @@ static void fn_1_15CC(s32 arg0)
     fn_1_20CC(lbl_1_bss_33);
     fn_1_2048(lbl_1_bss_33, 2);
     BoardWinCreate(2, MAKE_MESSID(48, 23), 6);
-    BoardWinInsertMesSet(MAKE_MESSID(8, lbl_1_data_1AA[lbl_1_bss_33]), 0);
+    orbItemGot = OrbItemConvert(lbl_1_data_1AA[lbl_1_bss_33]); /* MP7 items: name the orb handed over */
+    BoardWinInsertMesSet(OrbItemMesGet(orbItemGot), 0);
     BoardWinWait();
     BoardWinKill();
     fn_1_3560(1);
@@ -395,7 +399,7 @@ static void fn_1_15CC(s32 arg0)
         HuPrcVSleep();
     }
     BoardAudSeqPause(0, 0, 1000);
-    BoardPlayerItemAdd(arg0, lbl_1_data_1AA[lbl_1_bss_33]);
+    BoardPlayerItemAdd(arg0, orbItemGot);
     while (fn_1_35BC() != 0) {
         HuPrcVSleep();
     }

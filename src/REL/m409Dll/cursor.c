@@ -257,7 +257,54 @@ void fn_1_CB98(HU3DMODEL *model, Mtx matrix)
             if (var_r31->unk8 == 0)
                 continue;
         }
+        if (m409CursorSplit && M409CursorOnTop(var_r31)) {
+            continue; /* v17z44: drawn later, over Bowser's smoke */
+        }
         fn_1_C164(var_r31);
+    }
+}
+
+/* v17z44 Bowser Mode: the fire and smoke must cover the balloons and their
+ * pictures but not the heroes' crosshairs. In Bowser mode this system's
+ * hook is moved to layer 4 (under the smoke, layer 5) and skips the
+ * crosshairs (entries drawn with no depth test, flag 0x10); this second
+ * hook in layer 6 draws only those, without running their updates again. */
+s32 m409CursorSplit;
+
+s32 M409CursorOnTop(unkStruct8 *arg0)
+{
+    s32 i;
+
+    for (i = 0; i < arg0->unk2; i++) {
+        if (arg0->unk3C[i].unk34 & 0x10) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void M409CursorTopDraw(HU3DMODEL *model, Mtx matrix)
+{
+    Mtx sp38;
+    Mtx sp8;
+    s32 var_r30;
+    unkStruct8 *var_r31;
+
+    if (!m409CursorSplit) {
+        return;
+    }
+    var_r31 = lbl_1_bss_F0.unk10;
+    GXLoadPosMtxImm(matrix, 0);
+    MTXInverse(matrix, sp38);
+    MTXTranspose(sp38, sp8);
+    GXLoadNrmMtxImm(sp8, 0);
+    for (var_r30 = 0; var_r30 < lbl_1_bss_F0.unk0; var_r30++, var_r31++) {
+        if ((var_r31->unk8 == 0) || ((var_r31->unk8 & 2) == 0) || ((var_r31->unk8 & 4) != 0)) {
+            continue;
+        }
+        if (M409CursorOnTop(var_r31)) {
+            fn_1_C164(var_r31);
+        }
     }
 }
 

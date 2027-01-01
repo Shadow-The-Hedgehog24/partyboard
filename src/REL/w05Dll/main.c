@@ -1,3 +1,4 @@
+#include "game/board/item2.h" /* BoardItemFull: MP2 items hold one, MP1 none */
 #include "REL/w05Dll.h"
 
 #include "game/chrman.h"
@@ -224,7 +225,7 @@ void fn_1_954(void)
     s32 temp_r30;
 
     temp_r30 = GWSystem.player_curr;
-    if (BoardPlayerItemCount(temp_r30) == 3) {
+    if (BoardItemFull(temp_r30)) {
         BoardWinCreate(2, MAKE_MESSID(39, 9), 7);
         BoardWinWait();
         BoardWinKill();

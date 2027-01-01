@@ -1,4 +1,5 @@
 #include "ext_math.h"
+#include "game/chrman.h"
 #include "game/armem.h"
 #include "game/audio.h"
 #include "game/disp.h"
@@ -63,6 +64,9 @@ void fn_1_1C0(omObjData *object)
 void ObjectSetup(void)
 {
     mgPracticeEnableF = 0;
+    if (omovlevtno != 1) {
+        CharGuestReset();
+    }
     lbl_1_bss_0 = omInitObjMan(0x3E, 0x2000);
     GWSystem.mg_next = 0xFFFF;
     fn_1_3044(lbl_1_bss_0);

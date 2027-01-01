@@ -1,13 +1,19 @@
 #include "game/board/roll.h"
+#include "game/board/mp3board.h"
 #include "game/audio.h"
 #include "game/board/audio.h"
 #include "game/board/com.h"
 #include "game/board/main.h"
 #include "game/board/model.h"
+#include "game/board/orb.h"
+#include "game/board/item5.h"
+#include "game/board/item3.h"
+#include "game/board/itemdx.h"
 #include "game/board/pause.h"
 #include "game/board/player.h"
 #include "game/board/tutorial.h"
 #include "game/board/window.h"
+#include "game/bowser_mode.h" /* v17z57: the mode's Bowser Suit is as tall as the vanilla one */
 #include "game/disp.h"
 #include "game/gamework_data.h"
 #include "game/hu3d.h"
@@ -46,26 +52,56 @@ typedef struct {
     float unk08;
 } DiceDigitWork;
 
-static void RollMain(void);
-static void DiceCreate(s32 arg0);
-static void DoInput(s32 arg0);
-static void DiceWaitFull(s32 arg0);
-static void DiceSetHit(s32 arg0);
-static void RollDestroy(void);
-static void DiceMain(omObjData *arg0);
-static void DicePause(s32 arg0);
-static void DicePauseAll(void);
-static void DiceHideEffect(s32 arg0, s32 arg1);
-static void DiceDigitMain(omObjData *arg0);
-static void DiceDigitKill(DiceDigitWork *arg0);
-static void DiceKill(void);
-static void DiceDigitMove(DiceDigitWork *arg0, s32 arg1);
-static void DiceDigitRotate(DiceDigitWork *arg0, s32 arg1);
-static void SameRollExec(void);
-static s32 GetBtnRoll(s32 arg0);
-static s32 GetComBtnRoll(s32 arg0);
+static void
+RollMain(void);
+static void
+DiceCreate(s32 arg0);
+static void
+DoInput(s32 arg0);
+static void
+DiceWaitFull(s32 arg0);
+static void
+DiceSetHit(s32 arg0);
+static void
+RollDestroy(void);
+static void
+DiceMain(omObjData* arg0);
+static void
+DicePause(s32 arg0);
+static void
+DicePauseAll(void);
+static void
+DiceHideEffect(s32 arg0, s32 arg1);
+static void
+DiceDigitMain(omObjData* arg0);
+static void
+DiceDigitKill(DiceDigitWork* arg0);
+static void
+DiceKill(void);
+static void
+DiceDigitMove(DiceDigitWork* arg0, s32 arg1);
+static void
+DiceDigitRotate(DiceDigitWork* arg0, s32 arg1);
+static void
+SameRollExec(void);
+static s32
+GetBtnRoll(s32 arg0);
+static s32
+GetComBtnRoll(s32 arg0);
 
 static s32 tutorialRoll[3];
+
+/* Mario Party 4 Deluxe (itemdx.c ItemDxDiceStatusFile): the status picture over the first Dice Block */
+static s16 dxDiceStatusMdl = -1;
+
+static void
+DxDiceStatusKill(void)
+{
+    if (dxDiceStatusMdl != -1) {
+        BoardModelKill(dxDiceStatusMdl);
+        dxDiceStatusMdl = -1;
+    }
+}
 
 static s8 diceValue[3];
 static s8 rollPlayer;
@@ -74,35 +110,81 @@ static s8 inputTimer;
 static s8 maxRoll;
 static s8 destMode;
 static s8 diceSize;
+/* MP7 Slow 'Shroom orb: faces in order. MP7 sai.c SaiObjUpdate (type 0xE) steps when its counter
+   passes 0x14, every 22 frames; DiceMain's `unk02++ > wait` gives the same with wait 20 (MP4's own is 4,
+   every 6 frames, as MP7's normal block) */
+#define ORB_SLOW_DICE_WAIT 20
+static s8 orbSlowDiceF;
 s32 lbl_801D4098;
 static char sameRollCoinStr[8];
 static s8 tutorialRollF;
-static Process *rollProc;
+static Process* rollProc;
 
 static s16 diceMdl[3] = { -1, -1, -1 };
 static s16 diceEff[3] = { -1, -1, -1 };
 static s16 rollWin = -1;
 
-static omObjData *diceObj[3] = { NULL, NULL, NULL };
-static omObjData *diceDigitObj[3] = { NULL, NULL, NULL };
+static omObjData* diceObj[3] = { NULL, NULL, NULL };
+static omObjData* diceDigitObj[3] = { NULL, NULL, NULL };
 static s32 diceSndStatus[3] = { -1, -1, -1 };
 
 static HU3DPARMANPARAM diceEffParam = { 0x0096, { 0x00, 0x00 }, // padding?
-    50.0f, 0.0f, 65.0f, { 0.0f, -0.195f, 0.0f }, 100.0f, 0.99f, 40.0f, 0.999f, 0x0004,
-    { { 0xFF, 0xFF, 0x20, 0xFF }, { 0xFF, 0xFF, 0x00, 0xFF }, { 0xFF, 0xFF, 0x80, 0xFF }, { 0xFF, 0xFF, 0xFF, 0xFF } },
-    { { 0xFF, 0xFF, 0xFF, 0x00 }, { 0xFF, 0xFF, 0xFF, 0x00 }, { 0xFF, 0xFF, 0xFF, 0x00 }, { 0xFF, 0xFF, 0xFF, 0x00 } } };
+                                        50.0f,
+                                        0.0f,
+                                        65.0f,
+                                        { 0.0f, -0.195f, 0.0f },
+                                        100.0f,
+                                        0.99f,
+                                        40.0f,
+                                        0.999f,
+                                        0x0004,
+                                        { { 0xFF, 0xFF, 0x20, 0xFF }, { 0xFF, 0xFF, 0x00, 0xFF }, { 0xFF, 0xFF, 0x80, 0xFF }, { 0xFF, 0xFF, 0xFF, 0xFF } },
+                                        { { 0xFF, 0xFF, 0xFF, 0x00 }, { 0xFF, 0xFF, 0xFF, 0x00 }, { 0xFF, 0xFF, 0xFF, 0x00 }, { 0xFF, 0xFF, 0xFF, 0x00 } } };
 
-static s32 diceDigitMdlTbl[10] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x0C), DATA_MAKE_NUM(DATADIR_BOARD, 0x0D), DATA_MAKE_NUM(DATADIR_BOARD, 0x0E),
-    DATA_MAKE_NUM(DATADIR_BOARD, 0x0F), DATA_MAKE_NUM(DATADIR_BOARD, 0x10), DATA_MAKE_NUM(DATADIR_BOARD, 0x11), DATA_MAKE_NUM(DATADIR_BOARD, 0x12),
-    DATA_MAKE_NUM(DATADIR_BOARD, 0x13), DATA_MAKE_NUM(DATADIR_BOARD, 0x14), DATA_MAKE_NUM(DATADIR_BOARD, 0x15) };
+static s32 diceDigitMdlTbl[10] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x0C), DATA_MAKE_NUM(DATADIR_BOARD, 0x0D), DATA_MAKE_NUM(DATADIR_BOARD, 0x0E), DATA_MAKE_NUM(DATADIR_BOARD, 0x0F), DATA_MAKE_NUM(DATADIR_BOARD, 0x10), DATA_MAKE_NUM(DATADIR_BOARD, 0x11), DATA_MAKE_NUM(DATADIR_BOARD, 0x12), DATA_MAKE_NUM(DATADIR_BOARD, 0x13), DATA_MAKE_NUM(DATADIR_BOARD, 0x14), DATA_MAKE_NUM(DATADIR_BOARD, 0x15) };
 
-s32 BoardRollExec(s32 playerNo)
+/* an item was used this turn; Deluxe's Double Dip lets a player use more (itemdx.h ITEMDX_ST_DIP) */
+static BOOL
+RollItemUsed(s32 player)
+{
+    if (BoardItemPrevGet() == -1) {
+        return FALSE;
+    }
+    return !(ItemDxOn() && ItemDxSt(player, ITEMDX_ST_DIP) > 0);
+}
+
+s32
+BoardRollExec(s32 playerNo)
 {
     rollPlayer = playerNo;
     inputTimer = 0;
     numDice = 1;
     diceSize = 0;
     maxRoll = 0xA;
+    orbSlowDiceF = 0;
+    if (Item5On()) {
+        /* MP5 capsules: the dice the player's Mushroom / Super / Cursed Mushroom / Bullet Bill gave (item5.c) */
+        s32 max = maxRoll;
+        s32 n = Item5RollDice(playerNo, &max);
+
+        maxRoll = max;
+        if (n > 0) {
+            numDice = n;
+        }
+    }
+    else if (ORB_ITEM_IS_ORB(BoardItemPrevGet())) {
+        /* an MP7 orb used this turn (orbuse.c) */
+        if (OrbUseDiceNum(BoardItemPrevGet()) > 0) {
+            numDice = OrbUseDiceNum(BoardItemPrevGet());
+        }
+        orbSlowDiceF = OrbUseDiceSlow(BoardItemPrevGet());
+    }
+    if (ITEM3_ITEM_IS(BoardItemPrevGet()) && Item3UseDiceNum(BoardItemPrevGet()) > 0) {
+        numDice = Item3UseDiceNum(BoardItemPrevGet()); /* MP3 Mushroom 2, Golden Mushroom 3 (item3.c) */
+    }
+    if (OrbItemsOn() && OrbEffectDiceNum(playerNo) > 1) {
+        numDice = (numDice * 2 > 3) ? 3 : numDice * 2; /* Triple 'Shroom: twice the Dice Blocks, max 3 */
+    }
     switch (BoardItemPrevGet()) {
         case 0:
             numDice = 1;
@@ -116,6 +198,12 @@ s32 BoardRollExec(s32 playerNo)
         case 3:
             numDice = 3;
             break;
+    }
+    if (ItemDxOn()) {
+        numDice = ItemDxDiceNum(playerNo, numDice); /* Deluxe: the items used this turn add Dice Blocks (itemdx.c) */
+        if (numDice > 3) {
+            numDice = 3; /* the third block carries the rest (DiceSetHit) */
+        }
     }
     if (BoardPlayerSizeGet(playerNo) == 1) {
         diceSize = 1;
@@ -131,7 +219,20 @@ s32 BoardRollExec(s32 playerNo)
     if (GWPlayer[rollPlayer].bowser_suit != 0) {
         diceSize = 3;
     }
+    if (OrbRollMaxGet(playerNo) > 0 && OrbRollMaxGet(playerNo) < maxRoll) {
+        maxRoll = OrbRollMaxGet(playerNo); /* MP7 Koopa Kid's cursed mushroom (orbuse.c) */
+    }
+    if (Item3RollMaxGet(playerNo) > 0 && Item3RollMaxGet(playerNo) < maxRoll) {
+        maxRoll = Item3RollMaxGet(playerNo); /* MP3 Poison Mushroom: 1-3 */
+    }
+    if (Mp3RollMaxGet(playerNo) > 0 && Mp3RollMaxGet(playerNo) < maxRoll) {
+        maxRoll = Mp3RollMaxGet(playerNo); /* MP2 Mystery Land Slow Curse: 1-3 (mp2ml.c) */
+    }
+    maxRoll = ItemDxRollMaxGet(playerNo, maxRoll); /* Deluxe: Mini rolls to 10, Poison 1-3, Slow Block */
     GWPlayer[playerNo].num_dice = numDice;
+    if (GWBoardCustomIsMP2()) {
+        OSReport("mp2dbg: BoardRollExec enter (player=%d numDice=%d maxRoll=%d)\n", playerNo, numDice, maxRoll);
+    }
     rollProc = HuPrcChildCreate(RollMain, 0x2005, 0x6000, 0, boardMainProc);
     HuPrcDestructorSet2(rollProc, RollDestroy);
     while (rollProc != NULL) {
@@ -140,10 +241,29 @@ s32 BoardRollExec(s32 playerNo)
     while (diceObj[0] || diceObj[1] || diceObj[2]) {
         HuPrcVSleep();
     }
+    if (GWBoardCustomIsMP2()) {
+        OSReport("mp2dbg: BoardRollExec exit (player=%d destMode=%d)\n", playerNo, destMode);
+    }
+    if (destMode > 0) {
+        OrbRollDone(playerNo);
+    }
+    if (destMode > 0 && Item3On()) {
+        Item3RollStart(playerNo); /* the poison is spent */
+    }
+    if (destMode > 0 && ItemDxOn()) {
+        ItemDxRollEnd(playerNo, destMode); /* Deluxe Plus / Minus Block coins; the roll statuses are spent */
+    }
+    if (destMode > 0 && (ORB_ITEM_IS_ORB(BoardItemPrevGet()) || ITEM3_ITEM_IS(BoardItemPrevGet()) || (ItemDxOn() && ITEMDX_NEW_IS(BoardItemPrevGet())))) {
+        /* rolled: the orb is spent. player.c would hand the item to item.c's restore after the move,
+           whose tables have no orbs (and player.c must not change: Bowser Mode patches it by offset) */
+        BoardItemPrevSet(-1);
+    }
+    orbSlowDiceF = 0;
     return destMode;
 }
 
-static void RollWinCreate(s32 playerNo)
+static void
+RollWinCreate(s32 playerNo)
 {
     float sp8[2];
     float posX;
@@ -158,7 +278,7 @@ static void RollWinCreate(s32 playerNo)
             temp_r25 = BoardPlayerSameTeamFind(playerNo);
             var_r27 += BoardPlayerItemCount(temp_r25);
         }
-        if (BoardItemPrevGet() != -1 || var_r27 == 0 || _CheckFlag(FLAG_ID_MAKE(1, 9)) || BoardMegaDoubleDiceCheck()) {
+        if (RollItemUsed(playerNo) || var_r27 == 0 || _CheckFlag(FLAG_ID_MAKE(1, 9)) || BoardMegaDoubleDiceCheck()) {
             var_r29 = MAKE_MESSID(0x09, 0x04);
         }
         else {
@@ -205,7 +325,8 @@ static void RollWinCreate(s32 playerNo)
     }
 }
 
-void BoardRollKill(void)
+void
+BoardRollKill(void)
 {
     if (rollProc) {
         HuPrcKill(rollProc);
@@ -214,7 +335,8 @@ void BoardRollKill(void)
     DiceKill();
 }
 
-void BoardRollUPauseSet(s32 arg0)
+void
+BoardRollUPauseSet(s32 arg0)
 {
     if (!rollProc) {
         return;
@@ -228,7 +350,8 @@ void BoardRollUPauseSet(s32 arg0)
     DiceHideEffect(2, arg0);
 }
 
-void BoardRollWinDispSet(s32 arg0)
+void
+BoardRollWinDispSet(s32 arg0)
 {
     if (rollWin == -1) {
         return;
@@ -241,14 +364,15 @@ void BoardRollWinDispSet(s32 arg0)
     }
 }
 
-static void RollMain(void)
+static void
+RollMain(void)
 {
     s32 var_r28;
     s32 var_r30;
     s32 i;
 
     diceValue[0] = diceValue[1] = diceValue[2] = 0;
-    if (BoardPlayerSizeGet(rollPlayer) == 2 || GWPlayer[rollPlayer].bowser_suit != 0) {
+    if (BoardPlayerSizeGet(rollPlayer) == 2 || GWPlayer[rollPlayer].bowser_suit != 0 || BowserModeSuitWorn(rollPlayer)) {
         BoardCameraViewSet(2);
     }
     BoardCameraMotionWait();
@@ -312,16 +436,16 @@ static void RollMain(void)
     HuPrcEnd();
 }
 
-static void DiceCreate(s32 arg0)
+static void
+DiceCreate(s32 arg0)
 {
     Vec sp1C;
     float temp_f30;
     float var_f31;
-    omObjData *temp_r31;
-    DiceWork *temp_r30;
+    omObjData* temp_r31;
+    DiceWork* temp_r30;
     s32 sp8;
-    s32 spC[4] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x18), DATA_MAKE_NUM(DATADIR_BOARD, 0x19), DATA_MAKE_NUM(DATADIR_BOARD, 0x1A),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x1B) };
+    s32 spC[4] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x18), DATA_MAKE_NUM(DATADIR_BOARD, 0x19), DATA_MAKE_NUM(DATADIR_BOARD, 0x1A), DATA_MAKE_NUM(DATADIR_BOARD, 0x1B) };
 
     sp8 = 0;
     diceMdl[arg0] = BoardModelCreate(spC[diceSize], NULL, 0);
@@ -346,7 +470,7 @@ static void DiceCreate(s32 arg0)
     if (diceSize == 2) {
         var_f31 = 625.0f;
     }
-    else if (GWPlayer[rollPlayer].bowser_suit != 0) {
+    else if (GWPlayer[rollPlayer].bowser_suit != 0 || BowserModeSuitWorn(rollPlayer)) {
         var_f31 = 575.0f;
     }
     sp1C.y += var_f31;
@@ -357,9 +481,17 @@ static void DiceCreate(s32 arg0)
     temp_r31->scale.y = 0.1f;
     temp_r31->scale.z = 0.1f;
     sp1C.z += 70.0f;
+    if (arg0 == 0 && ItemDxOn() && ItemDxDiceStatusFile(rollPlayer) >= 0) {
+        /* Deluxe DiceCreate hook #159: the picture over the Dice Block of what changed the roll */
+        DxDiceStatusKill();
+        dxDiceStatusMdl = BoardModelCreate(ItemDxDiceStatusFile(rollPlayer), NULL, 0);
+        BoardModelLayerSet(dxDiceStatusMdl, 2);
+        BoardModelPosSet(dxDiceStatusMdl, sp1C.x, sp1C.y + 110.0f, sp1C.z - 70.0f);
+    }
 }
 
-static void DoInput(s32 arg0)
+static void
+DoInput(s32 arg0)
 {
     s32 var_r31;
     s32 var_r30;
@@ -394,7 +526,7 @@ static void DoInput(s32 arg0)
                 var_r30 = BoardPlayerSameTeamFind(rollPlayer);
                 var_r31 += BoardPlayerItemCount(var_r30);
             }
-            if (var_r31 == 0 || BoardItemPrevGet() != -1 || BoardMegaDoubleDiceCheck() || _CheckFlag(FLAG_ID_MAKE(1, 9))) {
+            if (var_r31 == 0 || RollItemUsed(rollPlayer) || BoardMegaDoubleDiceCheck() || _CheckFlag(FLAG_ID_MAKE(1, 9))) {
                 if (_CheckFlag(FLAG_ID_MAKE(1, 9)) && GWBoardGet() == BOARD_ID_MAIN6 && *sp8 == 0x200 && var_r31 != 0) {
                     HuAudFXPlay(4);
                 }
@@ -409,18 +541,20 @@ static void DoInput(s32 arg0)
     }
 }
 
-static void DiceWaitFull(s32 arg0)
+static void
+DiceWaitFull(s32 arg0)
 {
-    DiceWork *temp_r31 = OM_GET_WORK_PTR(diceObj[arg0], DiceWork);
+    DiceWork* temp_r31 = OM_GET_WORK_PTR(diceObj[arg0], DiceWork);
 
     while (temp_r31->unk00_field2 != 1) {
         HuPrcVSleep();
     }
 }
 
-static void DiceSetHit(s32 arg0)
+static void
+DiceSetHit(s32 arg0)
 {
-    DiceWork *temp_r30 = OM_GET_WORK_PTR(diceObj[arg0], DiceWork);
+    DiceWork* temp_r30 = OM_GET_WORK_PTR(diceObj[arg0], DiceWork);
 
     temp_r30->unk00_field2 = 2;
     temp_r30->unk04 = 0;
@@ -430,9 +564,25 @@ static void DiceSetHit(s32 arg0)
         BoardModelMotionTimeSet(diceMdl[arg0], tutorialRoll[arg0] - 1);
         diceValue[arg0] = tutorialRoll[arg0];
     }
+    if (ItemDxOn()) {
+        /* Deluxe Speed Block 9-10, Slow Block, Poison Mushroom 1-3 (DiceSetHit hook #160) */
+        s32 forced = ItemDxForcedRoll(rollPlayer, diceValue[arg0]);
+
+        if (forced != diceValue[arg0]) {
+            diceValue[arg0] = forced;
+            BoardModelMotionTimeSet(diceMdl[arg0], forced - 1);
+        }
+    }
+    if (arg0 == 0) {
+        DxDiceStatusKill();
+    }
+    if (ItemDxOn() && arg0 == 2) {
+        diceValue[arg0] += ItemDxRollExtra(rollPlayer); /* Double Dip: the dice past three ride on the third */
+    }
 }
 
-static void RollDestroy(void)
+static void
+RollDestroy(void)
 {
     if (rollWin != -1) {
         HuWinKill(rollWin);
@@ -443,13 +593,15 @@ static void RollDestroy(void)
     }
     DicePauseAll();
     DiceKill();
+    DxDiceStatusKill();
     BoardConfettiKill();
     rollProc = NULL;
 }
 
-static void DiceMain(omObjData *arg0)
+static void
+DiceMain(omObjData* arg0)
 {
-    DiceWork *temp_r29 = OM_GET_WORK_PTR(arg0, DiceWork);
+    DiceWork* temp_r29 = OM_GET_WORK_PTR(arg0, DiceWork);
     float temp_f29;
     float var_f28;
     float var_f27;
@@ -557,12 +709,20 @@ static void DiceMain(omObjData *arg0)
         DiceHideEffect(temp_r29->unk00_field3, 0);
     }
     if (temp_r29->unk00_field1 == 0 || temp_r29->unk00_field2 != 3) {
-        if (temp_r29->unk02++ > temp_r29->unk01) {
+        if (temp_r29->unk02++ > (orbSlowDiceF ? ORB_SLOW_DICE_WAIT : temp_r29->unk01)) {
             temp_r29->unk02 = 0;
             temp_r26 = BoardModelMotionTimeGet(diceMdl[temp_r29->unk00_field3]);
-            do {
-                temp_r27 = BoardRandMod(maxRoll);
-            } while (temp_r27 == temp_r26);
+            if (maxRoll <= 1) {
+                temp_r27 = 0;
+            }
+            else if (orbSlowDiceF) {
+                temp_r27 = (temp_r26 + 1) % maxRoll; /* Slow 'Shroom: 1, 2, 3 ... in order */
+            }
+            else {
+                do {
+                    temp_r27 = BoardRandMod(maxRoll);
+                } while (temp_r27 == temp_r26);
+            }
             BoardModelMotionTimeSet(diceMdl[temp_r29->unk00_field3], temp_r27 + 0.5f);
         }
     }
@@ -571,28 +731,31 @@ static void DiceMain(omObjData *arg0)
     BoardModelScaleSet(diceMdl[temp_r29->unk00_field3], arg0->scale.x, arg0->scale.y, arg0->scale.z);
 }
 
-static void DicePause(s32 arg0)
+static void
+DicePause(s32 arg0)
 {
-    omObjData *temp_r31 = diceObj[arg0];
+    omObjData* temp_r31 = diceObj[arg0];
 
     if (temp_r31) {
         OM_GET_WORK_PTR(temp_r31, DiceWork)->unk00_field0 = 1;
     }
 }
 
-static void DicePauseAll(void)
+static void
+DicePauseAll(void)
 {
     DicePause(0);
     DicePause(1);
     DicePause(2);
 }
 
-s16 BoardDiceEffectCreate(void)
+s16
+BoardDiceEffectCreate(void)
 {
     s16 temp_r31;
     s16 temp_r30;
-    ANIMDATA *temp_r29;
-    void *temp_r28;
+    ANIMDATA* temp_r29;
+    void* temp_r28;
 
     temp_r28 = HuDataSelHeapReadNum(DATA_MAKE_NUM(DATADIR_BOARD, 0x6B), MEMORY_DEFAULT_NUM, HEAP_DATA);
     temp_r29 = HuSprAnimRead(temp_r28);
@@ -607,7 +770,8 @@ s16 BoardDiceEffectCreate(void)
     return temp_r31;
 }
 
-static void DiceHideEffect(s32 arg0, s32 arg1)
+static void
+DiceHideEffect(s32 arg0, s32 arg1)
 {
     s16 temp_r31;
 
@@ -623,9 +787,10 @@ static void DiceHideEffect(s32 arg0, s32 arg1)
     }
 }
 
-void BoardDicePauseAll(void)
+void
+BoardDicePauseAll(void)
 {
-    DiceDigitWork *temp_r30;
+    DiceDigitWork* temp_r30;
     s32 i;
 
     for (i = 0; i < numDice; i++) {
@@ -638,9 +803,10 @@ void BoardDicePauseAll(void)
     }
 }
 
-BOOL BoardDiceDoneCheck(void)
+BOOL
+BoardDiceDoneCheck(void)
 {
-    DiceDigitWork *temp_r30;
+    DiceDigitWork* temp_r30;
     s32 i;
 
     for (i = 0; i < numDice; i++) {
@@ -654,9 +820,10 @@ BOOL BoardDiceDoneCheck(void)
     return TRUE;
 }
 
-void BoardDiceStop(s32 arg0)
+void
+BoardDiceStop(s32 arg0)
 {
-    DiceDigitWork *temp_r31;
+    DiceDigitWork* temp_r31;
 
     if (!diceDigitObj[arg0]) {
         return;
@@ -665,9 +832,10 @@ void BoardDiceStop(s32 arg0)
     temp_r31->unk00_field0 = 1;
 }
 
-void BoardDiceVisibleSet(s32 arg0, s32 arg1)
+void
+BoardDiceVisibleSet(s32 arg0, s32 arg1)
 {
-    DiceDigitWork *temp_r31;
+    DiceDigitWork* temp_r31;
 
     if (!diceDigitObj[arg0]) {
         return;
@@ -682,15 +850,19 @@ void BoardDiceVisibleSet(s32 arg0, s32 arg1)
     BoardModelVisibilitySet(temp_r31->unk04[0], arg1);
 }
 
-void BoardDiceValueSet(s32 arg0, s32 arg1)
+void
+BoardDiceValueSet(s32 arg0, s32 arg1)
 {
-    omObjData *temp_r27;
-    DiceDigitWork *temp_r31;
+    omObjData* temp_r27;
+    DiceDigitWork* temp_r31;
     Vec spC;
     s16 sp8[2];
     s16 temp_r30;
     s16 i;
 
+    if (arg1 < 0) {
+        arg1 = 0;
+    }
     if (arg1 > 0x63) {
         arg1 = 0x63;
     }
@@ -722,9 +894,10 @@ void BoardDiceValueSet(s32 arg0, s32 arg1)
     diceDigitObj[arg0] = temp_r27;
 }
 
-static void DiceDigitMain(omObjData *arg0)
+static void
+DiceDigitMain(omObjData* arg0)
 {
-    DiceDigitWork *temp_r31 = OM_GET_WORK_PTR(arg0, DiceDigitWork);
+    DiceDigitWork* temp_r31 = OM_GET_WORK_PTR(arg0, DiceDigitWork);
 
     if (temp_r31->unk00_field0 != 0 || BoardIsKill()) {
         DiceDigitKill(temp_r31);
@@ -736,43 +909,48 @@ static void DiceDigitMain(omObjData *arg0)
     DiceDigitRotate(temp_r31, temp_r31->unk00_field1);
 }
 
-static void DiceDigitKill(DiceDigitWork *arg0)
+static void
+DiceDigitKill(DiceDigitWork* arg0)
 {
     s32 i;
 
     for (i = 0; i < 2; i++) {
         if (arg0->unk04[i] != -1) {
             BoardModelKill(arg0->unk04[i]);
+            arg0->unk04[i] = -1;
         }
     }
 }
 
-static void DiceKill(void)
+static void
+DiceKill(void)
 {
-    DiceDigitWork *temp_r29;
+    DiceDigitWork* temp_r29;
     s32 i;
 
     for (i = 0; i < 3; i++) {
         if (diceDigitObj[i]) {
             temp_r29 = OM_GET_WORK_PTR(diceDigitObj[i], DiceDigitWork);
             DiceDigitKill(temp_r29);
+            temp_r29->unk00_field0 = 1;
         }
     }
 }
 
-static void DiceDigitMove(DiceDigitWork *arg0, s32 arg1)
+static void
+DiceDigitMove(DiceDigitWork* arg0, s32 arg1)
 {
     s32 sp8 = 0;
     Vec sp30;
     Vec sp24;
     Vec sp54[2];
     Vec sp18 = { (HU_DISP_WIDTH / 2), (HU_DISP_HEIGHT * 155) / 480, 240.0f };
-    Vec sp3C[2]
-        = { { (HU_DISP_WIDTH * 1) / 4, (HU_DISP_HEIGHT * 155) / 480, 240.0f }, { (HU_DISP_WIDTH * 3) / 4, (HU_DISP_HEIGHT * 155) / 480, 240.0f } };
+    Vec sp3C[2] = { { (HU_DISP_WIDTH * 1) / 4, (HU_DISP_HEIGHT * 155) / 480, 240.0f }, { (HU_DISP_WIDTH * 3) / 4, (HU_DISP_HEIGHT * 155) / 480, 240.0f } };
     Vec sp6C[3] = { { (HU_DISP_WIDTH * 1) / 4, (HU_DISP_HEIGHT * 155) / 480, 240.0f },
-        { (HU_DISP_WIDTH * 3) / 4, (HU_DISP_HEIGHT * 155) / 480, 240.0f }, { (HU_DISP_WIDTH / 2), (HU_DISP_HEIGHT * 155) / 480, 240.0f } };
+                    { (HU_DISP_WIDTH * 3) / 4, (HU_DISP_HEIGHT * 155) / 480, 240.0f },
+                    { (HU_DISP_WIDTH / 2), (HU_DISP_HEIGHT * 155) / 480, 240.0f } };
     Vec spC = { (HU_DISP_WIDTH / 2), (HU_DISP_HEIGHT * 176) / 480, 240.0f };
-    Vec *var_r29;
+    Vec* var_r29;
     float var_f31;
     s16 var_r27;
     s16 i;
@@ -809,26 +987,32 @@ static void DiceDigitMove(DiceDigitWork *arg0, s32 arg1)
         sp54[i].y = var_r29->y;
         sp54[i].z = var_r29->z + var_f31;
     }
-    for (i = 0; i < 2; i++) {
-        BoardModelPosGet(arg0->unk04[i], &sp30);
-        Hu3D2Dto3D(&sp54[i], 1, &sp54[i]);
-        VECSubtract(&sp54[i], &sp30, &sp24);
-        if (VECMag(&sp24) < 0.01f) {
-            arg0->unk00_field2 = 0;
-            if (arg1 != 0 && arg0->unk00_field3 != 0) {
-                BoardModelVisibilitySet(arg0->unk04[i], 0);
+    {
+        s32 moving = 0;
+
+        for (i = 0; i < 2; i++) {
+            BoardModelPosGet(arg0->unk04[i], &sp30);
+            Hu3D2Dto3D(&sp54[i], 1, &sp54[i]);
+            VECSubtract(&sp54[i], &sp30, &sp24);
+            if (VECMag(&sp24) < 1.0f) {
+                sp30 = sp54[i];
+                if (arg1 != 0 && arg0->unk00_field3 != 0) {
+                    BoardModelVisibilitySet(arg0->unk04[i], 0);
+                }
             }
+            else {
+                moving = 1;
+                VECScale(&sp24, &sp24, arg0->unk08);
+                VECAdd(&sp30, &sp24, &sp30);
+            }
+            BoardModelPosSetV(arg0->unk04[i], &sp30);
         }
-        else {
-            arg0->unk00_field2 = 1;
-        }
-        VECScale(&sp24, &sp24, arg0->unk08);
-        VECAdd(&sp30, &sp24, &sp30);
-        BoardModelPosSetV(arg0->unk04[i], &sp30);
+        arg0->unk00_field2 = moving;
     }
 }
 
-static void DiceDigitRotate(DiceDigitWork *arg0, s32 arg1)
+static void
+DiceDigitRotate(DiceDigitWork* arg0, s32 arg1)
 {
     float var_f30;
     s32 i;
@@ -853,7 +1037,8 @@ static void DiceDigitRotate(DiceDigitWork *arg0, s32 arg1)
     }
 }
 
-static void SameRollExec(void)
+static void
+SameRollExec(void)
 {
     Vec sp8;
     float var_f31;
@@ -866,33 +1051,41 @@ static void SameRollExec(void)
     temp_r27 = -1;
     BoardPauseDisableSet(1);
     var_r28 = 0x50;
-    switch (numDice) {
-        case 2:
-            if (diceValue[0] == 7) {
-                var_r31 = 0x1E;
-            }
-            else {
-                var_r31 = 0xA;
-            }
-            break;
-        case 3:
-            if (diceValue[0] == 7) {
-                var_r31 = 0x32;
-                var_r28 = 0x118;
-            }
-            else if (diceValue[0] & 1) {
-                var_r31 = 0x1E;
-            }
-            else {
-                var_r31 = 0xA;
-            }
-            break;
-        default:
-            return;
+    if (Item3SameRollCoins(numDice, diceValue[0]) > 0) {
+        /* MP3: 10 coins (20 for 7s) for two, 20 (50 for 7s) for three, with MP3's own line */
+        var_r31 = Item3SameRollCoins(numDice, diceValue[0]);
+        if (var_r31 >= 50) {
+            var_r28 = 0x118;
+        }
     }
+    else
+        switch (numDice) {
+            case 2:
+                if (diceValue[0] == 7) {
+                    var_r31 = 0x1E;
+                }
+                else {
+                    var_r31 = 0xA;
+                }
+                break;
+            case 3:
+                if (diceValue[0] == 7) {
+                    var_r31 = 0x32;
+                    var_r28 = 0x118;
+                }
+                else if ((diceValue[0] & 1) || Orb6On()) {
+                    var_r31 = 0x1E; /* MP6 items rule: MP6 ev_DiceZorome pays 30 for any triple but 7s */
+                }
+                else {
+                    var_r31 = 0xA;
+                }
+                break;
+            default:
+                return;
+        }
     sprintf(sameRollCoinStr, "%d", var_r31);
     BoardPlayerPosGet(rollPlayer, &sp8);
-    if (BoardPlayerSizeGet(rollPlayer) == 2 || GWPlayer[rollPlayer].bowser_suit != 0) {
+    if (BoardPlayerSizeGet(rollPlayer) == 2 || GWPlayer[rollPlayer].bowser_suit != 0 || BowserModeSuitWorn(rollPlayer)) {
         sp8.y += 700.0f;
         var_f31 = 450.0f;
     }
@@ -908,8 +1101,13 @@ static void SameRollExec(void)
         HuPrcVSleep();
     }
     BoardAudSeqPause(0, 0, 0x3E8);
-    BoardWinCreate(0, MAKE_MESSID(9, 0), -1);
-    BOARD_WIN_INSERT_MES_SET_PTR(MAKE_MESSID_PTR(sameRollCoinStr), 0);
+    if (Item3SameRollCoins(numDice, diceValue[0]) > 0) {
+        BoardWinCreate(0, Item3SameRollMes(numDice, diceValue[0]), Item3WinPortrait(Item3SameRollMes(numDice, diceValue[0])));
+    }
+    else {
+        BoardWinCreate(0, MAKE_MESSID(9, 0), -1);
+        BoardWinInsertMesSet(MAKE_MESSID_PTR(sameRollCoinStr), 0);
+    }
     BoardWinWait();
     BoardWinKill();
     if (var_r31 >= 0x32) {
@@ -931,7 +1129,8 @@ static void SameRollExec(void)
     BoardPauseDisableSet(0);
 }
 
-static s32 GetBtnRoll(s32 arg0)
+static s32
+GetBtnRoll(s32 arg0)
 {
     s32 var_r31 = 0;
     s32 var_r29;
@@ -949,25 +1148,27 @@ static s32 GetBtnRoll(s32 arg0)
         var_r31 = HuPadBtnDown[var_r29];
         return var_r31;
     }
-    if (_CheckFlag(FLAG_ID_MAKE(1, 9)) || BoardItemPrevGet() != -1) {
+    if (_CheckFlag(FLAG_ID_MAKE(1, 9)) || RollItemUsed(arg0)) {
         return 0x100;
     }
     var_r31 = GetComBtnRoll(arg0);
     return var_r31;
 }
 
-static s32 GetComBtnRoll(s32 arg0)
+static s32
+GetComBtnRoll(s32 arg0)
 {
-    if (BoardItemPrevGet() != -1 || BoardPlayerItemCount(arg0) == 0 || BoardMegaDoubleDiceCheck() || _CheckFlag(FLAG_ID_MAKE(1, 9))) {
+    if (RollItemUsed(arg0) || BoardPlayerItemCount(arg0) == 0 || BoardMegaDoubleDiceCheck() || _CheckFlag(FLAG_ID_MAKE(1, 9))) {
         return 0x100;
     }
-    if (BoardComUseItemCheck(arg0)) {
+    if (BowserHook_ComUseItemCheck(arg0)) {
         return 0x200;
     }
     return 0x100;
 }
 
-void BoardRollTutorialSet(s16 *arg0)
+void
+BoardRollTutorialSet(s16* arg0)
 {
     s32 i;
 

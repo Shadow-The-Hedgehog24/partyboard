@@ -270,7 +270,8 @@ void fn_1_F19C(void) {
     fn_1_1DCC(lbl_1_bss_568.unk00, 1, 5, 5, 0);
     while (TRUE) {
         fn_1_B8C();
-        if (Hu3DMotionTimeGet(lbl_1_bss_568.unk00->model[1]) >= 35.0f) {
+        if (Hu3DMotionTimeGet(lbl_1_bss_568.unk00->mdlId[1]) >= 35.0f
+            || Hu3DMotionEndCheck(lbl_1_bss_568.unk00->mdlId[1])) {
             break;
         }
     }

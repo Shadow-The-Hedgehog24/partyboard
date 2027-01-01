@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "REL/m438Dll.h"
+#include "game/bowser_mode.h"
 #include "version.h"
 
 #ifndef __MWERKS__
@@ -211,6 +212,167 @@ s16 lbl_1_bss_DB6;
 s16 lbl_1_bss_DB4;
 s16 lbl_1_bss_DB2;
 s16 lbl_1_bss_DAA[4];
+
+/* ---- v17z29: Chain Chomp Fever, Bowser Mode ------------------------------
+ * Bowser stands on his own rock in the lava behind the stage and steers the
+ * Chain Chomp from his controller: the stick turns it, A makes it lunge.
+ * With no controller synced to the app (v17z40) the Chomp spins and lunges
+ * on its own, as in the normal game. All 4 heroes play; they win if 1 or
+ * more are still on the stage after 60 seconds, and each of those gets 10
+ * coins. Bowser laughs at every hero knocked off and breathes fire if he
+ * knocks off all 4. */
+s32 m438Bowser;
+#define M438_BOWSER_SCALE 1.0f  /* guess, to be tuned on Kyle's TV */
+#define M438_ROCK_R 190.0f      /* v17z91: his rock, a small copy of the stage (see map.c M438RockCreate) */
+#define M438_ROCK_SINK 4.0f     /* his feet this far into its top */
+#define M438_BOWSER_Z -1000.0f  /* behind the far edge of the stage */
+static s16 m438BowserMdl = -1;
+static s16 m438RockMdl = -1;
+static s16 m438BowserMot[3];
+static s32 m438BowserMotCur;
+static s32 m438Idle;
+static s32 m438OutSeen;
+static s32 m438Fired;
+static u32 m438Tick;
+
+static void M438BowserMotion(s32 n)
+{
+    if (m438BowserMdl == -1) {
+        return;
+    }
+    m438BowserMotCur = n;
+    Hu3DMotionShiftSet(m438BowserMdl, m438BowserMot[n], 0.0f, 8.0f, n == 0 ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    if (n != 0) {
+        HuAudFXPlay(n == 2 ? BOWSER_SE_ROAR : BOWSER_SE_LAUGH); /* Bowser's own voice (v17z57) */
+    }
+}
+
+s16 M438RockCreate(float dist, float want);
+
+static void M438BowserCreate(void)
+{
+    /* v17z91: the rock is made in M438BowserUpdate, once the stage exists */
+    m438BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m438BowserMdl == -1) {
+        return;
+    }
+    m438BowserMot[0] = Hu3DJointMotionFile(m438BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));  /* idle */
+    m438BowserMot[1] = Hu3DJointMotionFile(m438BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11)); /* laugh */
+    m438BowserMot[2] = Hu3DJointMotionFile(m438BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 13)); /* fire */
+    Hu3DMotionSet(m438BowserMdl, m438BowserMot[0]);
+    Hu3DModelAttrSet(m438BowserMdl, HU3D_MOTATTR_LOOP);
+    m438BowserMotCur = 0;
+    Hu3DModelPosSet(m438BowserMdl, 0.0f, 0.0f, M438_BOWSER_Z);
+    Hu3DModelRotSet(m438BowserMdl, 0.0f, 0.0f, 0.0f);
+    Hu3DModelScaleSet(m438BowserMdl, M438_BOWSER_SCALE, M438_BOWSER_SCALE, M438_BOWSER_SCALE);
+    Hu3DModelShadowSet(m438BowserMdl);
+}
+
+/* every frame: the rock bobs, Bowser laughs at knock-outs, the app's info */
+static void M438BowserUpdate(void)
+{
+    s32 i, out = 0, n = 0;
+    float bob;
+
+    m438Tick++;
+    for (i = 0; i < 4; i++) {
+        if (lbl_1_bss_DAA[i] != 0) {
+            out |= 1 << i;
+            n++;
+        }
+    }
+    if (lbl_1_bss_DBA == 7 && (out & ~m438OutSeen)) {
+        for (i = 0; i < 4; i++) {
+            if ((out & ~m438OutSeen) & (1 << i)) {
+                BowserModeHeroOut(i);
+            }
+        }
+        M438BowserMotion(n >= 4 ? 2 : 1);
+        if (n >= 4) {
+            m438Fired = 1;
+        }
+    }
+    if (lbl_1_bss_DBA == 7) {
+        m438OutSeen = out;
+    }
+    if (m438BowserMdl != -1) {
+        if (m438BowserMotCur != 0 && Hu3DMotionEndCheck(m438BowserMdl)) {
+            M438BowserMotion(0);
+        }
+        bob = 6.0f * sind((float)(m438Tick % 120) * 3.0f);
+        Hu3DModelPosSet(m438BowserMdl, 0.0f, bob, M438_BOWSER_Z);
+        if (m438RockMdl == -1) {
+            m438RockMdl = M438RockCreate(-M438_BOWSER_Z, M438_ROCK_R);
+        }
+        if (m438RockMdl != -1) {
+            Hu3DModelPosSet(m438RockMdl, 0.0f, bob - M438_ROCK_SINK, M438_BOWSER_Z);
+        }
+    }
+    BowserModeLiveInfo(0, (lbl_1_bss_DB4 + REFRESH_RATE - 1) / REFRESH_RATE);
+    BowserModeLiveInfo(1, out | (n << 4));
+}
+
+/* the Chomp's turn and lunge from Bowser's controller. Returns 0 when
+ * nobody is at the controller (the Chomp plays on its own). */
+static s32 M438BowserSteer(float *heading, s32 *lunge)
+{
+    float want, d, x, y;
+
+    BowserModePadUpdate();
+    *lunge = 0;
+    x = bowserPadStkX;
+    y = bowserPadStkY;
+    if (bowserPadBtn & PAD_BUTTON_LEFT) {
+        x = -72.0f;
+    }
+    if (bowserPadBtn & PAD_BUTTON_RIGHT) {
+        x = 72.0f;
+    }
+    if (bowserPadBtn & PAD_BUTTON_UP) {
+        y = 72.0f;
+    }
+    if (bowserPadBtn & PAD_BUTTON_DOWN) {
+        y = -72.0f;
+    }
+    if (bowserPadBtn || x > 20.0f || x < -20.0f || y > 20.0f || y < -20.0f) {
+        m438Idle = 0;
+    }
+    else if (m438Idle < 1000) {
+        m438Idle++;
+    }
+    /* v17z40 (Kyle): with a controller synced to the app the computer never plays Bowser */
+    if (!BowserModePadSynced()) {
+        return 0;
+    }
+    if (x * x + y * y > 30.0f * 30.0f) {
+        /* stick up = away from the camera (-z), as the heroes move */
+        want = atan2d(x, -y);
+        d = want - *heading;
+        while (d > 180.0f) {
+            d -= 360.0f;
+        }
+        while (d <= -180.0f) {
+            d += 360.0f;
+        }
+        if (d > 9.0f) {
+            d = 9.0f;
+        }
+        if (d < -9.0f) {
+            d = -9.0f;
+        }
+        *heading += d;
+        if (*heading > 180.0f) {
+            *heading -= 360.0f;
+        }
+        if (*heading <= -180.0f) {
+            *heading += 360.0f;
+        }
+    }
+    if (bowserPadBtnDown & (PAD_BUTTON_A | PAD_BUTTON_B)) {
+        *lunge = 1;
+    }
+    return 1;
+}
 s16 lbl_1_bss_DA8;
 s32 lbl_1_bss_DA4;
 void *lbl_1_bss_BA4[0x80];
@@ -232,6 +394,13 @@ void ObjectSetup(void)
     s32 var_r26;
 
     OSReport("******* M438ObjectSetup *********\n");
+    m438Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 438;
+    m438BowserMdl = m438RockMdl = -1;
+    m438Idle = m438OutSeen = m438Fired = 0;
+    m438Tick = 0;
+    if (m438Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     Hu3DLighInit();
     var_r28 = Hu3DGLightCreateV(&lbl_1_data_0, &lbl_1_data_C, &lbl_1_data_18);
     Hu3DGLightSpotSet(var_r28, 80.0f, 2);
@@ -276,6 +445,9 @@ void ObjectSetup(void)
     omGameSysInit(var_r31);
     HuAudSndGrpSet(0x40);
     WipeCreate(WIPE_MODE_IN, WIPE_TYPE_NORMAL, 60);
+    if (m438Bowser) {
+        M438BowserCreate();
+    }
     fn_1_7BBC();
     fn_1_E658(0x60, 0x40);
 }
@@ -361,6 +533,9 @@ void fn_1_974(omObjData *object)
     M438MainWork *var_r25;
     s32 var_r24;
 
+    if (m438Bowser) {
+        M438BowserUpdate();
+    }
     switch (lbl_1_bss_DBA) {
         case 6:
             if (lbl_1_bss_DB6 == -1) {
@@ -398,8 +573,8 @@ void fn_1_974(omObjData *object)
                     var_r28++;
                 }
             }
-            if (var_r28 < 2) {
-                var_r29++;
+            if (var_r28 < (m438Bowser ? 1 : 2)) {
+                var_r29++; /* v17z29: in Bowser Mode the game goes on until all 4 are out */
             }
             if (var_r29 != 0) {
                 lbl_1_bss_DBA += 1;
@@ -440,7 +615,21 @@ void fn_1_974(omObjData *object)
                         break;
                     }
                 }
-                if (var_r31 < 4) {
+                if (m438Bowser) {
+                    /* v17z29: every hero still on the stage gets 10 coins */
+                    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+                        GWPlayerCoinWinSet(var_r31, lbl_1_bss_DAA[var_r31] == 0 ? 10 : 0);
+                    }
+                    if (var_r31 == 4 && !m438Fired) {
+                        for (var_r30 = 0; var_r30 < 4 && lbl_1_bss_DAA[var_r30] != 0; var_r30++) {
+                        }
+                        if (var_r30 == 4) {
+                            M438BowserMotion(2);
+                            m438Fired = 1;
+                        }
+                    }
+                }
+                else if (var_r31 < 4) {
                     for (var_r31 = 0; var_r31 < 4; var_r31++) {
                         var_r27 = 0;
                         for (var_r30 = 0; var_r30 < 4; var_r30++) {
@@ -474,7 +663,17 @@ void fn_1_974(omObjData *object)
         case 10:
             lbl_1_bss_DA4++;
             if (lbl_1_bss_DB6 == -1) {
-                if (lbl_1_bss_DAA[0] == -1) {
+                if (m438Bowser) {
+                    /* v17z29: the winners' banner, as in the other Bowser Mode games */
+                    if (lbl_1_bss_DAA[0] == -1) {
+                        MGSeqCreate(5, 3, 8, -1, -1, -1); /* all 4 in the lava: Bowser wins */
+                    }
+                    else {
+                        MGSeqCreate(5, 3, lbl_1_bss_DAA[0], lbl_1_bss_DAA[1], lbl_1_bss_DAA[2], lbl_1_bss_DAA[3]);
+                    }
+                    HuAudSStreamPlay(1);
+                }
+                else if (lbl_1_bss_DAA[0] == -1) {
                     HuAudSStreamPlay(4);
                 }
                 else {
@@ -1617,6 +1816,23 @@ void fn_1_4F50(omObjData *object)
                     var_r31->unk_00++;
                 case 1:
                     var_r31->unk_34 = var_r31->unk_10;
+                    if (m438Bowser) {
+                        s32 lunge;
+                        if (M438BowserSteer(&var_r31->unk_1C.y, &lunge)) {
+                            /* v17z29: Bowser turns the Chomp; A lunges where it faces */
+                            if (lunge) {
+                                var_r31->unk_04.y = var_r31->unk_1C.y;
+                                var_r31->unk_28.y = 980.0f / REFRESH_RATE_F;
+                                var_r31->unk_04.z = 6.0 + (0.5 * object->work[1]);
+                                var_r31->unk_40.x = 20.0f;
+                                var_r31->unk_40.y = 0.0f;
+                                var_r31->unk_02 = REFRESH_RATE / 2;
+                                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[0], 0.0f, 8.0f, 0x40000002);
+                                var_r31->unk_00++;
+                            }
+                            break;
+                        }
+                    }
 
                     for (var_r28 = 0, var_r26 = 0; var_r28 < 4; var_r28++) {
                         var_r29 = lbl_1_bss_DC4[var_r28]->data;

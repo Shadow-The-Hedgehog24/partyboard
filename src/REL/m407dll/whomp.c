@@ -8,8 +8,11 @@
 #include "REL/m407dll.h"
 
 #define MAX_WHOMPS_PLAYER 160
-#define MAX_WHOMPS_ALL_PLAYERS MAX_WHOMPS_PLAYER *ARRAY_COUNT(GWPlayer)
-#define MAX_WHOMPS (MAX_WHOMPS_PLAYER + 1) * ARRAY_COUNT(GWPlayer)
+/* v17z35: 5 lanes in Bowser Mode (Bowser = lane 4), 4 otherwise */
+#define MAX_WHOMPS_ALL_PLAYERS (MAX_WHOMPS_PLAYER * m407Lanes)
+#define MAX_WHOMPS ((MAX_WHOMPS_PLAYER + 1) * m407Lanes)
+#define MAX_WHOMPS_ARRAY ((MAX_WHOMPS_PLAYER + 1) * 5)
+#define M407_MODELS (20 * m407Lanes)
 
 typedef struct unkDominationData7 {
     /* 0x00 */ u32 unk_00;
@@ -36,14 +39,15 @@ void fn_1_3BB8(s16, f32, f32);
 void fn_1_568(s16, s16, s16);
 
 // bss
-Process *lbl_1_bss_37C0;
-omObjData *lbl_1_bss_2DB0[MAX_WHOMPS];
-s16 lbl_1_bss_1E98[MAX_WHOMPS][3];
-s16 lbl_1_bss_68[MAX_WHOMPS][6];
+HUPROCESS *lbl_1_bss_37C0;
+OMOBJ *lbl_1_bss_2DB0[MAX_WHOMPS_ARRAY];
+s16 lbl_1_bss_1E98[MAX_WHOMPS_ARRAY][3];
+s16 lbl_1_bss_68[MAX_WHOMPS_ARRAY][6];
 s16 lbl_1_bss_66;
 s16 lbl_1_bss_64;
 s16 lbl_1_bss_3A[21];
 s16 lbl_1_bss_38;
+static s16 m407WhompMdl0 = -1;
 
 // data
 s32 lbl_1_data_228[] = {
@@ -78,6 +82,7 @@ void fn_1_2354(Process *arg0)
     u32 j;
 
     lbl_1_bss_37C0 = arg0;
+    m407WhompMdl0 = -1;
 
     for (j = 0, i = 0; i < MAX_WHOMPS_ALL_PLAYERS; i++) {
         lbl_1_bss_2DB0[i] = omAddObjEx(lbl_1_bss_37C0, 0x200, 3, 6, 2, fn_1_2B7C);
@@ -87,13 +92,13 @@ void fn_1_2354(Process *arg0)
 
     j = j + i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < m407Lanes; i++) {
         lbl_1_bss_2DB0[j + i] = omAddObjEx(lbl_1_bss_37C0, 0x200, 3, 6, 2, fn_1_2B7C);
         lbl_1_bss_2DB0[j + i]->work[0] = j + i;
         lbl_1_bss_2DB0[j + i]->work[1] = 1;
     }
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 5; i++) {
         lbl_1_bss_3A[i] = 0;
     }
 
@@ -126,7 +131,7 @@ void fn_1_25C0(void)
 
     lbl_1_bss_38 = 0;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < m407Lanes; i++) {
         if (lbl_1_bss_38 < lbl_1_bss_3A[i]) {
             lbl_1_bss_38 = lbl_1_bss_3A[i];
         }
@@ -134,7 +139,7 @@ void fn_1_25C0(void)
 
     lbl_1_bss_66 = 0;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < m407Lanes; i++) {
         if (lbl_1_bss_3A[i] > 0) {
             fn_1_290C(lbl_1_bss_2DB0[i], 3);
             lbl_1_bss_66 += 1;
@@ -150,7 +155,7 @@ void fn_1_26CC(u8 arg0)
     i = lbl_1_bss_3A[arg0];
     if (i < MAX_WHOMPS_PLAYER) {
         lbl_1_bss_3A[arg0] = i + 1;
-        temp = lbl_1_bss_2DB0[arg0 + i * ARRAY_COUNT(GWPlayer)];
+        temp = lbl_1_bss_2DB0[arg0 + i * m407Lanes];
         fn_1_290C(temp, 2);
     }
 }
@@ -166,7 +171,7 @@ void fn_1_2770(u8 arg0)
 
     temp_r30 = lbl_1_bss_2DB0[arg0 + MAX_WHOMPS_ALL_PLAYERS];
     temp_r31 = temp_r30->data;
-    temp_r31->unk_08.x = 600.0f - (400.0f * arg0);
+    temp_r31->unk_08.x = M407LaneX(arg0);
     temp_r31->unk_08.y = -300.0f;
     temp_r31->unk_08.z = 200.0f * (lbl_1_bss_3A[arg0] + 2);
     fn_1_290C(temp_r30, 2);
@@ -204,18 +209,18 @@ void fn_1_290C(omObjData *arg0, s32 arg1)
 void fn_1_2930(omObjData *arg0)
 {
     omObjData *temp_r29;
+    unkDominationData7 *temp_r28;
     u32 i;
     unkDominationData7 *temp_r31 = arg0->data;
     lbl_1_data_258[temp_r31->unk_24](arg0);
     if ((temp_r31->unk_08.z > (Center.z - 2000.0f)) && (temp_r31->unk_08.z < (2000.0f + Center.z)) && (temp_r31->unk_04 == 0)) {
         for (i = 0; i < 8; i++) {
-            unkDominationData7 *temp_r28;
-            temp_r29 = lbl_1_bss_2DB0[(temp_r31->unk_00 % 80) + (i * 80)];
-            temp_r29->model[0] = -1;
+            temp_r29 = lbl_1_bss_2DB0[(temp_r31->unk_00 % M407_MODELS) + (i * M407_MODELS)];
+            temp_r29->mdlId[0] = -1;
             temp_r28 = temp_r29->data;
             temp_r28->unk_04 = 0;
         }
-        arg0->model[0] = lbl_1_bss_1E98[((temp_r31->unk_00 % 80))][0];
+        arg0->mdlId[0] = lbl_1_bss_1E98[((temp_r31->unk_00 % M407_MODELS))][0];
 
         if (temp_r31->unk_08.y < 0.0f) {
             Hu3DModelShadowDispOff(arg0->model[0]);
@@ -268,10 +273,19 @@ void fn_1_2B7C(omObjData *arg0)
             temp_r30->unk_14.x = 0.0f;
             temp_r30->unk_14.y = 180.0f;
             temp_r30->unk_14.z = 0.0f;
-            if (temp_r30->unk_00 < 80) {
-                arg0->model[0] = Hu3DModelCreateFile(lbl_1_data_228[1]);
-                Hu3DModelAttrSet(arg0->model[0], HU3D_ATTR_NOCULL);
-                Hu3DModelAmbSet(arg0->model[0], 1.0f, 1.0f, 1.0f);
+            if (temp_r30->unk_00 < M407_MODELS) {
+                if (temp_r30->unk_00 >= 80 && m407WhompMdl0 != -1) {
+                    /* v17z35: Bowser's extra lane shares the first Whomp's data (saves memory) */
+                    arg0->mdlId[0] = Hu3DModelLink(m407WhompMdl0);
+                }
+                else {
+                    arg0->mdlId[0] = Hu3DModelCreateFile(lbl_1_data_228[1]);
+                }
+                if (temp_r30->unk_00 == 0) {
+                    m407WhompMdl0 = arg0->mdlId[0];
+                }
+                Hu3DModelAttrSet(arg0->mdlId[0], HU3D_ATTR_NOCULL);
+                Hu3DModelAmbSet(arg0->mdlId[0], 1.0f, 1.0f, 1.0f);
                 if (temp_r30->unk_00 == 0) {
                     arg0->motion[5] = Hu3DJointMotionFile(arg0->model[0], lbl_1_data_238[5]);
                     arg0->motion[3] = Hu3DJointMotionFile(arg0->model[0], lbl_1_data_238[7]);
@@ -325,9 +339,9 @@ void fn_1_2B7C(omObjData *arg0)
             temp_r30->unk_04 = 1;
             break;
     }
-    temp_r30->unk_08.x = (600.0f - (400.0f * (temp_r30->unk_00 & 3)));
+    temp_r30->unk_08.x = M407LaneX(temp_r30->unk_00 % m407Lanes);
     temp_r30->unk_08.y = 0.0f;
-    temp_r30->unk_08.z = (200.0f * (temp_r30->unk_00 >> 2));
+    temp_r30->unk_08.z = (200.0f * (temp_r30->unk_00 / m407Lanes));
     fn_1_290C(arg0, 0);
 }
 
@@ -484,12 +498,12 @@ void fn_1_37B0(omObjData *arg0)
     temp_r31->unk_14.x -= 4.0f;
     temp_r31->unk_08.y += 0.9f;
     if ((temp_r31->unk_14.x <= -25.0f) && (temp_r31->unk_2C == 1)) {
-        if ((temp_r31->unk_00 < 640) && ((temp_r31->unk_00 >> 2) < (lbl_1_bss_3A[temp_r31->unk_00 & 3] - 1))) {
-            fn_1_290C(lbl_1_bss_2DB0[temp_r31->unk_00 + 4], 3);
+        if ((temp_r31->unk_00 < MAX_WHOMPS_ALL_PLAYERS) && ((temp_r31->unk_00 / m407Lanes) < (lbl_1_bss_3A[temp_r31->unk_00 % m407Lanes] - 1))) {
+            fn_1_290C(lbl_1_bss_2DB0[temp_r31->unk_00 + m407Lanes], 3);
             temp_r31->unk_2C++;
         }
-        if (lbl_1_bss_64 < (temp_r31->unk_00 >> 2) + 1) {
-            lbl_1_bss_64 = (temp_r31->unk_00 >> 2) + 1;
+        if (lbl_1_bss_64 < (temp_r31->unk_00 / m407Lanes) + 1) {
+            lbl_1_bss_64 = (temp_r31->unk_00 / m407Lanes) + 1;
         }
     }
     if ((temp_r31->unk_2C == 1) && (temp_r31->unk_14.x > -90.0f) || (temp_r31->unk_2C == 2) && (temp_r31->unk_14.x > -68.0f)) {
@@ -501,8 +515,8 @@ void fn_1_37B0(omObjData *arg0)
     if (temp_r31->unk_2C == 1) {
         fn_1_4544(3, 0, temp_r31->unk_08.x, 0.0f, 200.0f + temp_r31->unk_08.z);
         HuAudFXPlay(0x544);
-        if (lbl_1_bss_38 > (temp_r31->unk_00 >> 2) + 1) {
-            fn_1_3BB8((temp_r31->unk_00 >> 2) + 1, temp_r31->unk_08.x, temp_r31->unk_08.z);
+        if (lbl_1_bss_38 > (temp_r31->unk_00 / m407Lanes) + 1) {
+            fn_1_3BB8((temp_r31->unk_00 / m407Lanes) + 1, temp_r31->unk_08.x, temp_r31->unk_08.z);
         }
         lbl_1_bss_66 -= 1;
     }
@@ -510,6 +524,8 @@ void fn_1_37B0(omObjData *arg0)
         fn_1_4544(2, 0, temp_r31->unk_08.x, 0.0f, 200.0f + temp_r31->unk_08.z);
         HuAudFXPlay(0x543);
     }
-    fn_1_568(temp_r31->unk_00 & 3, 2, 4);
+    if ((temp_r31->unk_00 % m407Lanes) < 4) { /* no rumble for Bowser's lane */
+        fn_1_568(temp_r31->unk_00 % m407Lanes, 2, 4);
+    }
     fn_1_290C(arg0, 0);
 }

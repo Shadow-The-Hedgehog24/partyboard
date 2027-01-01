@@ -8,6 +8,7 @@
 #include "game/objsub.h"
 #include "game/wipe.h"
 #include "version.h"
+#include "game/bowser_mode.h"
 
 // BSS
 Process* lbl_1_bss_4C;
@@ -27,6 +28,16 @@ s32 lbl_1_bss_10;
 s32 lbl_1_bss_C;
 f32 lbl_1_bss_4[2]; // UNUSED
 f32 lbl_1_bss_0;
+
+/* Bowser Mode: Blame it on the Crane as a 4-heroes-vs-Bowser game (Kyle).
+ * Bowser runs the crane from the companion app (hold A to swing the claw,
+ * let go to drop it) and all 4 heroes ride capsules. The game lasts until
+ * the minute is up or all 4 are caught. Heroes still loose at the end get
+ * the game's 10 coins; BowserModeMGReturn scores it (1 or more loose = the
+ * heroes win) and caught heroes lose coins on the results screen. */
+s32 m424Bowser;
+s32 m424CaughtMask;
+static s32 m424LastSec = -1;
 
 // data
 M424DllMainStruct lbl_1_data_0[3] = {
@@ -77,6 +88,15 @@ void ObjectSetup(void) {
     Hu3DLightAllKill();
     Hu3DLighInit();
     HuAudSndGrpSet(0x31);
+    m424Bowser = BowserModeMGTake(BOWSER_MG_HAZARD);
+    m424CaughtMask = 0;
+    m424LastSec = -1;
+    if (m424Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+        BowserModeLiveInfo(0, 60);
+        BowserModeLiveInfo(1, 0);
+        BowserModeLiveInfo(3, 4);
+    }
     lbl_1_bss_18 = omAddObjEx(var_r30, 0xFF, 2, 0, -1, fn_1_264);
     lbl_1_bss_48 = lbl_1_bss_44 = -1;
     lbl_1_bss_40 = 0;
@@ -117,7 +137,8 @@ void fn_1_264(omObjData* object) {
             var_r30++;
         }
     }
-    if (var_r30 >= 4) {
+    if (var_r30 >= 4 || m424Bowser) {
+        /* (Bowser Mode: all 4 heroes ride; the crane is Bowser's) */
         for (var_r31 = 0; var_r31 < 4; var_r31++) {
             lbl_1_bss_24[var_r31] = var_r31;
             lbl_1_bss_1C[var_r31] = GWPlayerCfg[var_r31].character;
@@ -200,6 +221,10 @@ void fn_1_41C(omObjData* object) {
                 var_r30 = 0;
             }
             MGSeqParamSet(lbl_1_bss_44, 1, var_r30);
+            if (m424Bowser && var_r30 != m424LastSec) {
+                m424LastSec = var_r30;
+                BowserModeLiveInfo(0, var_r30);
+            }
             if ((--lbl_1_bss_34 < -1) || (fn_1_B888() != 0)) {
                 MGSeqParamSet(lbl_1_bss_44, 2, -1);
                 lbl_1_bss_44 = -1;
@@ -237,7 +262,28 @@ void fn_1_41C(omObjData* object) {
             }
             break;
         case 7:
-            if (lbl_1_bss_30 != 0) {
+            if (m424Bowser) {
+                /* every hero still loose gets the game's 10 coins; with one
+                 * or more loose the heroes win (Kyle), otherwise Bowser does */
+                s16 chars[4] = { -1, -1, -1, -1 };
+                s32 loose = 0;
+                for (var_r31 = 0; var_r31 < 4; var_r31++) {
+                    if (!(m424CaughtMask & (1 << var_r31))) {
+                        chars[loose++] = GWPlayerCfg[var_r31].character;
+                        GWPlayerCoinWinSet(var_r31, GWPlayerCoinWinGet(var_r31) + 10);
+                    }
+                }
+                if (loose >= 1) {
+                    lbl_1_bss_48 = MGSeqCreate(5, 3, chars[0], chars[1], chars[2], chars[3]);
+                }
+                else {
+                    lbl_1_bss_48 = MGSeqCreate(5, 3, 8, -1, -1, -1); /* Bowser wins */
+                }
+                HuAudSStreamPlay(1);
+                lbl_1_bss_40 = 8;
+                lbl_1_bss_34 = 0;
+            }
+            else if (lbl_1_bss_30 != 0) {
                 lbl_1_bss_48 = MGSeqCreate(5, 3, lbl_1_bss_1C[0], lbl_1_bss_1C[1], lbl_1_bss_1C[2], -1);
                 GWPlayerCoinWinSet(lbl_1_bss_24[0], GWPlayerCoinWinGet(lbl_1_bss_24[0]) + 10);
                 GWPlayerCoinWinSet(lbl_1_bss_24[1], GWPlayerCoinWinGet(lbl_1_bss_24[1]) + 10);

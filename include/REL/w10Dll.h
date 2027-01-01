@@ -1,3 +1,4 @@
+#include "version.h"
 #ifndef REL_W10DLL_H
 #define REL_W10DLL_H
 

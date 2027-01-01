@@ -143,4 +143,15 @@ void fn_1_A904(s16 arg0);
 
 s32 fn_1_8474(s16 arg0);
 
+/* v17z31: Order Up in Bowser Mode (main.c) */
+extern s32 m431Bowser;
+extern s16 m431Want[2][2];
+extern s16 m431Stun[4];
+extern s32 m431BombHit;
+#define M431_BOMB 5 /* the food number of Bowser's Bob-omb */
+/* v17z91: frames a hero is held after showing the wrong food / the Bob-omb,
+ * counted from the moment the cover is off */
+#define M431_WRONG_STUN 60
+#define M431_BOMB_STUN 120
+
 #endif

@@ -716,7 +716,7 @@ void fn_1_5850(void)
     }
     else {
         Hu3DModelAttrSet(lbl_1_bss_19A[index + 4], HU3D_MOTATTR_REV);
-        Hu3DMotionTimeSet(lbl_1_bss_19A[index + 4], Hu3DMotionMaxTimeGet(lbl_1_bss_19A[6]));
+        Hu3DMotionTimeSet(lbl_1_bss_19A[index + 4], Hu3DMotionMaxTimeGet(lbl_1_bss_19A[index + 4]));
     }
     for (i = 0; i < 10; i++) {
         float scale;

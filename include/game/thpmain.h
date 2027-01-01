@@ -1,5 +1,6 @@
 #ifndef _GAME_THPMAIN_H
 #define _GAME_THPMAIN_H
+#include "version.h"
 
 #include "dolphin/types.h"
 #include "game/process.h"
@@ -17,7 +18,7 @@ s32 HuTHPFrameGet(void);
 s32 HuTHPTotalFrameGet(void);
 void HuTHPSetVolume(s32 left, s32 right);
 
-extern Process *THPProc;
+SHARED_SYM extern Process *THPProc;
 
 
 #endif

@@ -11,6 +11,7 @@
 #include "string.h"
 
 #include "REL/m421Dll.h"
+#include "game/bowser_mode.h"
 #include "version.h"
 
 #ifndef __MWERKS__
@@ -96,6 +97,14 @@ s32 lbl_1_bss_8;
 s32 lbl_1_bss_4;
 s32 lbl_1_bss_0;
 
+/* v17z29: Hop or Pop in Bowser Mode. Bowser rides the spike ball (a 5th
+ * player object, player.c) and all 4 heroes hop. Bowser wins if he pops all
+ * 4 before the time runs out; every hero still hopping then gets 10 coins. */
+s32 m421Bowser;
+s32 m421Popped; /* heroes popped, by player */
+#define M421_END_CAM_Y 190.0f    /* v17z92: the end camera when Bowser wins (normal 150) */
+#define M421_END_CAM_ZOOM 900.0f /* and its distance (normal 1000) */
+
 void ObjectSetup(void)
 {
     Mtx sp2C;
@@ -106,6 +115,11 @@ void ObjectSetup(void)
     HU3DLIGHT *lightData;
 
     lbl_1_bss_8 = 0;
+    m421Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 421;
+    m421Popped = 0;
+    if (m421Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     HuAudSndGrpSet(0x2E);
     HuAudFXListnerSetEX(
         &sp20, &sp14,
@@ -307,6 +321,9 @@ void fn_1_1850(omObjData *object)
         lbl_1_bss_18 = MGSeqCreate(1, work->unk_1C, -1, -1);
     }
     MGSeqParamSet(lbl_1_bss_18, 1, work->unk_1C);
+    if (m421Bowser) {
+        BowserModeLiveInfo(0, work->unk_1C); /* seconds left, for the app */
+    }
     if (work->unk_64 != 2) {
         var_r26 = 1;
     }
@@ -421,6 +438,13 @@ omObjFunc fn_1_2A28(Process *process, omObjData *object)
     }
     for (var_r30 = 0; var_r30 < 4; var_r30++) {
         var_r29->unk_50[var_r30] = -1;
+        if (m421Bowser) {
+            /* time ran out: the heroes still hopping win */
+            if (var_r29->unk_64 == 1 && !(m421Popped & (1 << var_r30))) {
+                var_r29->unk_50[var_r30] = var_r29->unk_30[var_r30];
+            }
+            continue;
+        }
         if ((var_r29->unk_40[var_r30] == 0) == var_r28) {
             var_r29->unk_50[var_r30] = var_r29->unk_30[var_r30];
         }
@@ -437,6 +461,12 @@ omObjFunc fn_1_2A28(Process *process, omObjData *object)
     var_r31->unk_64 = 0.0f;
     var_r31->unk_68 = 1000.0f;
     var_r31->unk_84 = 0.0f;
+    if (m421Bowser && m421Popped == 0xF) {
+        /* v17z92: Bowser celebrates alone, front and centre: the camera
+         * comes in a little and looks at his chest, not at hero height */
+        var_r31->unk_58 = M421_END_CAM_Y;
+        var_r31->unk_68 = M421_END_CAM_ZOOM;
+    }
     return fn_1_2BB8;
 }
 
@@ -456,12 +486,18 @@ void fn_1_2BB8(omObjData *var_r29)
     var_r31->unk_1C.z += var_r31->unk_84 * (var_r31->unk_5C - var_r31->unk_1C.z);
     var_r31->unk_28.x = fn_1_4478(var_r31->unk_28.x, var_r31->unk_60, var_r31->unk_84);
     var_r31->unk_34 += var_r31->unk_84 * (var_r31->unk_68 - var_r31->unk_34);
-    if (var_r28->unk_6C == 0x1111) {
+    /* v17z92: in Bowser Mode the result also waits for Bowser to reach his
+     * spot (8 seconds at most, should he ever get stuck) */
+    if (var_r28->unk_6C == 0x1111 && (!m421Bowser || m421BowserReady || var_r28->unk_2C >= REFRESH_RATE * 8)) {
         var_r28->unk_28 = 1;
         if (lbl_1_bss_0 < 0) {
             lbl_1_bss_0 = HuAudSStreamPlay(1);
         }
         if (lbl_1_bss_C < 0) {
+            if (m421Bowser && var_r28->unk_50[0] < 0 && var_r28->unk_50[1] < 0 && var_r28->unk_50[2] < 0 && var_r28->unk_50[3] < 0) {
+                lbl_1_bss_C = MGSeqCreate(5, 3, 8, -1, -1, -1); /* v17z29: all 4 popped, Bowser wins */
+                return;
+            }
             lbl_1_bss_C = MGSeqCreate(5, 3, var_r28->unk_50[0], var_r28->unk_50[1], var_r28->unk_50[2], var_r28->unk_50[3]);
             return;
         }
@@ -797,7 +833,7 @@ s32 fn_1_3E7C(s32 arg0)
         return 0;
     }
     work->unk_60 |= (1 << ((arg0 & 3) * 4));
-    if (((work->unk_60 & 0x1110) == 0x1110) && (work->unk_64 == 2)) {
+    if (((work->unk_60 & (m421Bowser ? 0x1111 : 0x1110)) == (m421Bowser ? 0x1111 : 0x1110)) && (work->unk_64 == 2)) {
         work->unk_64 = 0;
     }
     return 1;
@@ -806,12 +842,18 @@ s32 fn_1_3E7C(s32 arg0)
 s32 fn_1_3EF8(s32 arg0)
 {
     M421DllWork *work = lbl_1_bss_24->data;
+    if (arg0 < 0 || arg0 >= 4) {
+        return -1; /* v17z29: Bowser's ball (object 4) */
+    }
     return work->unk_50[arg0];
 }
 
 void fn_1_3F28(s32 arg0, s32 arg1, s32 arg2)
 {
     M421DllWork *work = lbl_1_bss_24->data;
+    if (arg0 >= 4) {
+        return; /* v17z29: Bowser's ball is not a player */
+    }
     arg0 &= 3;
     work->unk_40[arg0] = arg1;
     work->unk_30[arg0] = arg2;
@@ -819,16 +861,25 @@ void fn_1_3F28(s32 arg0, s32 arg1, s32 arg2)
 
 void fn_1_3F68(s32 arg0)
 {
+    if (arg0 >= 4) {
+        return;
+    }
     ((M421DllWork *)lbl_1_bss_24->data)->unk_68 |= (1 << ((arg0 & 7) * 4));
 }
 
 void fn_1_3F98(s32 arg0)
 {
+    if (arg0 >= 4) {
+        return;
+    }
     ((M421DllWork *)lbl_1_bss_24->data)->unk_6C |= (1 << ((arg0 & 3) * 4));
 }
 
 void fn_1_3FC8(s32 arg0)
 {
+    if (arg0 >= 4) {
+        return;
+    }
     ((M421DllWork *)lbl_1_bss_24->data)->unk_70 |= (1 << ((arg0 & 3) * 4));
 }
 

@@ -21,6 +21,8 @@
 #include "math.h"
 
 #include "REL/instDll.h"
+#include "game/bowser_mode.h"
+#include "mp7/mp7mg_list.h"
 
 static s16 instMode = 1;
 
@@ -40,6 +42,21 @@ static u8 LanguageNo;
 static u16 instPage;
 static u16 instBusyF;
 static s32 debugCamOnF;
+
+/* v17z95, Bowser Mode: a round game's box. Every roulette game gets it (the game's own type and
+ * the "explanations" setting are not asked), it is the 1 vs 3 box with Bowser on the single spot
+ * and the four heroes on the team's side, and its pages are Bowser Mode's (BowserModeInstMess).
+ * instType and instMess stand in for the game's own table entries everywhere below. */
+static s32 instBowserF;
+static s32 instBowserAnyF; /* round game, boss, or Bowser Mode duel (MP4/MP5/MP6/MP7): no practice, Bowser pad allowed */
+static s32 instAutoF; /* all four heroes are computer players: the pages turn by themselves */
+static s16 instType;
+static u32 instMess[4];
+#define INST_BOWSER_SCALE 0.9f /* a hero is 1: he is the biggest one on the box, and still fits his spot */
+#define INST_AUTO_PAGE 240     /* frames a page stays up when nobody can turn it */
+
+static void InstBowserPlayerMain(void);
+static u32 InstPageHeaderMess(u16 page);
 
 static void InstMain(void);
 static void InstPlayerMain(void);
@@ -61,6 +78,40 @@ void ObjectSetup(void)
     instMgNo = GWSystem.mg_next;
     instMesOfs = 0;
     instBusyF = 0;
+    instBowserF = BowserModeInstGame();
+    instBowserAnyF = instBowserF || (BowserModeIsActive() && bowserModeWork.mg_pending != 0);
+    instAutoF = 0;
+    instType = mgInfoTbl[instMgNo].type;
+    if (instType < 0 || instType >= 16) {
+        instType = 0;
+    }
+    for (i = 0; i < 4; i++) {
+        instMess[i] = mgInfoTbl[instMgNo].inst_mess[i];
+    }
+    if (instBowserF) {
+        u32 mess;
+        instType = 1;
+        instMess[0] = BowserModeInstMess(0);
+        mess = BowserModeInstMess(1);
+        if (mess) {
+            instMess[1] = mess; /* else the game's own controls page */
+        }
+        instMess[2] = 0;
+        instMess[3] = BowserModeInstMess(3);
+        instAutoF = 1;
+        for (i = 0; i < 4; i++) {
+            if (!GWPlayerCfg[i].iscom) {
+                instAutoF = 0;
+            }
+        }
+    }
+    instPage = 0;
+    for (i = 0; i < 4; i++) {
+        if (instMess[i] != 0) {
+            instPage = (u16)i;
+            break;
+        }
+    }
     _ClearFlag(0x1000C);
     for (i = 0; sndGrpTable[i].ovl != DLL_NONE; i++) {
         if (sndGrpTable[i].ovl == mgInfoTbl[instMgNo].ovl) {
@@ -69,6 +120,14 @@ void ObjectSetup(void)
     }
     if (sndGrpTable[i].ovl != DLL_NONE) {
         HuAudSndGrpSetSet(sndGrpTable[i].grpSet);
+    }
+    else if (instMgNo >= MP7MG_FIRST) {
+        /* v17z222: an MP7 game has no row in sndGrpTable, so the board's (or the menu's) set stayed
+         * loaded and the rules music (seq 59, sound group 113) could not play. Load the set its
+         * overlay gets anyway (HuAudDllSndGrpSet's default, m401's), which holds groups 113 and 25.
+         * v17z226: only 113 and 25, the groups the MP7 game keeps, so its sound setup no longer has
+         * to stop the rules music to make room for its own bank (audio.c HuAudMp7InstGrpSet). */
+        HuAudMp7InstGrpSet();
     }
     if (mgInfoTbl[instMgNo].ovl == DLL_m411dll) {
         if (GWMGTypeGet() == -1) {
@@ -86,27 +145,32 @@ void ObjectSetup(void)
         s32 team_players[2][2];
         team_cnt[0] = team_cnt[1] = 0;
         for (i = 0; i < 4; i++) {
-            team_players[GWPlayerCfg[i].group][team_cnt[GWPlayerCfg[i].group]++] = i;
+            s32 grp = GWPlayerCfg[i].group;
+            if (grp >= 0 && grp < 2 && team_cnt[grp] < 2) {
+                team_players[grp][team_cnt[grp]++] = i;
+            }
         }
-        if (frandBool()) {
-            GWPlayerCfg[team_players[0][0]].group = 0;
-            GWPlayerCfg[team_players[0][1]].group = 1;
-        }
-        else {
-            GWPlayerCfg[team_players[0][0]].group = 1;
-            GWPlayerCfg[team_players[0][1]].group = 0;
-        }
-        if (frandBool()) {
-            GWPlayerCfg[team_players[1][0]].group = 2;
-            GWPlayerCfg[team_players[1][1]].group = 3;
-        }
-        else {
-            GWPlayerCfg[team_players[1][0]].group = 3;
-            GWPlayerCfg[team_players[1][1]].group = 2;
+        if (team_cnt[0] == 2 && team_cnt[1] == 2) {
+            if (frandBool()) {
+                GWPlayerCfg[team_players[0][0]].group = 0;
+                GWPlayerCfg[team_players[0][1]].group = 1;
+            }
+            else {
+                GWPlayerCfg[team_players[0][0]].group = 1;
+                GWPlayerCfg[team_players[0][1]].group = 0;
+            }
+            if (frandBool()) {
+                GWPlayerCfg[team_players[1][0]].group = 2;
+                GWPlayerCfg[team_players[1][1]].group = 3;
+            }
+            else {
+                GWPlayerCfg[team_players[1][0]].group = 3;
+                GWPlayerCfg[team_players[1][1]].group = 2;
+            }
         }
     }
-    if (mgInfoTbl[instMgNo].type == 3 || mgInfoTbl[instMgNo].type == 5 || mgInfoTbl[instMgNo].type == 6
-        || mgInfoTbl[instMgNo].type == 8 || !_CheckFlag(FLAG_ID_MAKE(0, 11))) {
+    if (!instBowserF && (mgInfoTbl[instMgNo].type == 3 || mgInfoTbl[instMgNo].type == 5 || mgInfoTbl[instMgNo].type == 6
+        || mgInfoTbl[instMgNo].type == 8 || !_CheckFlag(FLAG_ID_MAKE(0, 11)))) {
         HuDataDirClose(DATADIR_INST);
         omSysPauseEnable(1);
         omOvlCallEx(mgInfoTbl[instMgNo].ovl, 1, 0, 0);
@@ -124,6 +188,9 @@ void ObjectSetup(void)
     if (mgBoardHostEnableF) {
         instHostNo = 1;
     }
+    if (instHostNo >= 6) {
+        instHostNo = 0;
+    }
     cameraRot[1].x = cameraRot[1].y = cameraRot[1].z = 0.0f;
     cameraPos[1].x = cameraPos[1].y = cameraPos[1].z = 0.0f;
     cameraZoom[1] = 1000.0f;
@@ -136,7 +203,7 @@ void ObjectSetup(void)
     lightId = Hu3DGLightCreate(0, 100, 1000, 0, -0.5, -1, 255, 255, 255);
     Hu3DGLightInfinitytSet(lightId);
     HuPrcChildCreate(InstMain, 100, 12288, 0, objman);
-    HuPrcChildCreate(InstPlayerMain, 100, 12288, 0, objman);
+    HuPrcChildCreate(instBowserF ? InstBowserPlayerMain : InstPlayerMain, 100, 12288, 0, objman);
     HuPrcChildCreate(InstHostMain, 100, 12288, 0, objman);
     HuPrcChildCreate(InstWinMain, 100, 12288, 0, objman);
     HuPrcChildCreate(InstNameMain, 100, 12288, 0, objman);
@@ -147,9 +214,19 @@ void ObjectSetup(void)
     HuWinInit(1);
 }
 
-static s8 instGrpTbl[] = { 3, 2, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 2, 3, 3, 2, 1, 0, 0, -1, -1, -1, 0, -1, -1, -1, 3, 2, 1, 0 };
+/* MP7 port: types 8 (MP4 final, never shown here), 9 (MP7 duel: the two duelists are
+ * groups 0 and 1), 10 (MP7 DK, everyone) and 11 (MP7 DK solo), 12 (MP7 Bowser, everyone), 13 (MP7 Bowser solo)
+ * and 14 (Bowser's Lovely Lift, Free Play) added so they read inside the tables */
+static s8 instGrpTbl[] = { 3, 2, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 2, 3, 3, 2, 1, 0, 0, -1, -1, -1, 0, -1, -1, -1, 3, 2, 1, 0,
+    3, 2, 1, 0, 0, 1, -1, -1,
+    3, 2, 1, 0, /* 10: MP7 DK, everyone plays */
+    0, -1, -1, -1, /* 11: MP7 DK solo, the lander is player 0 and group 0 */
+    3, 2, 1, 0, /* 12: MP7 Bowser, everyone plays */
+    0, -1, -1, -1, /* 13: MP7 Bowser solo, the lander is player 0 and group 0 */
+    0, -1, -1, -1, /* 14: MP7 Bowser's Lovely Lift (Free Play, 1 player) */
+    3, 2, 1, 0 }; /* 15: MP6 Rare / Block Star (4 players) */
 
-static s8 instPlayerNumTbl[] = { 4, 4, 4, 4, 4, 1, 1, 4 };
+static s8 instPlayerNumTbl[] = { 4, 4, 4, 4, 4, 1, 1, 4, 4, 2, 4, 1, 4, 1, 1, 4 };
 
 static s32 instBoxFile[] = {
     DATA_MAKE_NUM(DATADIR_INST, 0),
@@ -160,6 +237,14 @@ static s32 instBoxFile[] = {
     DATA_MAKE_NUM(DATADIR_INST, 0),
     DATA_MAKE_NUM(DATADIR_INST, 5),
     DATA_MAKE_NUM(DATADIR_INST, 0),
+    DATA_MAKE_NUM(DATADIR_INST, 0),
+    DATA_MAKE_NUM(DATADIR_INST, 5), /* 9: MP7 duel, MP4's duel box */
+    DATA_MAKE_NUM(DATADIR_INST, 0), /* 10: MP7 DK everyone, the 4-player box */
+    DATA_MAKE_NUM(DATADIR_INST, 0), /* 11: MP7 DK solo, the 4-player box like MP4's 1-player games */
+    DATA_MAKE_NUM(DATADIR_INST, 0), /* 12: MP7 Bowser everyone, the 4-player box */
+    DATA_MAKE_NUM(DATADIR_INST, 0), /* 13: MP7 Bowser solo, like 11 */
+    DATA_MAKE_NUM(DATADIR_INST, 0), /* 14: MP7 Bowser's Lovely Lift, like 11 */
+    DATA_MAKE_NUM(DATADIR_INST, 0), /* 15: MP6 Rare / Block Star, 4-player box */
 };
 
 static s32 instBackFile[] = {
@@ -171,6 +256,14 @@ static s32 instBackFile[] = {
     DATA_MAKE_NUM(DATADIR_INST, 14),
     DATA_MAKE_NUM(DATADIR_INST, 14),
     DATA_MAKE_NUM(DATADIR_INST, 9),
+    DATA_MAKE_NUM(DATADIR_INST, 9),
+    DATA_MAKE_NUM(DATADIR_INST, 14), /* 9: MP7 duel, MP4's duel background */
+    DATA_MAKE_NUM(DATADIR_INST, 9), /* 10: MP7 DK everyone */
+    DATA_MAKE_NUM(DATADIR_INST, 14), /* 11: MP7 DK solo, as MP4's 1-player type 5 */
+    DATA_MAKE_NUM(DATADIR_INST, 9), /* 12: MP7 Bowser everyone */
+    DATA_MAKE_NUM(DATADIR_INST, 14), /* 13: MP7 Bowser solo */
+    DATA_MAKE_NUM(DATADIR_INST, 14), /* 14: MP7 Bowser's Lovely Lift */
+    DATA_MAKE_NUM(DATADIR_INST, 9), /* 15: MP6 Rare / Block Star, 4-player background */
 };
 
 static void InstPicDraw(HU3DMODEL *model, Mtx mtx);
@@ -205,18 +298,23 @@ static void InstMain(void)
     proc = HuPrcCurrentGet();
     statId = -1;
     grpId = HuSprGrpCreate(1);
-    anim = HuSprAnimRead(HuDataReadNum(instBackFile[mgInfoTbl[instMgNo].type], MEMORY_DEFAULT_NUM));
+    anim = HuSprAnimRead(HuDataReadNum(instBackFile[instType], HU_MEMNUM_OVL));
     sprId = HuSprCreate(anim, 0, 0);
     HuSprGrpMemberSet(grpId, 0, sprId);
     HuSprGrpDrawNoSet(grpId, 127);
     HuSprPosSet(grpId, 0, 288, 240);
-    if (GWMGTypeGet() == -1) {
-        picFile = mgInfoTbl[instMgNo].inst_pic[0];
+    {
+        s32 mgType = GWMGTypeGet();
+        void *picRaw;
+        if (mgType >= 0 && mgType < 3 && mgInfoTbl[instMgNo].inst_pic[mgType] != 0) {
+            picFile = mgInfoTbl[instMgNo].inst_pic[mgType];
+        }
+        else {
+            picFile = mgInfoTbl[instMgNo].inst_pic[0];
+        }
+        picRaw = (picFile != 0) ? HuDataReadNumHeapShortForce(picFile, HU_MEMNUM_OVL, HEAP_MODEL) : NULL;
+        instPicAnim = (picRaw != NULL) ? HuSprAnimRead(picRaw) : NULL;
     }
-    else {
-        picFile = mgInfoTbl[instMgNo].inst_pic[GWMGTypeGet()];
-    }
-    instPicAnim = HuSprAnimRead(HuDataReadNumHeapShortForce(picFile, MEMORY_DEFAULT_NUM, HEAP_DATA));
     Hu3DShadowCreate(20, 500, 8000);
     Hu3DShadowTPLvlSet(0);
     Hu3DShadowSizeSet(192);
@@ -226,7 +324,7 @@ static void InstMain(void)
     up.x = up.y = 0.0f;
     up.z = 1.0f;
     Hu3DShadowPosSet(&pos, &up, &target);
-    model = Hu3DModelCreateFile(instBoxFile[mgInfoTbl[instMgNo].type]);
+    model = Hu3DModelCreateFile(instBoxFile[instType]);
     instBoxMdlId = model;
     Hu3DModelPosSet(model, 0, 2000, 0);
     Hu3DModelAttrSet(model, HU3D_MOTATTR_PAUSE);
@@ -292,11 +390,27 @@ static void InstMain(void)
                     btnDown |= HuPadBtnDown[GWPlayerCfg[j].pad_idx];
                 }
             }
-            if ((btnDown == PAD_BUTTON_START) || omSysExitReq || (comNum == 4 && i > 60)) {
+            if (instBowserAnyF) {
+                /* Bowser's own controller port may start it too. With four computer heroes any
+                   controller may, and the pages have been through once before it starts alone. */
+                s32 port = BowserModePadPort();
+                if (port >= 0 && (HuPadBtnDown[port] & PAD_BUTTON_START)) {
+                    btnDown = PAD_BUTTON_START;
+                }
+                if (instAutoF) {
+                    for (j = 0; j < 4; j++) {
+                        if (HuPadBtnDown[j] & PAD_BUTTON_START) {
+                            btnDown = PAD_BUTTON_START;
+                        }
+                    }
+                }
+            }
+            if ((btnDown == PAD_BUTTON_START) || omSysExitReq || (comNum == 4 && i > (instBowserF ? 3 * INST_AUTO_PAGE - 20 : 60))) {
                 HuAudFXPlay(2);
                 endF = 1;
             }
-            if (btnDown == PAD_TRIGGER_Z) {
+            /* no practice round in Bowser Mode: the real game after it would start without Bowser */
+            else if (btnDown == PAD_TRIGGER_Z && !instBowserAnyF) {
                 HuAudFXPlay(1);
                 endF = 1;
                 his = omOvlHisGet(0);
@@ -421,7 +535,7 @@ static void InstPlayerMain(void)
     s16 motId[4][3];
     Vec playerPos[4];
 
-    type = mgInfoTbl[instMgNo].type;
+    type = instType;
     playerNum = instPlayerNumTbl[type];
     for (i = 0; i < playerNum; i++) {
         playerOrder[i] = -1;
@@ -458,6 +572,9 @@ static void InstPlayerMain(void)
     }
     for (i = 0; i < playerNum; i++) {
         charNo[i] = GWPlayerCfg[playerOrder[i]].character;
+        if (charNo[i] < 0 || charNo[i] >= 8) {
+            charNo[i] = i;
+        }
         playerMdlId[i] = CharModelCreate(charNo[i], 2);
         Hu3DModelPosSet(playerMdlId[i], 5000.0f, 0.0f, 0.0f);
         Hu3DModelRotSet(playerMdlId[i], 0.0f, 180.0f, 0.0f);
@@ -516,11 +633,7 @@ static void InstPlayerMain(void)
             }
             if (time == 0) {
                 Hu3DModelAttrReset(playerMdlId[j], HU3D_MOTATTR_LOOP);
-#ifdef NON_MATCHING
                 CharMotionVoiceOnSet(charNo[j], motId[j][1], 1);
-#else
-                CharMotionVoiceOnSet(charNo[i], motId[i][1], 1);
-#endif
                 CharMotionSet(charNo[j], motId[j][1]);
             }
             if (time <= 30) {
@@ -528,6 +641,147 @@ static void InstPlayerMain(void)
                 if (time <= 10) {
                     tpLvl = 1 - (0.1 * time);
                     Hu3DModelTPLvlSet(shadowMdl[j], 0.5 * tpLvl);
+                    Hu3DModelScaleSet(shadowMdl[j], tpLvl, tpLvl, tpLvl);
+                }
+            }
+        }
+        HuPrcVSleep();
+    }
+    HuPrcEnd();
+    while (1) {
+        HuPrcVSleep();
+    }
+}
+
+/* v17z95, Bowser Mode: the 1 vs 3 box. The four heroes share the team's side, in a row from
+ * its first to its third spot (a little past both, so they stand less close), and Bowser has the
+ * single spot. Everybody drops in and leaves the way the players always do. */
+static void InstBowserPlayerMain(void)
+{
+    float tpLvl;
+    float t;
+    s16 i;
+    s16 j;
+    s16 time;
+    s16 charNo[4];
+    s16 mdlId[5];
+    s16 shadowMdl[5];
+    s16 motId[4][3];
+    s16 bowserMot[2];
+    s16 laughF;
+    Vec pos[5];
+    Vec a;
+    Vec c;
+    static u8 delayTbl[5] = { 8, 0, 12, 4, 20 };
+
+    for (i = 0; i < 4; i++) {
+        charNo[i] = GWPlayerCfg[i].character;
+        if (charNo[i] < 0 || charNo[i] >= 8) {
+            charNo[i] = i;
+        }
+        mdlId[i] = CharModelCreate(charNo[i], 2);
+        Hu3DModelPosSet(mdlId[i], 5000.0f, 0.0f, 0.0f);
+        Hu3DModelRotSet(mdlId[i], 0.0f, 180.0f, 0.0f);
+        Hu3DModelCameraSet(mdlId[i], 1);
+        motId[i][0] = CharMotionCreate(charNo[i], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0));
+        motId[i][1] = CharMotionCreate(charNo[i], DATA_MAKE_NUM(DATADIR_MARIOMOT, 5));
+        motId[i][2] = CharMotionCreate(charNo[i], DATA_MAKE_NUM(DATADIR_MARIOMOT, 6));
+        CharMotionVoiceOnSet(charNo[i], motId[i][1], 0);
+        CharMotionSet(charNo[i], motId[i][1]);
+        CharModelDataClose(-1);
+    }
+    /* Bowser from the board's own files, as in Slime Time: 8 idle, 11 laugh */
+    mdlId[4] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    bowserMot[0] = Hu3DJointMotionFile(mdlId[4], DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+    bowserMot[1] = Hu3DJointMotionFile(mdlId[4], DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+    Hu3DMotionSet(mdlId[4], bowserMot[0]);
+    Hu3DModelAttrSet(mdlId[4], HU3D_MOTATTR_LOOP);
+    Hu3DModelPosSet(mdlId[4], 5000.0f, 0.0f, 0.0f);
+    Hu3DModelRotSet(mdlId[4], 0.0f, 180.0f, 0.0f);
+    Hu3DModelScaleSet(mdlId[4], INST_BOWSER_SCALE, INST_BOWSER_SCALE, INST_BOWSER_SCALE);
+    Hu3DModelCameraSet(mdlId[4], 1);
+    for (i = 0; i < 5; i++) {
+        shadowMdl[i] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_INST, 7));
+        Hu3DModelTPLvlSet(shadowMdl[i], 0.0f);
+        Hu3DModelScaleSet(shadowMdl[i], 0.0f, 0.0f, 0.0f);
+    }
+    while (instMode != 2) {
+        HuPrcVSleep();
+    }
+    Hu3DModelObjPosGet(instBoxMdlId, playerPosNameTbl[0], &a);
+    Hu3DModelObjPosGet(instBoxMdlId, playerPosNameTbl[2], &c);
+    Hu3DModelObjPosGet(instBoxMdlId, playerPosNameTbl[3], &pos[4]);
+    for (i = 0; i < 4; i++) {
+        t = -0.1f + 1.2f * (i / 3.0f);
+        pos[i].x = a.x + (c.x - a.x) * t;
+        pos[i].y = a.y + (c.y - a.y) * t;
+        pos[i].z = a.z + (c.z - a.z) * t;
+    }
+    for (i = 0; i < 5; i++) {
+        Hu3DModelPosSet(shadowMdl[i], pos[i].x, 10 + pos[i].y, pos[i].z);
+    }
+    HuPrcSleep(10);
+    laughF = 0;
+    for (i = 0; i <= 62; i++) {
+        for (j = 0; j < 5; j++) {
+            time = i - delayTbl[j];
+            if (time < 0) {
+                continue;
+            }
+            if (j < 4) {
+                if (time == 15) {
+                    CharMotionSet(charNo[j], motId[j][2]);
+                }
+                if (time == 30) {
+                    CharMotionShiftSet(charNo[j], motId[j][0], 0, 10, HU3D_MOTATTR_LOOP);
+                }
+            }
+            else if (time == 22) {
+                /* he lands last, and laughs at the four of them */
+                Hu3DMotionShiftSet(mdlId[4], bowserMot[1], 0, 8, HU3D_MOTATTR_NONE);
+                laughF = 1;
+            }
+            if (time <= 20) {
+                Hu3DModelPosSet(mdlId[j], pos[j].x, pos[j].y + 1000.0 * cosd(time * 4.5f), pos[j].z);
+                time -= 10;
+                if (time >= 0) {
+                    tpLvl = 0.1 * time;
+                    Hu3DModelTPLvlSet(shadowMdl[j], 0.5 * tpLvl);
+                    if (j == 4) {
+                        tpLvl *= 1.6f * INST_BOWSER_SCALE;
+                    }
+                    Hu3DModelScaleSet(shadowMdl[j], tpLvl, tpLvl, tpLvl);
+                }
+            }
+        }
+        HuPrcVSleep();
+    }
+    while (instMode != 4) {
+        if (laughF && Hu3DMotionEndCheck(mdlId[4])) {
+            laughF = 0;
+            Hu3DMotionShiftSet(mdlId[4], bowserMot[0], 0, 10, HU3D_MOTATTR_LOOP);
+        }
+        HuPrcVSleep();
+    }
+    for (i = 0; i <= 50; i++) {
+        for (j = 0; j < 5; j++) {
+            time = i - delayTbl[j];
+            if (time < 0) {
+                continue;
+            }
+            if (time == 0 && j < 4) {
+                Hu3DModelAttrReset(mdlId[j], HU3D_MOTATTR_LOOP);
+                CharMotionVoiceOnSet(charNo[j], motId[j][1], 1);
+                CharMotionSet(charNo[j], motId[j][1]);
+            }
+            if (time <= 30) {
+                Hu3DModelPosSet(mdlId[j], pos[j].x, pos[j].y + (300.0 * sind(time * 9.0f)), pos[j].z - (time * 20));
+                if (time <= 10) {
+                    tpLvl = 1 - (0.1 * time);
+                    Hu3DModelTPLvlSet(shadowMdl[j], 0.5 * tpLvl);
+                    if (j == 4) {
+                        tpLvl *= 1.6f * INST_BOWSER_SCALE;
+                    }
                     Hu3DModelScaleSet(shadowMdl[j], tpLvl, tpLvl, tpLvl);
                 }
             }
@@ -629,6 +883,7 @@ static void InstWinMain(void)
     s16 j;
     s16 insert_idx;
     s16 trigR;
+    s16 autoTime;
     s16 groupCnt[4];
     s16 charTbl[4][4];
 
@@ -637,25 +892,33 @@ static void InstWinMain(void)
         HuPrcVSleep();
     }
     HuWinDispOn(winId);
-    HuWinMesSet(winId, mgInfoTbl[instMgNo].inst_mess[0]);
+    if (instMess[instPage] != 0) {
+        HuWinMesSet(winId, instMess[instPage]);
+    }
     HuWinMesPalSet(winId, 7, 0, 0, 192);
     HuWinMesSpeedSet(winId, 0);
     win2Id = HuWinExCreateStyled(640, 320, 412, 120, -1, 1);
     HuWinDispOn(win2Id);
     HuWinMesSpeedSet(win2Id, 0);
     HuWinPosSet(win2Id, 142.0f, 640.0f);
-    instPage = 0;
     for (i = 0; i < 4; i++) {
         groupCnt[i] = 0;
     }
 
     for (i = 0; i < 4; i++) {
-        charTbl[GWPlayerCfg[i].group][groupCnt[GWPlayerCfg[i].group]] = GWPlayerCfg[i].character;
-        groupCnt[GWPlayerCfg[i].group]++;
+        s16 grp = GWPlayerCfg[i].group;
+        if (grp < 0 || grp >= 4) {
+            grp = 0;
+        }
+        if (groupCnt[grp] < 4) {
+            charTbl[grp][groupCnt[grp]] = GWPlayerCfg[i].character;
+            groupCnt[grp]++;
+        }
     }
     for (i = insert_idx = 0; i < 4; i++) {
         for (j = 0; j < groupCnt[i]; j++) {
             HuWinInsertMesSet(winId, charTbl[i][j], (s16)insert_idx);
+            HuWinInsertMesSet(win2Id, charTbl[i][j], (s16)insert_idx);
             insert_idx++;
         }
     }
@@ -669,36 +932,53 @@ static void InstWinMain(void)
         HuPrcVSleep();
     }
     instMode = 1;
+    autoTime = 0;
     while (instMode != 3) {
         for (i = trigR = 0; i < 4; i++) {
             if (!GWPlayerCfg[i].iscom) {
                 trigR |= HuPadTrigR[GWPlayerCfg[i].pad_idx] & 0xC0;
             }
         }
+        if (instBowserAnyF) {
+            s32 port = BowserModePadPort();
+            if (port >= 0) {
+                trigR |= HuPadTrigR[port] & 0xC0;
+            }
+            if (instAutoF && ++autoTime >= INST_AUTO_PAGE) {
+                trigR = 1;
+            }
+        }
         if (trigR) {
-            HuAudFXPlay(1213);
-            instBusyF = 0;
-            HuWinMesSet(win2Id, mgInfoTbl[instMgNo].inst_mess[instPage]);
-            HuWinMesPalSet(win2Id, 7, 0, 0, 192);
-            instPage++;
-            if (mgInfoTbl[instMgNo].inst_mess[instPage] == 0) {
-                instPage++;
+            u16 nextPage = instPage;
+            s16 tries;
+            autoTime = 0;
+            for (tries = 0; tries < 4; tries++) {
+                nextPage = (u16)((nextPage + 1) & 3);
+                if (instMess[nextPage] != 0) {
+                    break;
+                }
             }
-            if (instPage >= 4) {
-                instPage = 0;
+            if (nextPage != instPage && instMess[nextPage] != 0) {
+                HuAudFXPlay(1213);
+                instBusyF = 0;
+                if (instMess[instPage] != 0) {
+                    HuWinMesSet(win2Id, instMess[instPage]);
+                }
+                HuWinMesPalSet(win2Id, 7, 0, 0, 192);
+                instPage = nextPage;
+                HuWinMesSet(winId, instMess[instPage]);
+                HuWinMesPalSet(winId, 7, 0, 0, 192);
+                HuWinPosSet(win2Id, 142.0f, 320.0f);
+                for (i = 0; i <= 10; i++) {
+                    #if VERSION_NTSC
+                    HuWinPosSet(win2Id, 30.0 * sind(i * 9.0f) + 142.0, 160.0 * (1.0 - cosd(i * 9.0f)) + 320.0);
+                    #else
+                    HuWinPosSet(win2Id, 30.0 * sind(i * 9.0f) + 142.0, 180.0 * (1.0 - cosd(i * 9.0f)) + 320.0);
+                    #endif
+                    HuPrcVSleep();
+                }
+                HuPrcSleep(5);
             }
-            HuWinMesSet(winId, mgInfoTbl[instMgNo].inst_mess[instPage]);
-            HuWinMesPalSet(winId, 7, 0, 0, 192);
-            HuWinPosSet(win2Id, 142.0f, 320.0f);
-            for (i = 0; i <= 10; i++) {
-                #if VERSION_NTSC
-                HuWinPosSet(win2Id, 30.0 * sind(i * 9.0f) + 142.0, 160.0 * (1.0 - cosd(i * 9.0f)) + 320.0);
-                #else
-                HuWinPosSet(win2Id, 30.0 * sind(i * 9.0f) + 142.0, 180.0 * (1.0 - cosd(i * 9.0f)) + 320.0);
-                #endif
-                HuPrcVSleep();
-            }
-            HuPrcSleep(5);
         }
         instBusyF = 1;
         HuPrcVSleep();
@@ -723,6 +1003,14 @@ static float instNamePosTbl[] = { 420, 70, 488, 186, 476, 242, 400, 292 };
 #define WIN_ANIM_OFS 219
 #endif
 
+static u32 InstPageHeaderMess(u16 page)
+{
+    if (page == 1 && !instMess[2]) {
+        return MAKE_MESSID(0x24, 0x06) + instMesOfs;
+    }
+    return MAKE_MESSID(0x24, 0x02) + instMesOfs + page;
+}
+
 static void InstNameMain(void)
 {
     float posX;
@@ -745,35 +1033,63 @@ static void InstNameMain(void)
     s16 nameSprId;
     s16 startSprId;
     s16 practiceSprId;
+    char lineBuf[128];
+    s16 lineGrp[2];
 
     s16 spC[2];
     s16 sp10[4];
     SeqWork work;
-    prevPage = 0;
+    prevPage = instPage;
+    lineGrp[0] = -1;
+    lineGrp[1] = -1;
     for (i = 0; i < 16; i++) {
         work.sprite[i] = work.spr_grp[i] = -1;
     }
-    mesWord = MessData_MesPtrGet(messDataPtr, mgInfoTbl[instMgNo].name_mess);
-    mes = mesWord;
-    i = 0;
+    if (mgInfoTbl[instMgNo].name_mess & 0x80000000) {
+        /* v17z95: a name Bowser Mode wrote itself (the Extra Room games), not a message number */
+        mesWord = PPC_MES_STR(mgInfoTbl[instMgNo].name_mess);
+    }
+    else {
+        mesWord = MessData_MesPtrGet(messDataPtr, mgInfoTbl[instMgNo].name_mess);
+    }
+    spC[0] = 0;
+    spC[1] = 0;
     mesSpaceNum = 0;
-    while (1) {
-        if (*mes == 0 || *mes == 10) {
-            if (*mes == 0) {
-                i = 1;
+    if (mesWord != NULL) {
+        mes = mesWord;
+        i = 0;
+        while (mesSpaceNum < 2) {
+            if (*mes == 0 || *mes == 10) {
+                s32 lineLen;
+                s16 grpIdx;
+                if (*mes == 0) {
+                    i = 1;
+                }
+                lineLen = (s32)(mes - mesWord);
+                if (lineLen >= (s32)sizeof(lineBuf)) {
+                    lineLen = (s32)sizeof(lineBuf) - 1;
+                }
+                for (j = 0; j < lineLen; j++) {
+                    lineBuf[j] = mesWord[j];
+                }
+                lineBuf[lineLen] = 0;
+                grpIdx = (s16)FontCreate(&work, lineBuf, (LanguageNo == 0) ? 1 : 0);
+                if (grpIdx >= 0 && work.spr_grp[grpIdx] >= 0) {
+                    lineGrp[mesSpaceNum] = work.spr_grp[grpIdx];
+                    HuSprGrpPosSet(lineGrp[mesSpaceNum], 288.0f, 240.0f);
+                }
+                spC[mesSpaceNum] = work.alt_word_len;
+                mesSpaceNum++;
+                if (i) {
+                    break;
+                }
+                mesWord = mes + 1;
             }
-            *mes = 0;
-            FontCreate(&work, mesWord, (LanguageNo == 0) ? 1 : 0);
-            HuSprGrpPosSet(work.spr_grp[mesSpaceNum], 288.0f, 240.0f);
-            spC[mesSpaceNum] = work.alt_word_len;
-            mesSpaceNum++;
-            if (i) {
-                break;
-            }
-            mesWord = mes + 1;
+            mes++;
         }
-
-        mes++;
+    }
+    if (mesSpaceNum == 0) {
+        mesSpaceNum = 1;
     }
     #if VERSION_NTSC
     if (mesSpaceNum == 1) {
@@ -815,7 +1131,9 @@ static void InstNameMain(void)
     HuSprGrpPosSet(nameGrpId, 10000, 70);
     HuSprScaleSet(nameGrpId, 0, 1.0f, nameScaleY);
     for (i = 0; i < mesSpaceNum; i++) {
-        HuSprGrpPosSet(work.spr_grp[i], 1000, 70);
+        if (lineGrp[i] >= 0) {
+            HuSprGrpPosSet(lineGrp[i], 1000, 70);
+        }
     }
     nameAnim = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_INST, 16));
     startGrpId = HuSprGrpCreate(1);
@@ -835,9 +1153,14 @@ static void InstNameMain(void)
     sp10[1] = HuWinCreate(1000, 242, 456, 42, 0);
     HuWinMesSet(sp10[1], instMesOfs + MAKE_MESSID(0x24, 0x01));
     HuWinBGTPLvlSet(sp10[1], 0.0f);
+    if (instBowserAnyF) {
+        /* no practice round in Bowser Mode (see InstMain): its line is not shown */
+        HuSprAttrSet(practiceGrpId, 0, HUSPR_ATTR_DISPOFF);
+        HuWinDispOff(sp10[1]);
+    }
     nameAnim = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_INST, 18));
     sp10[2] = HuWinCreate(1000, 292, 456, 42, 0);
-    HuWinMesSet(sp10[2], instMesOfs + MAKE_MESSID(0x24, 0x02));
+    HuWinMesSet(sp10[2], InstPageHeaderMess(instPage));
     HuWinBGTPLvlSet(sp10[2], 0.0f);
     HuWinMesSpeedSet(sp10[2], 0);
     i = HuWinAnimSet(sp10[2], nameAnim, 0, WIN_ANIM_OFS, 18);
@@ -845,7 +1168,7 @@ static void InstNameMain(void)
     rulesWinId = HuWinCreate(1000, 292, 456, 42, 0);
     HuWinBGTPLvlSet(rulesWinId, 0.0f);
     HuWinMesSpeedSet(rulesWinId, 0);
-    HuWinMesSet(rulesWinId, instMesOfs + MAKE_MESSID(0x24, 0x02));
+    HuWinMesSet(rulesWinId, InstPageHeaderMess(instPage));
     i = HuWinAnimSet(rulesWinId, nameAnim, 0, WIN_ANIM_OFS, 18);
     HuWinPriSet(rulesWinId, 10);
     HuWinSprPriSet(rulesWinId, i, 11);
@@ -860,14 +1183,18 @@ static void InstNameMain(void)
             HuSprGrpPosSet(nameGrpId, posX, nameY);
             posX = 300.0 * cosd(4.5f * t) + (576.0f - (nameW / 2) - 24.0f);
             for (j = 0; j < mesSpaceNum; j++) {
-                HuSprGrpPosSet(work.spr_grp[j], posX, (j * 28) + 70);
+                if (lineGrp[j] >= 0) {
+                    HuSprGrpPosSet(lineGrp[j], posX, (j * 28) + 70);
+                }
             }
             #else
             posX = 500.0 * cosd(4.5f * t) + nameX;
             HuSprGrpPosSet(nameGrpId, posX, nameY);
             posX = 500.0 * cosd(4.5f * t) + (576.0f - (nameW / 2) - 24.0f);
             for (j = 0; j < mesSpaceNum; j++) {
-                HuSprGrpPosSet(work.spr_grp[j], posX, (j * 28) + 70);
+                if (lineGrp[j] >= 0) {
+                    HuSprGrpPosSet(lineGrp[j], posX, (j * 28) + 70);
+                }
             }
             #endif
         }
@@ -909,19 +1236,9 @@ static void InstNameMain(void)
     while (instMode != 3) {
         if (prevPage != instPage) {
             posX = 16.0f + (instNamePosTbl[6] - (WIN_ANIM_OFS+16));
-            HuWinMesSet(rulesWinId, MAKE_MESSID(0x24, 0x02) + instMesOfs + prevPage);
+            HuWinMesSet(rulesWinId, InstPageHeaderMess(prevPage));
             prevPage = instPage;
-            if (instPage == 1) {
-                if (mgInfoTbl[instMgNo].inst_mess[2]) {
-                    HuWinMesSet(sp10[2], MAKE_MESSID(0x24, 0x02) + instMesOfs + instPage);
-                }
-                else {
-                    HuWinMesSet(sp10[2], MAKE_MESSID(0x24, 0x06) + instMesOfs);
-                }
-            }
-            else {
-                HuWinMesSet(sp10[2], MAKE_MESSID(0x24, 0x02) + instMesOfs + instPage);
-            }
+            HuWinMesSet(sp10[2], InstPageHeaderMess(instPage));
             for (i = 0; i <= 10; i++) {
                 #if VERSION_NTSC
                 HuWinPosSet(rulesWinId, 30.0 * sind(i * 9.0f) + posX, 200.0 * (1.0 - cosd(i * 9.0f)) + 274.0);
@@ -937,9 +1254,11 @@ static void InstNameMain(void)
         t = 1.0 - cosd(i * 4.5f);
         posX = nameX + (500.0f * t);
         HuSprGrpPosSet(nameGrpId, posX, nameY);
-        posX = ((576.0f - (work.alt_word_len / 2)) - 24.0f) + (500.0f * t);
+        posX = ((576.0f - (nameW / 2)) - 24.0f) + (500.0f * t);
         for (j = 0; j < mesSpaceNum; j++) {
-            HuSprGrpPosSet(work.spr_grp[j], posX, (j * 28) + 70);
+            if (lineGrp[j] >= 0) {
+                HuSprGrpPosSet(lineGrp[j], posX, (j * 28) + 70);
+            }
         }
         posX = instNamePosTbl[2] + (300.0f * t);
         HuSprGrpPosSet(startGrpId, posX, 186.0f);
@@ -1070,6 +1389,9 @@ static void InstPicDraw(HU3DMODEL *model, Mtx mtx)
     s16 row;
 
     s32 practiceSprId = 0;
+    if (instPicAnim == NULL) {
+        return;
+    }
     GXClearVtxDesc();
     GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);

@@ -22,7 +22,7 @@
 void GXSetTevIndWarp(GXTevStageID tev_stage, GXIndTexStageID ind_stage, GXBool signed_offsets, GXBool replace_mode, GXIndTexMtxID matrix_sel);
 #endif
 
-inline double fabs2(double x)
+static inline double fabs2(double x)
 {
     return (double)fabs(x);
 }

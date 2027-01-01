@@ -70,9 +70,9 @@ extern s16 lbl_1_bss_2C1C[4];
 extern s16 lbl_1_bss_2C14[4];
 extern s16 lbl_1_bss_2BC4[4][10];
 
-extern s16 lbl_1_bss_264C[10][70];
+extern s16 lbl_1_bss_264C[10][512];
 extern s16 lbl_1_bss_2638[10];
-extern s16 lbl_1_bss_20C0[10][70];
+extern s16 lbl_1_bss_20C0[10][512];
 extern s16 lbl_1_bss_20AC[10];
 extern s16 lbl_1_bss_20AA;
 
@@ -115,5 +115,9 @@ void fn_1_27080(void);
 s16 fn_1_271B4(s16 mgNo, s16 x, s16 y);
 void fn_1_27418(void);
 void fn_1_279FC(s32 coinSkipF);
+/* MP7 port (Kyle): free play lists the MP7 minigames too. Set by free play around its own list build;
+ * every other mode (battle, tic-tac-toe, custom list) keeps MP4's games only. */
+extern s32 mgListMp7F;
+s16 MgListType(s16 mgNo);
 
 #endif

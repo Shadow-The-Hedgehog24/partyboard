@@ -1,3 +1,4 @@
+#include "version.h"
 #ifndef REL_M415DLL_H
 #define REL_M415DLL_H
 

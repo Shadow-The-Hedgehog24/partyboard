@@ -38,6 +38,22 @@ static s8 warpImpactPlayer[4] = {-1, -1, -1, -1};
 static void WarpProcess(void);
 static void WarpKill(void);
 
+/* Mario Party 4 Deluxe items (itemdx.c): Fly Guy sends a chosen player to the user's space and the Warp Block the
+   user to a space, through this warp (Deluxe's WarpProcess hooks #171-#175): no roulette, set player and space */
+static s32 warpDxPlayer = -1;
+static s32 warpDxSpace = -1;
+
+void BoardWarpDxExec(s32 player, s32 space) {
+    s32 color = GWPlayer[player].color;
+
+    warpDxPlayer = player;
+    warpDxSpace = space;
+    BoardWarpExec(player, space);
+    GWPlayer[player].color = color; /* not a Warp Space landing */
+    warpDxPlayer = -1;
+    warpDxSpace = -1;
+}
+
 void BoardWarpExec(s32 player, s32 space) {
     omVibrate(player, 12, 4, 2);
     warpProcess = HuPrcChildCreate(WarpProcess, 8195, 14336, 0, boardMainProc);
@@ -54,7 +70,7 @@ void WarpProcess(void) {
     s32 warp_sound[8] = {291, 355, 419, 483, 547, 611, 675, 739};
     
     warpState = 0;
-    curr_player = GWSystem.player_curr;
+    curr_player = (warpDxPlayer >= 0) ? warpDxPlayer : GWSystem.player_curr;
     HuAudFXPlay(842);
     BoardCameraViewSet(3);
     BoardCameraMotionWait();
@@ -69,10 +85,15 @@ void WarpProcess(void) {
         BoardTutorialHookExec(18, 0);
         boardTutorialData[0] = 0;
     }
+    if (warpDxSpace >= 0) {
+        warpTarget = curr_player; /* Deluxe: no roulette, WarpStartImpact takes warpDxSpace */
+    }
+    else {
     BoardCharWheelInit(curr_player, 3);
     BoardCharWheelSpeedSet(18.0f);
     BoardCharWheelWait();
     warpTarget = BoardCharWheelResultGet();
+    }
     BoardCameraViewSet(1);
     BoardCameraMotionWait();
     WarpInit(curr_player);
@@ -165,7 +186,7 @@ static void WarpLaunch(s32 player) {
 static void WarpStartImpact(s32 player) {
     s32 i;
 
-    warpSpace = GWPlayer[warpTarget].space_curr;
+    warpSpace = (warpDxSpace >= 0) ? warpDxSpace : GWPlayer[warpTarget].space_curr;
     GWPlayer[player].space_curr = warpSpace;
     BoardSpacePosGet(0, warpSpace, &warpPos);
     warpYFloor = warpPos.y;

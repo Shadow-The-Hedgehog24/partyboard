@@ -1,3 +1,4 @@
+#include "game/board/ally.h"
 #include "game/audio.h"
 #include "game/board/basic_space.h"
 #include "game/board/main.h"
@@ -88,11 +89,21 @@ static s32 coinDigitMdl[10] = {
  * @param [in] player The player who landed on the space.
  * @param [in] space The space the player landed on.
  */
+extern s32 Mp7MicSpace(s32 player, s32 space); /* MP7 port (board/battle.c): Mic Space under MP7 rules */
+
 void BoardLandBlueExec(s32 player, s32 space) {
     Vec pos;
     s32 i;
     s8 coin_chg;
     s32 coins;
+
+    if (Mp7MicSpace(player, space)) { /* MP7 port: this Blue Space is a Mic Space */
+        if (GWPlayer[player].blue_count > 0) {
+            GWPlayer[player].blue_count--;
+        }
+        GWPlayer[player].color = 3;
+        return;
+    }
 	
     // Focus camera on the player and position player towards the camera
     BoardCameraViewSet(2);
@@ -111,6 +122,9 @@ void BoardLandBlueExec(s32 player, s32 space) {
     coins = 3;
     if (GWSystem.last5_effect == 1) {
         coins *= 2;
+    }
+    if (BoardJamboreeBuddyHas(player)) {
+        coins <<= 1;
     }
 
     // Creates and displays the Coin Change model above the player
@@ -182,6 +196,9 @@ void BoardLandRedExec(s32 player, s32 space) {
     if (GWSystem.last5_effect == 1) {
         coins *= 2;
     }
+    if (BoardJamboreeBuddyHas(player)) {
+        coins <<= 1;
+    }
 
     // Creates and displays the Coin Change model above the player
     BoardPlayerPosGet(player, &pos);
@@ -237,6 +254,7 @@ s8 BoardCoinChgCreate(Vec *pos, s8 value) {
     omObjData *obj = NULL;
     coinChg *coin_chg;
     s8 i;
+    s32 mag;
     
     // Find the earliest Coin Change object not initialized (and return with -1 if none)
     for (i = 0; i < 4; i++) {
@@ -258,8 +276,12 @@ s8 BoardCoinChgCreate(Vec *pos, s8 value) {
     coin_chg->update = 0;
     coin_chg->minus = (value < 0) ? 1 : 0;
     coin_chg->mode = 0;
-    coin_chg->tens = abs(value) / 10;
-    coin_chg->ones = abs(value) % 10;
+    mag = abs(value);
+    if (mag > 99) {
+        mag = 99;
+    }
+    coin_chg->tens = mag / 10;
+    coin_chg->ones = mag % 10;
     coin_chg->no = (s8) (i + 1);
     coin_chg->time = 0;
     coin_chg->angle = 0;

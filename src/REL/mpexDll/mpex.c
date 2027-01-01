@@ -53,6 +53,8 @@ extern s32 rand8(void);
 float fn_1_1B52C(float arg8, float arg9, float argA, float argB);
 float fn_1_1B574(float arg0, float arg1, float arg2, float arg3);
 float fn_1_1B64C(float arg0, float arg1, float arg2, float arg3);
+ANIMDATA *ExSelPlayerFaceGet(s32 player);
+static ANIMDATA *exResOrigFace[8];
 
 void fn_1_1015C(void);
 void fn_1_10228(void);
@@ -1908,7 +1910,8 @@ void fn_1_B004(void)
     var_r30 = HuSprCreate(HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MPEX, 0x38)), 0x7D0, 0);
     HuSprGrpMemberSet(var_r29, 1, var_r30);
     for (var_r31 = 0; var_r31 < 8; var_r31++) {
-        var_r30 = HuSprCreate(HuSprAnimReadFile(var_r31 + DATA_MAKE_NUM(DATADIR_MPEX, 0x3E)), 0x7D0, 0);
+        exResOrigFace[var_r31] = HuSprAnimReadFile(var_r31 + DATA_MAKE_NUM(DATADIR_MPEX, 0x3E));
+        var_r30 = HuSprCreate(exResOrigFace[var_r31], 0x7D0, 0);
         HuSprGrpMemberSet(var_r29, var_r31 + 2, var_r30);
     }
     var_r28 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MPEX, 0x3B));
@@ -1930,8 +1933,23 @@ void fn_1_B004(void)
 void fn_1_B210(void)
 {
     s32 var_r31;
+    s32 i;
 
     var_r31 = lbl_1_bss_10C;
+    if (var_r31 >= 0) {
+        for (i = 0; i < 8; i++) {
+            s16 sprId = HuSprGrpData[var_r31].members[i + 2];
+            if (sprId >= 0 && exResOrigFace[i] != NULL) {
+                HUSPRITE *spr = &HuSprData[sprId];
+                if (spr->data != exResOrigFace[i]) {
+                    if (spr->data != NULL && spr->data->useNum > 1) {
+                        spr->data->useNum--;
+                    }
+                    spr->data = exResOrigFace[i];
+                }
+            }
+        }
+    }
     HuSprGrpKill(var_r31);
 }
 
@@ -1966,8 +1984,32 @@ void fn_1_B2E4(s32 arg0)
         HuSprAttrReset(var_r30, 1, 4);
         HuSprPosSet(var_r30, 1, 288.0f, 156.0f);
         for (var_r31 = 0; var_r31 < 4; var_r31++) {
-            HuSprAttrReset(var_r30, GWPlayerCfg[var_r31].character + 2, 4);
-            HuSprPosSet(var_r30, GWPlayerCfg[var_r31].character + 2, 201.0f, (var_r31 * 0x2A) + 0x60);
+            s32 ch = GWPlayerCfg[var_r31].character;
+            ANIMDATA *face = ExSelPlayerFaceGet(var_r31);
+            if (ch >= 0 && ch < 8 && HuSprGrpData[var_r30].members[ch + 2] >= 0) {
+                HUSPRITE *spr = &HuSprData[HuSprGrpData[var_r30].members[ch + 2]];
+                ANIMDATA *want = (face != NULL) ? face : exResOrigFace[ch];
+                if (want != NULL && spr->data != want) {
+                    if (want != exResOrigFace[ch]) {
+                        HuSprAnimLock(want);
+                    }
+                    if (spr->data != NULL && spr->data != exResOrigFace[ch] && spr->data->useNum > 1) {
+                        spr->data->useNum--;
+                    }
+                    spr->data = want;
+                    spr->animNo = 0;
+                    spr->bank = 0;
+                    HuSprBankSet(var_r30, ch + 2, 0);
+                }
+                if (face != NULL) {
+                    HuSprScaleSet(var_r30, ch + 2, 0.85f, 0.85f);
+                }
+                else {
+                    HuSprScaleSet(var_r30, ch + 2, 1.0f, 1.0f);
+                }
+                HuSprAttrReset(var_r30, ch + 2, 4);
+                HuSprPosSet(var_r30, ch + 2, 201.0f, (var_r31 * 0x2A) + 0x60);
+            }
         }
         for (var_r31 = 0; var_r31 < 4; var_r31++) {
             for (var_r29 = 0; var_r29 < 3; var_r29++) {

@@ -12,6 +12,7 @@
 #include "string.h"
 
 #include "REL/m421Dll.h"
+#include "game/bowser_mode.h"
 #include "version.h"
 
 #ifndef __MWERKS__
@@ -82,8 +83,8 @@ typedef struct M421DllPlayerWork {
 } M421DllPlayerWork; /* size = 0x14C */
 
 typedef struct M421DllPlayerDLWork {
-    Vec unk_00[4];
-    u32 unk_30[4];
+    Vec unk_00[5];
+    u32 unk_30[5];
     GXColor unk_40[4];
     Vec unk_50[4][0xE];
     u32 unk_2F0;
@@ -167,17 +168,19 @@ UnkData1BCStruct lbl_1_data_1BC[6] = {
     { 4, 0.2f, 0.0f, -1.0f, 0 },
     { 5, 0.2f, 0.0f, -1.0f, 0 },
 };
-Vec lbl_1_data_234[4] = {
+Vec lbl_1_data_234[5] = {
     { 0.0f, 0.0f, 100.0f },
     { -200.0f, 0.0f, 0.0f },
     { 0.0f, 0.0f, 0.0f },
     { 200.0f, 0.0f, 0.0f },
+    { 0.0f, 0.0f, 200.0f }, /* v17z29: a 4th hopper (Bowser Mode) */
 };
-Vec lbl_1_data_264[4] = {
+Vec lbl_1_data_264[5] = {
     { -80.0f, 0.0f, -300.0f },
     { -200.0f, 0.0f, -50.0f },
     { 0.0f, 0.0f, -150.0f },
     { 200.0f, 0.0f, -50.0f },
+    { 80.0f, 0.0f, -300.0f },
 };
 Vec2f lbl_1_data_294[3] = { { 300.0f, 0.4f }, { 450.0f, 0.7f }, { 600.0f, 1.0f } };
 u32 lbl_1_data_2AC[3] = { REFRESH_RATE / 10, REFRESH_RATE / 5, REFRESH_RATE / 5 };
@@ -194,13 +197,305 @@ float lbl_1_data_2DC[3] = { -70.0f, -60.000004f, -70.0f };
 float lbl_1_data_2E8[3] = { VERSION_PAL ? 192.0f : 192.00003f, 357.0f, 550.0f };
 
 // M421DllPlayerWork
-omObjData *lbl_1_bss_48[4];
+OMOBJ *lbl_1_bss_48[5];
 // M421DllPlayerDLWork
-omObjData *lbl_1_bss_44;
-u32 lbl_1_bss_34[4];
+OMOBJ *lbl_1_bss_44;
+u32 lbl_1_bss_34[5];
 u32 lbl_1_bss_30;
 
-void fn_1_4648(Process *process)
+/* ---- v17z29: Hop or Pop, Bowser Mode -------------------------------------
+ * All 4 heroes are hoppers (roles 1-4) and a 5th object (work[0] 4) is the
+ * spike ball (role 0), driven by Bowser's controller: the stick or D-pad
+ * rolls it and A bounces, like the ball player's pad in the normal game.
+ * With no controller synced to the app the game's COM ball plays (v17z40). The
+ * ball needs a character for the game's character motions, so it takes one
+ * no hero plays and keeps that character hidden; Bowser's own model rides
+ * inside the ball in its place. */
+#define M421_N (m421Bowser ? 5 : 4)
+#define M421_BOWSER_OBJ 4
+/* v17z56 (Kyle): Bowser is the Beach Volley Folly Bowser now (m433 extra
+ * character 0, model DATADIR_M433 97) so he walks, runs and jumps with the
+ * ball. The m433 motions only fit this model, never BKOOPA's skeleton. */
+#define M421_BOWSER_SCALE 0.75f /* was 0.45 on BKOOPA; guess, tune on the TV */
+#define M421_BMOT_IDLE 0  /* m433 slot 0: idle, loops */
+#define M421_BMOT_WALK 1  /* m433 slot 1: walk, loops */
+#define M421_BMOT_RUN 2   /* m433 slot 2: run, loops */
+#define M421_BMOT_JUMP 3  /* m433 slot 12: the spike jump (leap straight up) */
+#define M421_BMOT_TAUNT 4 /* m433 slot 13: point won, for each hero popped */
+#define M421_BMOT_WIN 5   /* m433 slot 15: match won */
+#define M421_BMOT_LOSE 6  /* m433 slot 16: match lost */
+#define M421_BMOT_MAX 7
+static const s32 m421BowserMotFile[M421_BMOT_MAX] = {
+    DATA_MAKE_NUM(DATADIR_M433, 0x67), DATA_MAKE_NUM(DATADIR_M433, 0x6D), DATA_MAKE_NUM(DATADIR_M433, 0x73),
+    DATA_MAKE_NUM(DATADIR_M433, 0xAF), DATA_MAKE_NUM(DATADIR_M433, 0xB5), DATA_MAKE_NUM(DATADIR_M433, 0xBB),
+    DATA_MAKE_NUM(DATADIR_M433, 0xC7),
+};
+/* the spike jump skips its 22-frame wind-up: the ball is already in the air */
+static const float m421BowserMotStart[M421_BMOT_MAX] = { 0.0f, 0.0f, 0.0f, 22.0f, 0.0f, 0.0f, 0.0f };
+static s16 m421BowserMdl = -1;
+static s16 m421BowserMot[M421_BMOT_MAX];
+static s32 m421BowserMotCur;
+static s32 m421BowserAir;
+static s32 m421BowserChar;
+static s32 m421Idle;
+/* v17z92 (Kyle: "Bowser needs an appropriate celebration scene at the end").
+ * He used to vanish with his ball when the game ended. Now the ball bursts
+ * and he drops out of it, grows to his full size, and walks to the spot the
+ * game gives the ball's player: front and centre to celebrate if he popped
+ * all four, behind the heroes to sulk if he did not. The result waits for
+ * him to get there (m421BowserReady). */
+#define M421_BOWSER_END_SCALE 1.3f /* out of the ball (heroes are 1.0); a guess */
+#define M421_BOWSER_GROW 20        /* frames to grow from the ball's size */
+s32 m421BowserReady;
+static s32 m421BowserOut; /* 0 in the ball; frames since he came out, up to M421_BOWSER_GROW */
+
+/* the game's "did this one win" for the end walk and pose; the ball's
+ * player is not on the winners' list, so Bowser is asked directly */
+static s32 M421EndWon(OMOBJ *object)
+{
+    if (m421Bowser && object->work[0] == M421_BOWSER_OBJ) {
+        return m421Popped == 0xF;
+    }
+    return fn_1_3EF8(object->work[0]) >= 0;
+}
+
+static void M421BowserMotion(s32 n, s32 restart)
+{
+    s32 loop;
+
+    if (m421BowserMdl == -1 || m421BowserMot[n] == -1) {
+        return;
+    }
+    if (m421BowserMotCur == n && !restart) {
+        return;
+    }
+    m421BowserMotCur = n;
+    loop = (n == M421_BMOT_IDLE || n == M421_BMOT_WALK || n == M421_BMOT_RUN);
+    Hu3DMotionShiftSet(m421BowserMdl, m421BowserMot[n], m421BowserMotStart[n], (n == M421_BMOT_JUMP) ? 4.0f : 8.0f,
+        loop ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    Hu3DMotionSpeedSet(m421BowserMdl, 1.0f);
+    if (n == M421_BMOT_TAUNT || n == M421_BMOT_WIN) {
+        HuAudFXPlay(BOWSER_SE_LAUGH); /* Bowser's own voice (v17z57) */
+    }
+    else if (n == M421_BMOT_LOSE) {
+        HuAudFXPlay(BOWSER_SE_UPSET);
+    }
+}
+
+/* a hero was popped (all 4: he wins) */
+static void M421BowserPopped(void)
+{
+    M421BowserMotion(m421Popped == 0xF ? M421_BMOT_WIN : M421_BMOT_TAUNT, 1);
+}
+
+/* one file at a time with ShortForce, never the whole folder (dvd.c:75) */
+static void *M421BowserFile(s32 file)
+{
+    return HuDataReadNumHeapShortForce(file, HU_MEMNUM_OVL, HEAP_MODEL);
+}
+
+static void M421BowserCreate(void)
+{
+    void *data;
+    s32 i;
+
+    for (i = 0; i < M421_BMOT_MAX; i++) {
+        m421BowserMot[i] = -1;
+    }
+    m421BowserMotCur = M421_BMOT_IDLE;
+    m421BowserAir = 0;
+    m421BowserOut = 0;
+    m421BowserReady = 0;
+    data = M421BowserFile(DATA_MAKE_NUM(DATADIR_M433, 97));
+    if (data == NULL) {
+        return;
+    }
+    m421BowserMdl = Hu3DModelCreate(data);
+    if (m421BowserMdl == -1) {
+        return;
+    }
+    for (i = 0; i < M421_BMOT_MAX; i++) {
+        data = M421BowserFile(m421BowserMotFile[i]);
+        if (data != NULL) {
+            m421BowserMot[i] = Hu3DJointMotion(m421BowserMdl, data);
+        }
+    }
+    if (m421BowserMot[M421_BMOT_IDLE] != -1) {
+        Hu3DMotionSet(m421BowserMdl, m421BowserMot[M421_BMOT_IDLE]);
+        Hu3DModelAttrSet(m421BowserMdl, HU3D_MOTATTR_LOOP);
+    }
+    Hu3DModelLayerSet(m421BowserMdl, 1);
+    Hu3DModelScaleSet(m421BowserMdl, M421_BOWSER_SCALE, M421_BOWSER_SCALE, M421_BOWSER_SCALE);
+    Hu3DModelAttrSet(m421BowserMdl, HU3D_ATTR_DISPOFF);
+}
+
+/* Bowser's model where the hidden character would be, copying its moves,
+ * and the app's info. The hidden character's motion (unk_08): 0 stand,
+ * 1 walk, 2 run, 4 won, 5 lost; unk_24 is set while the ball is in the air. */
+static void M421BowserFollow(OMOBJ *object)
+{
+    M421DllPlayerWork *work = object->data;
+    s32 i, n, air, oneShot;
+    float speed;
+
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    for (i = n = 0; i < 4; i++) {
+        if (m421Popped & (1 << i)) {
+            n++;
+        }
+    }
+    BowserModeLiveInfo(1, m421Popped | (n << 4));
+    if (m421BowserMdl == -1) {
+        return;
+    }
+    if (m421BowserOut) {
+        /* v17z92: the ball has burst: he is out in the open, growing to
+         * his full size while he drops */
+        if (m421BowserOut < M421_BOWSER_GROW) {
+            m421BowserOut++;
+        }
+        speed = M421_BOWSER_SCALE + ((M421_BOWSER_END_SCALE - M421_BOWSER_SCALE) * m421BowserOut) / M421_BOWSER_GROW;
+        Hu3DModelScaleSet(m421BowserMdl, speed, speed, speed);
+        Hu3DModelAttrReset(m421BowserMdl, HU3D_ATTR_DISPOFF);
+    }
+    else if (Hu3DData[object->mdlId[2]].attr & HU3D_ATTR_DISPOFF) {
+        Hu3DModelAttrSet(m421BowserMdl, HU3D_ATTR_DISPOFF);
+    }
+    else {
+        Hu3DModelAttrReset(m421BowserMdl, HU3D_ATTR_DISPOFF);
+    }
+    Hu3DModelPosSetV(m421BowserMdl, &work->unk_E4);
+    Hu3DModelRotSet(m421BowserMdl, 0.0f, work->unk_58, 0.0f);
+
+    /* game over: the hidden character's end pose, picked by the result
+     * (the ball isn't a player, so the game alone would always say lost) */
+    if (work->unk_08 == 4 || work->unk_08 == 5) {
+        M421BowserMotion(m421Popped == 0xF ? M421_BMOT_WIN : M421_BMOT_LOSE, 0);
+        return;
+    }
+    if (m421BowserOut) {
+        /* v17z92: dropping out of the burst ball in his jump, a thud when
+         * he lands, then he walks to his spot (the hidden character's own
+         * walk, below) */
+        if (work->unk_44 == 3) {
+            if (!m421BowserAir) {
+                m421BowserAir = 1;
+                M421BowserMotion(M421_BMOT_JUMP, 1);
+            }
+            return;
+        }
+        if (m421BowserAir) {
+            m421BowserAir = 0;
+            HuAudFXEmiterPlay(0x5FD, &work->unk_CC); /* the ball's own landing thud */
+        }
+    }
+    else if (m421BowserMotCur == M421_BMOT_WIN || m421BowserMotCur == M421_BMOT_LOSE) {
+        return;
+    }
+    if (m421BowserOut) {
+        switch (work->unk_08) {
+            case 1:
+                M421BowserMotion(M421_BMOT_WALK, 0);
+                break;
+            case 2:
+                M421BowserMotion(M421_BMOT_RUN, 0);
+                break;
+            default:
+                M421BowserMotion(M421_BMOT_IDLE, 0);
+                break;
+        }
+        return;
+    }
+    /* A bounced the ball: leap with it */
+    air = work->unk_24 != 0 && work->unk_CC.y > 0.0f;
+    if (air && !m421BowserAir) {
+        M421BowserMotion(M421_BMOT_JUMP, 1);
+        Hu3DMotionSpeedSet(m421BowserMdl, 1.5f);
+    }
+    m421BowserAir = air;
+    if (air) {
+        return;
+    }
+    /* a taunt plays out unless he moves; the jump ends on landing */
+    oneShot = (m421BowserMotCur == M421_BMOT_TAUNT);
+    if (oneShot && !Hu3DMotionEndCheck(m421BowserMdl) && work->unk_08 == 0) {
+        return;
+    }
+    switch (work->unk_08) {
+        case 1:
+            M421BowserMotion(M421_BMOT_WALK, 0);
+            speed = work->unk_1C / 0.5f;
+            Hu3DMotionSpeedSet(m421BowserMdl, speed < 0.4f ? 0.4f : speed);
+            break;
+        case 2:
+            M421BowserMotion(M421_BMOT_RUN, 0);
+            Hu3DMotionSpeedSet(m421BowserMdl, work->unk_1C < 0.5f ? 0.5f : work->unk_1C);
+            break;
+        default:
+            M421BowserMotion(M421_BMOT_IDLE, 0);
+            break;
+    }
+}
+
+static void M421BowserPad(OMOBJ *object)
+{
+    M421DllPlayerWork *work = object->data;
+    float x, y;
+
+    BowserModePadUpdate();
+    if (bowserPadBtn || bowserPadStkX > 20 || bowserPadStkX < -20 || bowserPadStkY > 20 || bowserPadStkY < -20) {
+        m421Idle = 0;
+    }
+    else if (m421Idle < 1000) {
+        m421Idle++;
+    }
+    /* v17z40 (Kyle): with a controller synced to the app the computer never plays Bowser */
+    if (!BowserModePadSynced()) {
+        fn_1_80C0(object); /* nobody at Bowser's controller: the COM ball */
+        return;
+    }
+    work->unk_14 = bowserPadBtn;
+    work->unk_10 = bowserPadBtnDown;
+    x = bowserPadStkX;
+    y = -bowserPadStkY;
+    if (bowserPadBtn & PAD_BUTTON_LEFT) {
+        x = -72.0f;
+    }
+    if (bowserPadBtn & PAD_BUTTON_RIGHT) {
+        x = 72.0f;
+    }
+    if (bowserPadBtn & PAD_BUTTON_UP) {
+        y = -72.0f;
+    }
+    if (bowserPadBtn & PAD_BUTTON_DOWN) {
+        y = 72.0f;
+    }
+    work->unk_18 = atan2d(x, y);
+    work->unk_1C = 0.013888889f * sqrtf((x * x) + (y * y));
+    if (work->unk_1C > 1.0f) {
+        work->unk_1C = 1.0f;
+    }
+}
+
+/* the character for Bowser's ball: one no hero plays */
+static s32 M421FreeChar(void)
+{
+    s32 c, i, used;
+
+    for (c = 0; c < 8; c++) {
+        for (used = 0, i = 0; i < 4; i++) {
+            if (GWPlayerCfg[i].character == c) {
+                used = 1;
+            }
+        }
+        if (!used) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+void fn_1_4648(HUPROCESS *process)
 {
     u32 sp18[4];
     u32 sp8[4];
@@ -229,9 +524,20 @@ void fn_1_4648(Process *process)
     for (var_r31 = 0; var_r31 < 4; var_r31++) {
         lbl_1_bss_34[sp8[var_r31]] = var_r31;
     }
-    omMakeGroupEx(process, 0, 4);
+    if (m421Bowser) {
+        /* every hero hops (roles 1-4), Bowser's ball is role 0 */
+        for (var_r31 = 0; var_r31 < 4; var_r31++) {
+            lbl_1_bss_34[var_r31] = var_r31 + 1;
+        }
+        lbl_1_bss_34[M421_BOWSER_OBJ] = 0;
+        m421BowserChar = M421FreeChar();
+        m421Idle = 0;
+        m421BowserMdl = -1;
+        M421BowserCreate();
+    }
+    omMakeGroupEx(process, 0, M421_N);
     omGetGroupMemberListEx(process, 0);
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < M421_N; var_r31++) {
         var_r27 = lbl_1_bss_48[var_r31] = omAddObjEx(process, 0x28, 5, 6, 0, fn_1_48D4);
         var_r27->work[0] = var_r31;
     }
@@ -258,14 +564,30 @@ void fn_1_48D4(omObjData *object)
 
     float sp1C[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
     float spC[2][2] = { { 100.0f, 143.0f }, { 100.0f, 100.0f } };
-    Vec sp2C[4] = { 0.0f, 1500.0f, 300.0f, -450.0f, 0.0f, -50.0f, 0.0f, 0.0f, -350.0f, 450.0f, 0.0f, -50.0f };
+    Vec sp2C[5] = { 0.0f, 1500.0f, 300.0f, -450.0f, 0.0f, -50.0f, 0.0f, 0.0f, -350.0f, 450.0f, 0.0f, -50.0f, 0.0f, 0.0f, 0.0f };
+    s32 cfg;
 
     object->data = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(M421DllPlayerWork), MEMORY_DEFAULT_NUM);
     work = object->data;
     memset(work, 0, sizeof(M421DllPlayerWork));
     object->stat |= 0x100;
     var_r24 = object->work[0];
-    var_r26 = GWPlayerCfg[var_r24].character;
+    cfg = (var_r24 < 4) ? var_r24 : 0;
+    var_r26 = GWPlayerCfg[cfg].character;
+    if (m421Bowser) {
+        /* v17z29: the 4 hoppers around the middle; Bowser's ball drops in */
+        sp2C[1].x = -450.0f;
+        sp2C[1].z = -50.0f;
+        sp2C[2].x = -170.0f;
+        sp2C[2].z = -380.0f;
+        sp2C[3].x = 170.0f;
+        sp2C[3].z = -380.0f;
+        sp2C[4].x = 450.0f;
+        sp2C[4].z = -50.0f;
+        if (var_r24 == M421_BOWSER_OBJ) {
+            var_r26 = m421BowserChar;
+        }
+    }
     work->unk_00 = var_r26;
     sp8 = work->unk_04 = 0;
     work->unk_0C = lbl_1_bss_34[object->work[0]];
@@ -274,10 +596,14 @@ void fn_1_48D4(omObjData *object)
         var_r27++;
     }
     fn_1_3F28(object->work[0], work->unk_0C, work->unk_00);
-    work->unk_68 = sp1C[GWPlayerCfg[var_r24].diff & 3];
-    work->unk_2C = GWPlayerCfg[object->work[0]].iscom;
-    object->model[0] = CharModelCreate(var_r26, 4);
-    Hu3DModelLayerSet(object->model[0], 1);
+    work->unk_68 = sp1C[GWPlayerCfg[cfg].diff & 3];
+    work->unk_2C = GWPlayerCfg[cfg].iscom;
+    if (var_r24 == M421_BOWSER_OBJ) {
+        work->unk_68 = sp1C[3]; /* the COM ball (nobody at Bowser's controller) plays hard */
+        work->unk_2C = 0;
+    }
+    object->mdlId[0] = CharModelCreate(var_r26, 4);
+    Hu3DModelLayerSet(object->mdlId[0], 1);
     for (var_r29 = 0; var_r29 < 6; var_r29++) {
         object->motion[var_r29] = CharMotionCreate(var_r26, lbl_1_data_1A4[var_r29]);
     }
@@ -387,11 +713,12 @@ void fn_1_5060(omObjData *object)
 {
     M421DllPlayerWork *work = object->data;
     {
-        Vec sp8[4] = {
+        Vec sp8[5] = {
             { 0.0f, 0.0f, 0.0f },
             { 80.0f, 190.0f, 0.0f },
             { 290.0f, 120.0f, 0.0f },
             { 500.0f, 190.0f, 0.0f },
+            { 290.0f, 260.0f, 0.0f },
         };
         work->unk_10 = 0;
         work->unk_14 = 0;
@@ -450,7 +777,10 @@ void fn_1_53C8(omObjData *object)
     work->unk_18 = 0.0f;
     work->unk_1C = 0.0f;
     if (fn_1_3E4C() == 2) {
-        if (work->unk_2C != 0) {
+        if (object->work[0] == M421_BOWSER_OBJ) {
+            M421BowserPad(object);
+        }
+        else if (work->unk_2C != 0) {
             fn_1_80C0(object);
         }
         else {
@@ -522,7 +852,13 @@ void fn_1_578C(omObjData *object)
     fn_1_7670(object);
     if (work->unk_38 != 0) {
         if (fn_1_3E7C(work->unk_0C) != 0) {
-            object->func = fn_1_5B9C;
+            if (m421Bowser && object->work[0] < 4 && !(m421Popped & (1 << object->work[0]))) {
+                /* v17z29: popped, this hero is out */
+                m421Popped |= 1 << object->work[0];
+                BowserModeHeroOut(object->work[0]);
+                M421BowserPopped();
+            }
+            object->objFunc = fn_1_5B9C;
         }
         else {
             work->unk_38 = 0;
@@ -566,8 +902,8 @@ void fn_1_5B9C(omObjData *object)
                 Hu3DMotionSpeedSet(object->model[3], 3.0f);
                 HuAudFXEmiterPlay(0x5FC, &work->unk_F0);
                 work->unk_78 = CharFXPlayPos(work->unk_00, 0x123, &work->unk_CC);
-                omVibrate(object->work[0], 0xC, 4, 2);
-                Hu3DModelAttrReset(object->model[0], HU3D_ATTR_DISPOFF);
+                if (object->work[0] < 4) omVibrate(object->work[0], 0xC, 4, 2);
+                Hu3DModelAttrReset(object->mdlId[0], HU3D_ATTR_DISPOFF);
                 fn_1_982C(object, 0);
                 fn_1_9DD0(object, &work->unk_F0);
                 var_r29 = fn_1_3C14(1);
@@ -639,6 +975,12 @@ void fn_1_6184(omObjData *object)
                 Hu3DModelAttrSet(object->model[2], HU3D_ATTR_DISPOFF);
                 fn_1_982C(object, 0);
                 work->unk_CC = work->unk_E4;
+                if (m421Bowser && object->work[0] == M421_BOWSER_OBJ && m421BowserMdl != -1) {
+                    /* v17z92: Bowser comes out of the burst ball */
+                    m421BowserOut = 1;
+                    m421BowserAir = 0;
+                    Hu3DModelShadowSet(m421BowserMdl);
+                }
             }
             else {
                 work->unk_20 = 0;
@@ -674,8 +1016,11 @@ void fn_1_6184(omObjData *object)
     fn_1_956C(object);
     fn_1_66B4(object);
     fn_1_7670(object);
-    if (fn_1_3E4C() == 5) {
-        object->func = fn_1_6400;
+    /* v17z92: the game waits for the 4 players to land before the result,
+     * not for Bowser, and the next step has no falling in it: he finishes
+     * his drop first */
+    if (fn_1_3E4C() == 5 && (object->work[0] < 4 || work->unk_44 == 4)) {
+        object->objFunc = fn_1_6400;
     }
 }
 
@@ -692,7 +1037,7 @@ void fn_1_6400(omObjData *object)
     fn_1_7670(object);
     switch (work->unk_44) {
         case 4:
-            if (fn_1_3EF8(object->work[0]) >= 0) {
+            if (M421EndWon(object)) {
                 VECSubtract(&lbl_1_data_234[work->unk_0C], &work->unk_CC, &sp8);
             }
             else {
@@ -718,6 +1063,9 @@ void fn_1_6400(omObjData *object)
                 work->unk_64 = 0.0f;
                 work->unk_D8.x = work->unk_D8.y = work->unk_D8.z = 0.0f;
                 fn_1_3F98(object->work[0]);
+                if (m421Bowser && object->work[0] == M421_BOWSER_OBJ) {
+                    m421BowserReady = 1; /* v17z92: he is on his spot, the result can start */
+                }
             }
             if (fn_1_3E64() == 1) {
                 work->unk_44 = 5;
@@ -725,7 +1073,7 @@ void fn_1_6400(omObjData *object)
             break;
         case 5:
             if (fn_1_3E64() == 1) {
-                if (fn_1_3EF8(object->work[0]) >= 0) {
+                if (M421EndWon(object)) {
                     fn_1_982C(object, 4);
                 }
                 else {
@@ -816,7 +1164,7 @@ void fn_1_676C(omObjData *object)
                 work->unk_24 = 0;
                 if (fn_1_3E34() != 2) {
                     HuAudFXEmiterPlay(0x5FD, &work->unk_F0);
-                    omVibrate(object->work[0], 0xC, 4, 2);
+                    if (object->work[0] < 4) omVibrate(object->work[0], 0xC, 4, 2);
                 }
                 else {
                     HuAudFXEmiterPlay(0x5FF, &work->unk_F0);
@@ -986,7 +1334,16 @@ void fn_1_7478(omObjData *object)
     fn_1_982C(object, 0);
 }
 
-void fn_1_7670(omObjData *object)
+static void fn_1_7670_(OMOBJ *object);
+void fn_1_7670(OMOBJ *object)
+{
+    fn_1_7670_(object);
+    if (m421Bowser && object->work[0] == M421_BOWSER_OBJ) {
+        M421BowserFollow(object);
+    }
+}
+
+static void fn_1_7670_(OMOBJ *object)
 {
     float var_f29;
 
@@ -1115,7 +1472,7 @@ void fn_1_7EB8(Vec *var_r26, float sp8, Vec *var_r27)
     s32 var_r29;
     s32 var_r28;
 
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < M421_N; var_r31++) {
         work = lbl_1_bss_48[var_r31]->data;
         if ((work->unk_0C == 0) && work->unk_148) {
             break;
@@ -1216,7 +1573,7 @@ void fn_1_80C0(omObjData *var_r28)
     else {
         var_f30 = 10000.0f;
         if (var_r31->unk_74 == 0) {
-            for (var_r29 = 0; var_r29 < 4; var_r29++) {
+            for (var_r29 = 0; var_r29 < M421_N; var_r29++) {
                 if (var_r28->work[0] != lbl_1_bss_48[var_r29]->work[0]) {
                     var_r30 = lbl_1_bss_48[var_r29]->data;
                     if (var_r30->unk_38 == 0) {
@@ -1292,9 +1649,9 @@ void fn_1_893C(omObjData *object)
     s32 var_r23;
 
     if (lbl_1_bss_30 >= object->work[0]) {
-        for (var_r24 = 0; var_r24 < 4; var_r24++) {
-            for (var_r28 = 0; var_r28 < 4; var_r28++) {
-                for (var_r29 = 0; var_r29 < 4; var_r29++) {
+        for (var_r24 = 0; var_r24 < M421_N; var_r24++) {
+            for (var_r28 = 0; var_r28 < M421_N; var_r28++) {
+                for (var_r29 = 0; var_r29 < M421_N; var_r29++) {
                     var_r31 = lbl_1_bss_48[var_r29]->data;
                     if ((var_r31->unk_38 == 0) && (var_r31->unk_20 != 0)) {
                         var_r31->unk_F0 = var_r31->unk_CC;
@@ -1303,7 +1660,7 @@ void fn_1_893C(omObjData *object)
                 }
                 var_r31 = lbl_1_bss_48[var_r28]->data;
                 if ((var_r31->unk_38 == 0) && (var_r31->unk_20 != 0)) {
-                    for (var_r29 = 0; var_r29 < 4; var_r29++) {
+                    for (var_r29 = 0; var_r29 < M421_N; var_r29++) {
                         if (var_r28 != var_r29) {
                             var_r30 = lbl_1_bss_48[var_r29]->data;
                             if ((var_r30->unk_38 == 0) && (var_r30->unk_20 != 0)) {
@@ -1333,7 +1690,7 @@ void fn_1_893C(omObjData *object)
                             }
                         }
                     }
-                    for (var_r29 = 0; var_r29 < 4; var_r29++) {
+                    for (var_r29 = 0; var_r29 < M421_N; var_r29++) {
                         var_r31 = lbl_1_bss_48[var_r29]->data;
                         if ((var_r31->unk_38 == 0) && (var_r31->unk_20 != 0)) {
                             var_r31->unk_CC = var_r31->unk_F0;
@@ -1361,7 +1718,7 @@ void fn_1_893C(omObjData *object)
                 }
             }
         }
-        for (var_r28 = 0; var_r28 < 4; var_r28++) {
+        for (var_r28 = 0; var_r28 < M421_N; var_r28++) {
             var_r31 = lbl_1_bss_48[var_r28]->data;
             if ((var_r31->unk_38 == 0) && (var_r31->unk_20 != 0) && (var_r31->unk_0C == 0)) {
                 sp38 = var_r31->unk_CC;
@@ -1378,8 +1735,8 @@ void fn_1_893C(omObjData *object)
                 }
             }
         }
-        for (var_r28 = 0; var_r28 < 3; var_r28++) {
-            for (var_r29 = 0; var_r29 < 4; var_r29++) {
+        for (var_r28 = 0; var_r28 < M421_N - 1; var_r28++) {
+            for (var_r29 = 0; var_r29 < M421_N; var_r29++) {
                 var_r31 = lbl_1_bss_48[var_r29]->data;
                 if ((var_r31->unk_38 == 0) && (var_r31->unk_20 != 0)) {
                     var_r31->unk_F0 = var_r31->unk_CC;
@@ -1388,7 +1745,7 @@ void fn_1_893C(omObjData *object)
             }
             var_r31 = lbl_1_bss_48[var_r28]->data;
             if ((var_r31->unk_38 == 0) && (var_r31->unk_20 != 0) && (var_r31->unk_0C != 0)) {
-                for (var_r29 = var_r28; var_r29 < 4; var_r29++) {
+                for (var_r29 = var_r28; var_r29 < M421_N; var_r29++) {
                     if (var_r28 != var_r29) {
                         var_r30 = lbl_1_bss_48[var_r29]->data;
                         if ((var_r30->unk_38 == 0) && (var_r30->unk_20 != 0) && (var_r30->unk_0C != 0)) {
@@ -1512,10 +1869,10 @@ void fn_1_956C(omObjData *object)
     s32 var_r27;
 
     for (var_r27 = 0; var_r27 < 2; var_r27++) {
-        for (var_r29 = 0; var_r29 < 4; var_r29++) {
+        for (var_r29 = 0; var_r29 < M421_N; var_r29++) {
             var_r31 = lbl_1_bss_48[var_r29]->data;
             if (var_r31->unk_38 == 0) {
-                for (var_r28 = 0; var_r28 < 4; var_r28++) {
+                for (var_r28 = 0; var_r28 < M421_N; var_r28++) {
                     if (var_r29 != var_r28) {
                         var_r30 = lbl_1_bss_48[var_r28]->data;
                         if (var_r30->unk_38 == 0) {
@@ -1789,7 +2146,7 @@ void fn_1_ABDC(HU3DMODEL *model, Mtx matrix)
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
     GXSetVtxDesc(GX_VA_CLR0, GX_INDEX8);
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
-    for (var_r30 = 0; var_r30 < 4; var_r30++) {
+    for (var_r30 = 0; var_r30 < M421_N; var_r30++) {
         work->unk_00[var_r30] = ((M421DllPlayerWork *)lbl_1_bss_48[var_r30]->data)->unk_F0;
         if (work->unk_30[var_r30] == 2) {
             var_r27 = 2;

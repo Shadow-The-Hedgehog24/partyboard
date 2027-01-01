@@ -22,6 +22,16 @@
 #ifndef __MWERKS__
 #include "game/esprite.h"
 #endif
+#include "game/bowser_mode.h"
+
+/* Bowser Mode (v17): all 4 heroes play, and Bowser places the holes on each
+ * page from the companion app (scene.c M403BowserHoles). The book stops
+ * after M403_BOWSER_PAGES pages: the heroes still standing win. */
+s32 m403Bowser;
+void M403BowserPageStart(void);
+void M403BowserReset(s32 pages);
+s32 M403BowserHoleCount(s32 page);
+#define M403_BOWSER_PAGES 30 /* v17z90 (Kyle: 12 never gave the pages a chance to speed up) */
 
 typedef struct {
     /* 0x000 */ u8 unk00;
@@ -179,6 +189,11 @@ void ObjectSetup(void)
     s32 i;
 
     OSReport("******* M403ObjectSetup *********\n");
+    m403Bowser = BowserModeMGTake(BOWSER_MG_HAZARD);
+    if (m403Bowser) {
+        M403BowserReset(M403_BOWSER_PAGES); /* v17z90: no page set yet */
+        BowserModeLiveInfo(0, 3);
+    }
     Hu3DLighInit();
     var_r26 = Hu3DGLightCreateV(&lbl_1_data_4, &lbl_1_data_10, &lbl_1_data_1C);
     Hu3DGLightInfinitytSet(var_r26);
@@ -363,8 +378,16 @@ static void fn_1_82C(omObjData *arg0)
                     var_r29++;
                 }
             }
-            else if (lbl_1_data_0 <= 1 && fn_1_8264() == 0) {
+            else if (lbl_1_data_0 <= (m403Bowser ? 0 : 1) && fn_1_8264() == 0) { /* v17z11: Bowser must crush all 4 */
                 var_r29++;
+            }
+            else if (m403Bowser && lbl_1_bss_0 > M403_BOWSER_PAGES && fn_1_8264() == 0) {
+                var_r29++; /* Bowser Mode: the book is done, the heroes standing win */
+            }
+            if (m403Bowser) {
+                BowserModeLiveInfo(1, lbl_1_bss_0);
+                BowserModeLiveInfo(2, M403_BOWSER_PAGES);
+                BowserModeLiveInfo(3, lbl_1_data_0);
             }
             if (lbl_1_bss_2 != 0) {
                 espBankSet(lbl_1_bss_1C[0], lbl_1_bss_0 / 10);
@@ -432,7 +455,11 @@ static void fn_1_82C(omObjData *arg0)
             break;
         case 10:
             if (lbl_1_bss_2C == -1) {
-                if (lbl_1_data_0 == 0) {
+                if (lbl_1_data_0 == 0 && m403Bowser) {
+                    lbl_1_bss_2C = MGSeqWinCreate(8, -1, -1, -1); /* v17z11: Bowser wins */
+                    HuAudSStreamPlay(1);
+                }
+                else if (lbl_1_data_0 == 0) {
                     lbl_1_bss_2C = MGSeqDrawCreate();
                     HuAudSStreamPlay(4);
                 }
@@ -533,8 +560,18 @@ static void fn_1_1460(omObjData *arg0)
                 if (var_r30 < 0) {
                     var_r30 = 0;
                 }
-                fn_1_8670(sp11[var_r30]);
-                fn_1_7C50(sp8[var_r30]);
+                if (m403Bowser) {
+                    /* v17z2 (Kyle): 3 holes on pages 1-4, 2 on pages 5-8,
+                     * then 1 to the end; Bowser's plan goes on the page now */
+                    s32 holes = M403BowserHoleCount(lbl_1_bss_0);
+                    fn_1_7C50(holes);
+                    fn_1_8670(sp11[var_r30]);
+                    M403BowserPageStart();
+                }
+                else {
+                    fn_1_8670(sp11[var_r30]);
+                    fn_1_7C50(sp8[var_r30]);
+                }
                 #if VERSION_NTSC
                 fn_1_7C30(0.01f * arg0->work[0]);
                 #else
@@ -818,6 +855,9 @@ static void fn_1_22A4(omObjData *arg0)
                 Hu3DModelShadowReset(temp_r29);
                 Hu3DModelAttrSet(temp_r29, HU3D_ATTR_DISPOFF);
                 lbl_1_data_0--;
+                if (m403Bowser) {
+                    BowserModeHeroOut(temp_r31->unk00); /* v17z10: first out pays Loser's Penalty */
+                }
                 temp_r28 = fn_1_400C(DATA_MAKE_NUM(DATADIR_M403, 19), 100, fn_1_40A8);
                 Hu3DModelPosSet(temp_r28, temp_r31->unk2C.x, temp_r31->unk2C.y, temp_r31->unk2C.z);
                 Hu3DModelLayerSet(temp_r28, 2);
@@ -865,7 +905,11 @@ static void fn_1_2598(omObjData *arg0)
         }
     }
     temp_r31 = arg0->data;
-    if (i >= 4 && temp_r31->unk9C == 0) {
+    /* Bowser Mode v17z (Kyle: the computer heroes all get crushed but one):
+     * once no human hero is left, the game lets only one random computer
+     * player (unk9C) look for holes so the match ends. With Bowser in the
+     * app every hero can be a computer, so they all have to play properly. */
+    if (i >= 4 && temp_r31->unk9C == 0 && !m403Bowser) {
         var_r22 = 1;
     }
     temp_r28 = temp_r31->unk06;

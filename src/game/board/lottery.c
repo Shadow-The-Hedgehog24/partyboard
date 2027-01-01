@@ -1,3 +1,7 @@
+#include "game/board/orb.h"
+#include "game/board/item3.h"
+#include "game/board/item2.h"
+#include "game/board/orbmp7.h"
 #include "types.h"
 #include "game/board/lottery.h"
 #include "game/audio.h"
@@ -39,7 +43,7 @@ typedef struct {
     s16 unk02;
     s16 unk04;
     char unk06[2];
-    ANIMDATA *unk08;
+    ANIMDATA* unk08;
 } TicketWork;
 
 typedef struct {
@@ -55,38 +59,70 @@ typedef struct {
     s16 unk08;
 } LotteryTicketPickWork;
 
-static void CreateModel(void);
-static void KillModel(void);
-static void DestroyLottery(void);
-static void ExecLottery(void);
-static void DoMiniJumpUp(s32 arg0);
-static void DoMiniJumpDown(s32 arg0);
-static void PayEnterFee(s32 arg0);
-static void ShowTicket(void);
-static void SetupTicket(s32 arg0);
-static void ExecBallGame(void);
-static void SetBallPrize(void);
-static void ExecBallPrize(void);
-static void ExecScratchTicket(s32 arg0);
-static void ExecScratch(void);
-static void KillScratch(void);
-static void ExecScratchSpr(omObjData *arg0);
-static void HideScratchSpr(void);
-static void InitScratchSpr(void);
-static void ExecScratchPick(omObjData *arg0);
-static void InitScratchPick(void);
-static void InitTicketPrizes(void);
-static void ExecTicketFocus(s32 arg0);
-static BOOL ScratchTicketCheckDone(ANIMBMP *arg0);
-static u16 TicketGetPixel(u16 arg0, u16 arg1, u16 arg2);
-static s32 TicketUpdate(ANIMBMP *arg0, Vec *arg1, s32 arg2);
-static void ExecCoinPrize(void);
-static void ExecItemPrize(void);
-static void KillCoin(void);
-static void ExecPrize(void);
-static void ExecLose(s32 arg0);
-static void CreateLotteryWin(s32 arg0);
-static void KillLotteryWin(void);
+static void
+CreateModel(void);
+static void
+KillModel(void);
+static void
+DestroyLottery(void);
+static void
+ExecLottery(void);
+static void
+DoMiniJumpUp(s32 arg0);
+static void
+DoMiniJumpDown(s32 arg0);
+static void
+PayEnterFee(s32 arg0);
+static void
+ShowTicket(void);
+static void
+SetupTicket(s32 arg0);
+static void
+ExecBallGame(void);
+static void
+SetBallPrize(void);
+static void
+ExecBallPrize(void);
+static void
+ExecScratchTicket(s32 arg0);
+static void
+ExecScratch(void);
+static void
+KillScratch(void);
+static void
+ExecScratchSpr(omObjData* arg0);
+static void
+HideScratchSpr(void);
+static void
+InitScratchSpr(void);
+static void
+ExecScratchPick(omObjData* arg0);
+static void
+InitScratchPick(void);
+static void
+InitTicketPrizes(void);
+static void
+ExecTicketFocus(s32 arg0);
+static BOOL
+ScratchTicketCheckDone(ANIMBMP* arg0);
+static u16
+TicketGetPixel(u16 arg0, u16 arg1, u16 arg2);
+static s32
+TicketUpdate(ANIMBMP* arg0, Vec* arg1, s32 arg2);
+static void
+ExecCoinPrize(void);
+static void
+ExecItemPrize(void);
+static void
+KillCoin(void);
+static void
+ExecPrize(void);
+static void
+ExecLose(s32 arg0);
+static void
+CreateLotteryWin(s32 arg0);
+static void
+KillLotteryWin(void);
 
 static s16 lotteryMdl[6];
 static s8 coinF[12];
@@ -100,9 +136,9 @@ static s8 comLotteryType;
 static s8 comLotteryWinType;
 static u8 comInputPos;
 static s32 handUpdateF;
-static omObjData *lotteryTicketPickObj;
+static omObjData* lotteryTicketPickObj;
 static s8 (*comInputDrawP)[2];
-static Process *lotteryProc;
+static Process* lotteryProc;
 
 static s16 hostMdl = -1;
 static s16 lotteryMot[4] = { -1, -1, -1, -1 };
@@ -114,57 +150,26 @@ static s16 ballMdl[4] = { -1, -1, -1, -1 };
 static s16 loseMot = -1;
 static s16 ticketSprGrp = -1;
 
-static s8 comInputDraw1[][2] = { { 0x0B, 0xF8 }, { 0x2B, 0xDD }, { 0x2A, 0xDC }, { 0x2B, 0xDC }, { 0x2B, 0xDC }, { 0x29, 0xDB }, { 0x24, 0xD6 },
-    { 0x02, 0xE8 }, { 0x00, 0x00 }, { 0xFC, 0x02 }, { 0xD8, 0x27 }, { 0xD8, 0x28 }, { 0xD8, 0x28 }, { 0xD8, 0x27 }, { 0xDA, 0x29 }, { 0xDE, 0x2C },
-    { 0xE4, 0x31 }, { 0xF0, 0x3A }, { 0x00, 0x3C }, { 0x06, 0x3A }, { 0x1B, 0x32 }, { 0x23, 0x2B }, { 0x24, 0x2A }, { 0x25, 0x29 }, { 0x26, 0x29 },
-    { 0x28, 0x27 }, { 0x28, 0x27 }, { 0x28, 0x26 }, { 0x28, 0x26 }, { 0x2E, 0x20 }, { 0x39, 0x11 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x35, 0xEA },
-    { 0x29, 0xDB }, { 0x24, 0xD5 }, { 0x17, 0xCB }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xEB, 0xCA },
-    { 0xD6, 0xDB }, { 0xD6, 0xDB }, { 0xD4, 0xDE }, { 0xD1, 0xE2 }, { 0xC4, 0xF2 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 },
-    { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xC1, 0x0B }, { 0xC6, 0x10 }, { 0xC9, 0x14 }, { 0xCB, 0x16 }, { 0xCB, 0x17 }, { 0xCE, 0x1A },
-    { 0xD1, 0x1E }, { 0xD5, 0x23 }, { 0xD4, 0x22 }, { 0xDB, 0x29 }, { 0xF5, 0x3E }, { 0x00, 0x48 }, { 0x00, 0x42 }, { 0x0D, 0x3D }, { 0x24, 0x2A },
-    { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x25 }, { 0x2D, 0x21 }, { 0x34, 0x18 }, { 0x40, 0x09 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x43, 0xFA },
-    { 0x33, 0xE6 }, { 0x29, 0xDB }, { 0x1B, 0xCF }, { 0x05, 0xBD }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xFB, 0xBD }, { 0xDD, 0xD5 },
-    { 0xD6, 0xDC }, { 0xD6, 0xDC }, { 0xD4, 0xDE }, { 0xCB, 0xE9 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xC5, 0x0F }, { 0xD0, 0x1D },
-    { 0xD5, 0x23 }, { 0xDC, 0x2A }, { 0xF0, 0x3B }, { 0x00, 0x3D }, { 0x08, 0x3F }, { 0x15, 0x36 }, { 0x24, 0x2A }, { 0x29, 0x26 }, { 0x2A, 0x24 },
-    { 0x30, 0x1C }, { 0x3B, 0x0F }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x3E, 0xF4 }, { 0x2D, 0xE0 }, { 0x22, 0xD4 }, { 0x02, 0xBB }, { 0x00, 0xB8 },
-    { 0xFB, 0xBD }, { 0xD9, 0xD8 }, { 0xD4, 0xDE }, { 0x7F, 0x7F } };
+static s8 comInputDraw1[][2] = { { 0x0B, 0xF8 }, { 0x2B, 0xDD }, { 0x2A, 0xDC }, { 0x2B, 0xDC }, { 0x2B, 0xDC }, { 0x29, 0xDB }, { 0x24, 0xD6 }, { 0x02, 0xE8 }, { 0x00, 0x00 }, { 0xFC, 0x02 }, { 0xD8, 0x27 }, { 0xD8, 0x28 }, { 0xD8, 0x28 }, { 0xD8, 0x27 }, { 0xDA, 0x29 }, { 0xDE, 0x2C }, { 0xE4, 0x31 }, { 0xF0, 0x3A }, { 0x00, 0x3C }, { 0x06, 0x3A }, { 0x1B, 0x32 }, { 0x23, 0x2B }, { 0x24, 0x2A }, { 0x25, 0x29 }, { 0x26, 0x29 }, { 0x28, 0x27 }, { 0x28, 0x27 }, { 0x28, 0x26 }, { 0x28, 0x26 }, { 0x2E, 0x20 }, { 0x39, 0x11 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x35, 0xEA }, { 0x29, 0xDB }, { 0x24, 0xD5 }, { 0x17, 0xCB }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xEB, 0xCA }, { 0xD6, 0xDB }, { 0xD6, 0xDB }, { 0xD4, 0xDE }, { 0xD1, 0xE2 }, { 0xC4, 0xF2 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xC1, 0x0B }, { 0xC6, 0x10 }, { 0xC9, 0x14 }, { 0xCB, 0x16 }, { 0xCB, 0x17 }, { 0xCE, 0x1A }, { 0xD1, 0x1E }, { 0xD5, 0x23 }, { 0xD4, 0x22 }, { 0xDB, 0x29 }, { 0xF5, 0x3E }, { 0x00, 0x48 }, { 0x00, 0x42 }, { 0x0D, 0x3D }, { 0x24, 0x2A }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x25 }, { 0x2D, 0x21 }, { 0x34, 0x18 }, { 0x40, 0x09 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x43, 0xFA }, { 0x33, 0xE6 }, { 0x29, 0xDB }, { 0x1B, 0xCF }, { 0x05, 0xBD }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xFB, 0xBD }, { 0xDD, 0xD5 }, { 0xD6, 0xDC }, { 0xD6, 0xDC }, { 0xD4, 0xDE }, { 0xCB, 0xE9 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xC5, 0x0F }, { 0xD0, 0x1D }, { 0xD5, 0x23 }, { 0xDC, 0x2A }, { 0xF0, 0x3B }, { 0x00, 0x3D }, { 0x08, 0x3F }, { 0x15, 0x36 }, { 0x24, 0x2A }, { 0x29, 0x26 }, { 0x2A, 0x24 }, { 0x30, 0x1C }, { 0x3B, 0x0F }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x3E, 0xF4 }, { 0x2D, 0xE0 }, { 0x22, 0xD4 }, { 0x02, 0xBB }, { 0x00, 0xB8 }, { 0xFB, 0xBD }, { 0xD9, 0xD8 }, { 0xD4, 0xDE }, { 0x7F, 0x7F } };
 
-static s8 comInputDraw2[][2] = { { 0x07, 0x00 }, { 0x1F, 0x00 }, { 0x3A, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 },
-    { 0x48, 0x00 }, { 0x43, 0xFA }, { 0x35, 0xEA }, { 0x2A, 0xDB }, { 0x1A, 0xCE }, { 0x00, 0xB9 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 },
-    { 0x00, 0xBA }, { 0xE9, 0xCC }, { 0xD5, 0xDD }, { 0xD4, 0xDE }, { 0xD4, 0xDE }, { 0xD0, 0xE3 }, { 0xBD, 0xFB }, { 0xB8, 0x00 }, { 0xB8, 0x00 },
-    { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xBC, 0x03 }, { 0xC2, 0x0C }, { 0xCB, 0x17 }, { 0xD5, 0x23 },
-    { 0xD8, 0x27 }, { 0xF0, 0x3A }, { 0x00, 0x43 }, { 0x18, 0x34 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x25 }, { 0x29, 0x26 },
-    { 0x29, 0x25 }, { 0x29, 0x25 }, { 0x2C, 0x22 }, { 0x31, 0x1B }, { 0x39, 0x12 }, { 0x47, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x37, 0xEC },
-    { 0x26, 0xD7 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xFB, 0xBD }, { 0xE5, 0xCE },
-    { 0xD6, 0xDC }, { 0xD6, 0xDC }, { 0xD6, 0xDC }, { 0xD5, 0xDD }, { 0xD2, 0xE0 }, { 0xCC, 0xE8 }, { 0xC4, 0xF2 }, { 0xBE, 0xFA }, { 0xB8, 0x00 },
-    { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 },
-    { 0xB8, 0x00 }, { 0xC7, 0x12 }, { 0xD8, 0x27 }, { 0xF6, 0x3E }, { 0x00, 0x47 }, { 0x00, 0x44 }, { 0x05, 0x42 }, { 0x16, 0x35 }, { 0x28, 0x27 },
-    { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x7F, 0x7F } };
+static s8 comInputDraw2[][2] = { { 0x07, 0x00 }, { 0x1F, 0x00 }, { 0x3A, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x43, 0xFA }, { 0x35, 0xEA }, { 0x2A, 0xDB }, { 0x1A, 0xCE }, { 0x00, 0xB9 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xBA }, { 0xE9, 0xCC }, { 0xD5, 0xDD }, { 0xD4, 0xDE }, { 0xD4, 0xDE }, { 0xD0, 0xE3 }, { 0xBD, 0xFB }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xBC, 0x03 }, { 0xC2, 0x0C }, { 0xCB, 0x17 }, { 0xD5, 0x23 }, { 0xD8, 0x27 }, { 0xF0, 0x3A }, { 0x00, 0x43 }, { 0x18, 0x34 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x25 }, { 0x29, 0x26 }, { 0x29, 0x25 }, { 0x29, 0x25 }, { 0x2C, 0x22 }, { 0x31, 0x1B }, { 0x39, 0x12 }, { 0x47, 0x00 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x37, 0xEC }, { 0x26, 0xD7 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xFB, 0xBD }, { 0xE5, 0xCE }, { 0xD6, 0xDC }, { 0xD6, 0xDC }, { 0xD6, 0xDC }, { 0xD5, 0xDD }, { 0xD2, 0xE0 }, { 0xCC, 0xE8 }, { 0xC4, 0xF2 }, { 0xBE, 0xFA }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xC7, 0x12 }, { 0xD8, 0x27 }, { 0xF6, 0x3E }, { 0x00, 0x47 }, { 0x00, 0x44 }, { 0x05, 0x42 }, { 0x16, 0x35 }, { 0x28, 0x27 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x29, 0x26 }, { 0x7F, 0x7F } };
 
-static s8 comInputBall[][2] = { { 0xE5, 0x00 }, { 0xC0, 0x03 }, { 0xBC, 0x04 }, { 0xBC, 0x03 }, { 0xBF, 0x07 }, { 0xC3, 0x0C }, { 0xCB, 0x17 },
-    { 0xD5, 0x24 }, { 0xDE, 0x2C }, { 0xF9, 0x3E }, { 0x00, 0x48 }, { 0x00, 0x45 }, { 0x06, 0x40 }, { 0x21, 0x2C }, { 0x28, 0x27 }, { 0x28, 0x26 },
-    { 0x29, 0x25 }, { 0x30, 0x1D }, { 0x43, 0x05 }, { 0x48, 0x00 }, { 0x33, 0xE7 }, { 0x24, 0xD6 }, { 0x07, 0xBF }, { 0x00, 0xB8 }, { 0x00, 0xB8 },
-    { 0xE4, 0xCF }, { 0xD4, 0xDE }, { 0xC6, 0xF0 }, { 0xB8, 0x00 }, { 0xC7, 0x11 }, { 0xD2, 0x20 }, { 0xD5, 0x24 }, { 0xD6, 0x25 }, { 0xD8, 0x27 },
-    { 0xE1, 0x2E }, { 0x00, 0x43 }, { 0x00, 0x48 }, { 0x00, 0x44 }, { 0x1D, 0x30 }, { 0x28, 0x27 }, { 0x28, 0x27 }, { 0x2C, 0x22 }, { 0x39, 0x12 },
-    { 0x48, 0x00 }, { 0x34, 0xE8 }, { 0x23, 0xD5 }, { 0x0A, 0xC1 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xF4, 0xC3 }, { 0xD4, 0xDE }, { 0xC3, 0xF4 },
-    { 0xB8, 0x00 }, { 0xC6, 0x10 }, { 0xD3, 0x21 }, { 0xD6, 0x25 }, { 0xD8, 0x27 }, { 0xDF, 0x2D }, { 0xEA, 0x36 }, { 0x00, 0x48 }, { 0x00, 0x48 },
-    { 0x00, 0x48 }, { 0x17, 0x35 }, { 0x28, 0x27 }, { 0x29, 0x25 }, { 0x33, 0x19 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x34, 0xE8 }, { 0x23, 0xD5 },
-    { 0x00, 0xB9 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xFA, 0xBE }, { 0xD4, 0xDE }, { 0xC8, 0xED }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xC0, 0x09 },
-    { 0xD0, 0x1C }, { 0xD6, 0x24 }, { 0xDC, 0x2A }, { 0xED, 0x38 }, { 0x00, 0x48 }, { 0x00, 0x48 }, { 0x00, 0x48 }, { 0x1B, 0x31 }, { 0x28, 0x27 },
-    { 0x29, 0x26 }, { 0x2D, 0x21 }, { 0x3D, 0x0C }, { 0x48, 0x00 }, { 0x33, 0xE7 }, { 0x20, 0xD3 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xBB },
-    { 0xDB, 0xD7 }, { 0xD4, 0xDE }, { 0xD3, 0xDF }, { 0xBB, 0xFD }, { 0xB8, 0x00 }, { 0x7F, 0x7F } };
+static s8 comInputBall[][2] = { { 0xE5, 0x00 }, { 0xC0, 0x03 }, { 0xBC, 0x04 }, { 0xBC, 0x03 }, { 0xBF, 0x07 }, { 0xC3, 0x0C }, { 0xCB, 0x17 }, { 0xD5, 0x24 }, { 0xDE, 0x2C }, { 0xF9, 0x3E }, { 0x00, 0x48 }, { 0x00, 0x45 }, { 0x06, 0x40 }, { 0x21, 0x2C }, { 0x28, 0x27 }, { 0x28, 0x26 }, { 0x29, 0x25 }, { 0x30, 0x1D }, { 0x43, 0x05 }, { 0x48, 0x00 }, { 0x33, 0xE7 }, { 0x24, 0xD6 }, { 0x07, 0xBF }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xE4, 0xCF }, { 0xD4, 0xDE }, { 0xC6, 0xF0 }, { 0xB8, 0x00 }, { 0xC7, 0x11 }, { 0xD2, 0x20 }, { 0xD5, 0x24 }, { 0xD6, 0x25 }, { 0xD8, 0x27 }, { 0xE1, 0x2E }, { 0x00, 0x43 }, { 0x00, 0x48 }, { 0x00, 0x44 }, { 0x1D, 0x30 }, { 0x28, 0x27 }, { 0x28, 0x27 }, { 0x2C, 0x22 }, { 0x39, 0x12 }, { 0x48, 0x00 }, { 0x34, 0xE8 }, { 0x23, 0xD5 }, { 0x0A, 0xC1 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xF4, 0xC3 }, { 0xD4, 0xDE }, { 0xC3, 0xF4 }, { 0xB8, 0x00 }, { 0xC6, 0x10 }, { 0xD3, 0x21 }, { 0xD6, 0x25 }, { 0xD8, 0x27 }, { 0xDF, 0x2D }, { 0xEA, 0x36 }, { 0x00, 0x48 }, { 0x00, 0x48 }, { 0x00, 0x48 }, { 0x17, 0x35 }, { 0x28, 0x27 }, { 0x29, 0x25 }, { 0x33, 0x19 }, { 0x48, 0x00 }, { 0x48, 0x00 }, { 0x34, 0xE8 }, { 0x23, 0xD5 }, { 0x00, 0xB9 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0xFA, 0xBE }, { 0xD4, 0xDE }, { 0xC8, 0xED }, { 0xB8, 0x00 }, { 0xB8, 0x00 }, { 0xC0, 0x09 }, { 0xD0, 0x1C }, { 0xD6, 0x24 }, { 0xDC, 0x2A }, { 0xED, 0x38 }, { 0x00, 0x48 }, { 0x00, 0x48 }, { 0x00, 0x48 }, { 0x1B, 0x31 }, { 0x28, 0x27 }, { 0x29, 0x26 }, { 0x2D, 0x21 }, { 0x3D, 0x0C }, { 0x48, 0x00 }, { 0x33, 0xE7 }, { 0x20, 0xD3 }, { 0x00, 0xB8 }, { 0x00, 0xB8 }, { 0x00, 0xBB }, { 0xDB, 0xD7 }, { 0xD4, 0xDE }, { 0xD3, 0xDF }, { 0xBB, 0xFD }, { 0xB8, 0x00 }, { 0x7F, 0x7F } };
 
-void BoardLotteryHostSet(s16 arg0)
+void
+BoardLotteryHostSet(s16 arg0)
 {
     hostMdl = arg0;
 }
 
-s16 BoardLotteryHostGet(void)
+s16
+BoardLotteryHostGet(void)
 {
     return hostMdl;
 }
 
-void BoardLotteryExec(void)
+void
+BoardLotteryExec(void)
 {
     if (BoardPlayerSizeGet(GWSystem.player_curr) == 2) {
         return;
@@ -178,7 +183,8 @@ void BoardLotteryExec(void)
     BoardRollDispSet(1);
 }
 
-void BoardLotteryInit(void)
+void
+BoardLotteryInit(void)
 {
     Vec sp14;
     Vec sp8;
@@ -195,9 +201,10 @@ void BoardLotteryInit(void)
     }
     turnMot = -1;
     loseMot = -1;
-    if (GWBoardGet() != BOARD_ID_EXTRA2) {
+    /* v17z378: a board without a Lottery space (Mario Party 3 boards) gets no Lottery building, and its host
+     * (there the board's star host) stays visible */
+    if (GWBoardGet() != BOARD_ID_EXTRA2 && !GWBoardCustomIsPic() && BoardSpaceLinkTransformGet(0x10000000, &sp14, &sp8, NULL) != -1) {
         BoardModelVisibilitySet(BoardLotteryHostGet(), 0);
-        BoardSpaceLinkTransformGet(0x10000000, &sp14, &sp8, NULL);
         lotteryMdl[0] = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BKUJIYA, 0), NULL, 0);
         BoardModelMotionStart(lotteryMdl[0], 0, 0);
         BoardModelMotionSpeedSet(lotteryMdl[0], 0.0f);
@@ -207,27 +214,21 @@ void BoardLotteryInit(void)
     }
 }
 
-static void CreateModel(void)
+static void
+CreateModel(void)
 {
     s32 i;
-    s32 sp10[4] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 5), DATA_MAKE_NUM(DATADIR_BKUJIYA, 6), DATA_MAKE_NUM(DATADIR_BKUJIYA, 7),
-        DATA_MAKE_NUM(DATADIR_BKUJIYA, 8) };
+    s32 sp10[4] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 5), DATA_MAKE_NUM(DATADIR_BKUJIYA, 6), DATA_MAKE_NUM(DATADIR_BKUJIYA, 7), DATA_MAKE_NUM(DATADIR_BKUJIYA, 8) };
     s32 sp8[2] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 3), DATA_MAKE_NUM(DATADIR_BKUJIYA, 4) };
     s32 sp20[9][4] = {
         { DATA_MAKE_NUM(DATADIR_BGUEST, 1), DATA_MAKE_NUM(DATADIR_BGUEST, 2), DATA_MAKE_NUM(DATADIR_BGUEST, 3), DATA_MAKE_NUM(DATADIR_BGUEST, 4) },
         { DATA_MAKE_NUM(DATADIR_BGUEST, 9), DATA_MAKE_NUM(DATADIR_BGUEST, 10), DATA_MAKE_NUM(DATADIR_BGUEST, 11), DATA_MAKE_NUM(DATADIR_BGUEST, 12) },
-        { DATA_MAKE_NUM(DATADIR_BGUEST, 14), DATA_MAKE_NUM(DATADIR_BGUEST, 15), DATA_MAKE_NUM(DATADIR_BGUEST, 16),
-            DATA_MAKE_NUM(DATADIR_BGUEST, 17) },
-        { DATA_MAKE_NUM(DATADIR_BGUEST, 24), DATA_MAKE_NUM(DATADIR_BGUEST, 25), DATA_MAKE_NUM(DATADIR_BGUEST, 26),
-            DATA_MAKE_NUM(DATADIR_BGUEST, 27) },
-        { DATA_MAKE_NUM(DATADIR_BGUEST, 29), DATA_MAKE_NUM(DATADIR_BGUEST, 30), DATA_MAKE_NUM(DATADIR_BGUEST, 31),
-            DATA_MAKE_NUM(DATADIR_BGUEST, 32) },
-        { DATA_MAKE_NUM(DATADIR_BGUEST, 34), DATA_MAKE_NUM(DATADIR_BGUEST, 35), DATA_MAKE_NUM(DATADIR_BGUEST, 36),
-            DATA_MAKE_NUM(DATADIR_BGUEST, 37) },
-        { DATA_MAKE_NUM(DATADIR_BGUEST, 14), DATA_MAKE_NUM(DATADIR_BGUEST, 15), DATA_MAKE_NUM(DATADIR_BGUEST, 16),
-            DATA_MAKE_NUM(DATADIR_BGUEST, 17) },
-        { DATA_MAKE_NUM(DATADIR_BGUEST, 42), DATA_MAKE_NUM(DATADIR_BGUEST, 43), DATA_MAKE_NUM(DATADIR_BGUEST, 44),
-            DATA_MAKE_NUM(DATADIR_BGUEST, 45) },
+        { DATA_MAKE_NUM(DATADIR_BGUEST, 14), DATA_MAKE_NUM(DATADIR_BGUEST, 15), DATA_MAKE_NUM(DATADIR_BGUEST, 16), DATA_MAKE_NUM(DATADIR_BGUEST, 17) },
+        { DATA_MAKE_NUM(DATADIR_BGUEST, 24), DATA_MAKE_NUM(DATADIR_BGUEST, 25), DATA_MAKE_NUM(DATADIR_BGUEST, 26), DATA_MAKE_NUM(DATADIR_BGUEST, 27) },
+        { DATA_MAKE_NUM(DATADIR_BGUEST, 29), DATA_MAKE_NUM(DATADIR_BGUEST, 30), DATA_MAKE_NUM(DATADIR_BGUEST, 31), DATA_MAKE_NUM(DATADIR_BGUEST, 32) },
+        { DATA_MAKE_NUM(DATADIR_BGUEST, 34), DATA_MAKE_NUM(DATADIR_BGUEST, 35), DATA_MAKE_NUM(DATADIR_BGUEST, 36), DATA_MAKE_NUM(DATADIR_BGUEST, 37) },
+        { DATA_MAKE_NUM(DATADIR_BGUEST, 14), DATA_MAKE_NUM(DATADIR_BGUEST, 15), DATA_MAKE_NUM(DATADIR_BGUEST, 16), DATA_MAKE_NUM(DATADIR_BGUEST, 17) },
+        { DATA_MAKE_NUM(DATADIR_BGUEST, 42), DATA_MAKE_NUM(DATADIR_BGUEST, 43), DATA_MAKE_NUM(DATADIR_BGUEST, 44), DATA_MAKE_NUM(DATADIR_BGUEST, 45) },
         { DATA_MAKE_NUM(DATADIR_BGUEST, 42), DATA_MAKE_NUM(DATADIR_BGUEST, 43), DATA_MAKE_NUM(DATADIR_BGUEST, 44), DATA_MAKE_NUM(DATADIR_BGUEST, 45) }
     };
 
@@ -267,7 +268,8 @@ static void CreateModel(void)
     BoardModelHookSet(lotteryMdl[1], "toto_grip1", gripMdl[1]);
 }
 
-static void KillModel(void)
+static void
+KillModel(void)
 {
     s32 i;
 
@@ -306,7 +308,8 @@ static void KillModel(void)
     BoardModelVisibilitySet(BoardLotteryHostGet(), 0);
 }
 
-void BoardLotteryKill(void)
+void
+BoardLotteryKill(void)
 {
     if (lotteryProc) {
         HuPrcKill(lotteryProc);
@@ -317,7 +320,8 @@ void BoardLotteryKill(void)
     }
 }
 
-static void DestroyLottery(void)
+static void
+DestroyLottery(void)
 {
     s32 i;
 
@@ -339,7 +343,8 @@ static void DestroyLottery(void)
     lotteryProc = NULL;
 }
 
-static void ExecLottery(void)
+static void
+ExecLottery(void)
 {
     Vec sp38;
     Vec sp2C;
@@ -524,7 +529,8 @@ static void ExecLottery(void)
     HuPrcEnd();
 }
 
-static void DoMiniJumpUp(s32 arg0)
+static void
+DoMiniJumpUp(s32 arg0)
 {
     Mtx sp34;
     Vec sp28;
@@ -568,7 +574,8 @@ static void DoMiniJumpUp(s32 arg0)
     BoardPlayerIdleSet(arg0);
 }
 
-static void DoMiniJumpDown(s32 arg0)
+static void
+DoMiniJumpDown(s32 arg0)
 {
     Vec sp24;
     Vec sp18;
@@ -608,7 +615,8 @@ static void DoMiniJumpDown(s32 arg0)
     }
 }
 
-static void PayEnterFee(s32 arg0)
+static void
+PayEnterFee(s32 arg0)
 {
     s32 var_r29;
     s32 temp_r31;
@@ -638,7 +646,8 @@ static void PayEnterFee(s32 arg0)
     BoardStatusShowSet(temp_r31, 0);
 }
 
-static void ShowTicket(void)
+static void
+ShowTicket(void)
 {
     s16 sp10;
     s16 spE;
@@ -649,16 +658,14 @@ static void ShowTicket(void)
     s16 temp_r31;
     s32 var_r29;
     s32 i;
-    u8 *var_r28;
-    s32 sp14[] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 21), DATA_MAKE_NUM(DATADIR_BKUJIYA, 22), DATA_MAKE_NUM(DATADIR_BKUJIYA, 23),
-        DATA_MAKE_NUM(DATADIR_BKUJIYA, 24), DATA_MAKE_NUM(DATADIR_BKUJIYA, 25), DATA_MAKE_NUM(DATADIR_BKUJIYA, 26),
-        DATA_MAKE_NUM(DATADIR_BKUJIYA, 27), DATA_MAKE_NUM(DATADIR_BKUJIYA, 28) };
+    u8* var_r28;
+    s32 sp14[] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 21), DATA_MAKE_NUM(DATADIR_BKUJIYA, 22), DATA_MAKE_NUM(DATADIR_BKUJIYA, 23), DATA_MAKE_NUM(DATADIR_BKUJIYA, 24), DATA_MAKE_NUM(DATADIR_BKUJIYA, 25), DATA_MAKE_NUM(DATADIR_BKUJIYA, 26), DATA_MAKE_NUM(DATADIR_BKUJIYA, 27), DATA_MAKE_NUM(DATADIR_BKUJIYA, 28) };
 
     if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
         return;
     }
     sp8 = GWPlayer[GWSystem.player_curr].ticket_player;
-    var_r28 = (u8 *)&sp8;
+    var_r28 = (u8*)&sp8;
     temp_r31 = HuSprGrpCreate(4);
     BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_BKUJIYA, 20), 30001, 0, &spA);
     HuSprGrpMemberSet(temp_r31, 0, spA);
@@ -710,7 +717,8 @@ static void ShowTicket(void)
     (void)var_r29; // Required to match
 }
 
-static void SetupTicket(s32 arg0)
+static void
+SetupTicket(s32 arg0)
 {
     u8 sp8[4];
     u8 var_r29;
@@ -740,7 +748,8 @@ static void SetupTicket(s32 arg0)
     GWPlayer[arg0].draw_ticket = 1;
 }
 
-static void LotteryInlineFunc00(s32 arg0, s32 arg1)
+static void
+LotteryInlineFunc00(s32 arg0, s32 arg1)
 {
     s32 sp20[2] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 18), DATA_MAKE_NUM(DATADIR_BKUJIYA, 19) };
     s16 sp10[2] = { 152, 120 };
@@ -773,7 +782,8 @@ static void LotteryInlineFunc00(s32 arg0, s32 arg1)
     }
 }
 
-static void ExecBallGame(void)
+static void
+ExecBallGame(void)
 {
     Vec sp4C;
     float temp_f24;
@@ -794,10 +804,8 @@ static void ExecBallGame(void)
     s8 spB;
     s8 spA;
     s8 sp9;
-    s8 *temp_r23;
-    s32 sp58[] = { DATA_MAKE_NUM(DATADIR_MARIOMOT, 29), DATA_MAKE_NUM(DATADIR_LUIGIMOT, 29), DATA_MAKE_NUM(DATADIR_PEACHMOT, 29),
-        DATA_MAKE_NUM(DATADIR_YOSHIMOT, 29), DATA_MAKE_NUM(DATADIR_WARIOMOT, 29), DATA_MAKE_NUM(DATADIR_DONKEYMOT, 29),
-        DATA_MAKE_NUM(DATADIR_DAISYMOT, 29), DATA_MAKE_NUM(DATADIR_WALUIGIMOT, 29) };
+    s8* temp_r23;
+    s32 sp58[] = { DATA_MAKE_NUM(DATADIR_MARIOMOT, 29), DATA_MAKE_NUM(DATADIR_LUIGIMOT, 29), DATA_MAKE_NUM(DATADIR_PEACHMOT, 29), DATA_MAKE_NUM(DATADIR_YOSHIMOT, 29), DATA_MAKE_NUM(DATADIR_WARIOMOT, 29), DATA_MAKE_NUM(DATADIR_DONKEYMOT, 29), DATA_MAKE_NUM(DATADIR_DAISYMOT, 29), DATA_MAKE_NUM(DATADIR_WALUIGIMOT, 29) };
 
     temp_r27 = GWSystem.player_curr;
     currPrize = -1;
@@ -868,9 +876,12 @@ static void ExecBallGame(void)
                 spA = HuPadStkY[temp_r25];
             }
             else {
-                temp_r23 = comInputBall[comInputPos++];
+                temp_r23 = comInputBall[comInputPos];
                 spB = temp_r23[0];
                 spA = temp_r23[1];
+                if (spB != 0x7F && spA != 0x7F) {
+                    comInputPos++;
+                }
             }
         }
         else {
@@ -918,9 +929,10 @@ static void ExecBallGame(void)
     LotteryInlineFunc00(0, 1);
 }
 
-static void SetBallPrize(void)
+static void
+SetBallPrize(void)
 {
-    Process *sp8;
+    Process* sp8;
     s32 temp_r31;
 
     while (1) {
@@ -944,7 +956,8 @@ static void SetBallPrize(void)
     sp8 = HuPrcChildCreate(ExecBallPrize, 0x2004, 0x3800, 0, lotteryProc);
 }
 
-static void ExecBallPrize(void)
+static void
+ExecBallPrize(void)
 {
     Vec sp30;
     Vec sp24;
@@ -960,7 +973,7 @@ static void ExecBallPrize(void)
     s16 temp_r29;
     s16 var_r27;
     s16 sp8;
-    HSFOBJECT *temp_r3;
+    HSFOBJECT* temp_r3;
     Mtx sp6C;
     Mtx sp3C;
 
@@ -1011,41 +1024,35 @@ static void ExecBallPrize(void)
     }
 }
 
-static const s32 pickSpr[]
-    = { DATA_MAKE_NUM(DATADIR_BOARD, 30), DATA_MAKE_NUM(DATADIR_BOARD, 31), DATA_MAKE_NUM(DATADIR_BOARD, 32), DATA_MAKE_NUM(DATADIR_BOARD, 33),
-          DATA_MAKE_NUM(DATADIR_BOARD, 34), DATA_MAKE_NUM(DATADIR_BOARD, 35), DATA_MAKE_NUM(DATADIR_BOARD, 36), DATA_MAKE_NUM(DATADIR_BOARD, 37) };
+static const s32 pickSpr[] = { DATA_MAKE_NUM(DATADIR_BOARD, 30), DATA_MAKE_NUM(DATADIR_BOARD, 31), DATA_MAKE_NUM(DATADIR_BOARD, 32), DATA_MAKE_NUM(DATADIR_BOARD, 33), DATA_MAKE_NUM(DATADIR_BOARD, 34), DATA_MAKE_NUM(DATADIR_BOARD, 35), DATA_MAKE_NUM(DATADIR_BOARD, 36), DATA_MAKE_NUM(DATADIR_BOARD, 37) };
 
-static const s32 handMdl[] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 9), DATA_MAKE_NUM(DATADIR_BKUJIYA, 10), DATA_MAKE_NUM(DATADIR_BKUJIYA, 11),
-    DATA_MAKE_NUM(DATADIR_BKUJIYA, 12), DATA_MAKE_NUM(DATADIR_BKUJIYA, 13), DATA_MAKE_NUM(DATADIR_BKUJIYA, 14), DATA_MAKE_NUM(DATADIR_BKUJIYA, 15),
-    DATA_MAKE_NUM(DATADIR_BKUJIYA, 16) };
+static const s32 handMdl[] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 9), DATA_MAKE_NUM(DATADIR_BKUJIYA, 10), DATA_MAKE_NUM(DATADIR_BKUJIYA, 11), DATA_MAKE_NUM(DATADIR_BKUJIYA, 12), DATA_MAKE_NUM(DATADIR_BKUJIYA, 13), DATA_MAKE_NUM(DATADIR_BKUJIYA, 14), DATA_MAKE_NUM(DATADIR_BKUJIYA, 15), DATA_MAKE_NUM(DATADIR_BKUJIYA, 16) };
 
-static const s32 ticketSpr[] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 29), DATA_MAKE_NUM(DATADIR_BKUJIYA, 30), DATA_MAKE_NUM(DATADIR_BKUJIYA, 31),
-    DATA_MAKE_NUM(DATADIR_BKUJIYA, 32) };
+static const s32 ticketSpr[] = { DATA_MAKE_NUM(DATADIR_BKUJIYA, 29), DATA_MAKE_NUM(DATADIR_BKUJIYA, 30), DATA_MAKE_NUM(DATADIR_BKUJIYA, 31), DATA_MAKE_NUM(DATADIR_BKUJIYA, 32) };
 
-static omObjData *ticketObj[12] = { NULL };
+static omObjData* ticketObj[12] = { NULL };
 static s8 ticketPrize[12] = { 0 };
 static Vec handLastPos = { 0.0f, 0.0f, 0.0f };
 
 static s32 loseSoundTbl[] = { 0x0000012E, 0x0000016E, 0x000001AE, 0x000001EE, 0x0000022E, 0x0000026E, 0x000002AE, 0x000002EE };
 
-static s32 loseMotTbl[] = { DATA_MAKE_NUM(DATADIR_MARIOMOT, 51), DATA_MAKE_NUM(DATADIR_LUIGIMOT, 51), DATA_MAKE_NUM(DATADIR_PEACHMOT, 51),
-    DATA_MAKE_NUM(DATADIR_YOSHIMOT, 51), DATA_MAKE_NUM(DATADIR_WARIOMOT, 51), DATA_MAKE_NUM(DATADIR_DONKEYMOT, 51),
-    DATA_MAKE_NUM(DATADIR_DAISYMOT, 51), DATA_MAKE_NUM(DATADIR_WALUIGIMOT, 51) };
+static s32 loseMotTbl[] = { DATA_MAKE_NUM(DATADIR_MARIOMOT, 51), DATA_MAKE_NUM(DATADIR_LUIGIMOT, 51), DATA_MAKE_NUM(DATADIR_PEACHMOT, 51), DATA_MAKE_NUM(DATADIR_YOSHIMOT, 51), DATA_MAKE_NUM(DATADIR_WARIOMOT, 51), DATA_MAKE_NUM(DATADIR_DONKEYMOT, 51), DATA_MAKE_NUM(DATADIR_DAISYMOT, 51), DATA_MAKE_NUM(DATADIR_WALUIGIMOT, 51) };
 
-static void ExecScratchTicket(s32 arg0)
+static void
+ExecScratchTicket(s32 arg0)
 {
     Vec sp24;
     Vec sp18;
     Vec spC;
     u16 var_r29;
     u16 var_r28;
-    s16 *temp_r25;
+    s16* temp_r25;
     s32 var_r24;
     s32 temp_r27;
     u16 var_r23;
-    omObjData *var_r22;
-    TicketWork *temp_r30;
-    ANIMBMP *temp_r31;
+    omObjData* var_r22;
+    TicketWork* temp_r30;
+    ANIMBMP* temp_r31;
 
     var_r24 = GWPlayer[GWSystem.player_curr].character;
     var_r22 = ticketObj[arg0];
@@ -1112,9 +1119,10 @@ static void ExecScratchTicket(s32 arg0)
     lotteryMdl[4] = -1;
 }
 
-static void ExecScratch(void)
+static void
+ExecScratch(void)
 {
-    TicketWork *temp_r28;
+    TicketWork* temp_r28;
     float var_f31;
     s32 temp_curr;
     s32 temp_r31;
@@ -1155,7 +1163,8 @@ static void ExecScratch(void)
     BoardFilterFadeOut(30);
 }
 
-static void KillScratch(void)
+static void
+KillScratch(void)
 {
     if (ticketSprGrp != -1) {
         HuSprGrpKill(ticketSprGrp);
@@ -1167,19 +1176,22 @@ static void KillScratch(void)
     memset(ticketObj, 0, sizeof(ticketObj));
 }
 
-static void ExecScratchSpr(omObjData *arg0)
+static void
+ExecScratchSpr(omObjData* arg0)
 {
     Vec sp20;
     Vec sp14;
     Vec sp8;
     s32 temp_r29;
-    TicketWork *temp_r30;
+    TicketWork* temp_r30;
 
     temp_r30 = OM_GET_WORK_PTR(arg0, TicketWork);
     if (temp_r30->unk00_field0 != 0 || BoardIsKill()) {
         temp_r29 = temp_r30->unk00_field2;
-        HuSprAttrSet(ticketSprGrp, temp_r29, 4);
-        HuSprAttrSet(ticketSprGrp, temp_r29 + 12, 4);
+        if (ticketSprGrp != -1) {
+            HuSprAttrSet(ticketSprGrp, temp_r29, 4);
+            HuSprAttrSet(ticketSprGrp, temp_r29 + 12, 4);
+        }
         ticketObj[temp_r29] = NULL;
         omDelObjEx(HuPrcCurrentGet(), arg0);
         return;
@@ -1208,7 +1220,8 @@ static void ExecScratchSpr(omObjData *arg0)
     arg0->rot.y = sp8.y;
 }
 
-static void HideScratchSpr(void)
+static void
+HideScratchSpr(void)
 {
     s32 i;
 
@@ -1219,12 +1232,13 @@ static void HideScratchSpr(void)
     }
 }
 
-static void InitScratchSpr(void)
+static void
+InitScratchSpr(void)
 {
     Vec sp18;
     Vec spC;
-    omObjData *temp_r31;
-    TicketWork *temp_r29;
+    omObjData* temp_r31;
+    TicketWork* temp_r29;
     s32 temp_curr;
     s16 temp_r28;
     s16 sp8;
@@ -1262,7 +1276,8 @@ static void InitScratchSpr(void)
     HuSprGrpDrawNoSet(temp_r28, 0x40);
 }
 
-static inline u32 ExecStratchPickInlineFunc(LotteryTicketPickWork *temp_r29)
+static inline u32
+ExecStratchPickInlineFunc(LotteryTicketPickWork* temp_r29)
 {
     s32 var_r21;
     s32 temp_r23;
@@ -1286,7 +1301,8 @@ static inline u32 ExecStratchPickInlineFunc(LotteryTicketPickWork *temp_r29)
     return var_r26;
 }
 
-static void ExecScratchPick(omObjData *arg0)
+static void
+ExecScratchPick(omObjData* arg0)
 {
     float var_f29;
     float var_f28;
@@ -1294,7 +1310,7 @@ static void ExecScratchPick(omObjData *arg0)
     s8 var_r25;
     s8 var_r24;
     u32 var_r26;
-    LotteryTicketPickWork *temp_r29;
+    LotteryTicketPickWork* temp_r29;
 
     temp_r29 = OM_GET_WORK_PTR(arg0, LotteryTicketPickWork);
     if (temp_r29->unk00_field0 || BoardIsKill()) {
@@ -1363,12 +1379,13 @@ static void ExecScratchPick(omObjData *arg0)
     HuSprPosSet(temp_r29->unk08, 0, var_f29, var_f28);
 }
 
-static void InitScratchPick(void)
+static void
+InitScratchPick(void)
 {
     float temp_f31 = 91.0f;
     float temp_f30 = 106.0f;
-    omObjData *temp_r30;
-    LotteryTicketPickWork *var_r31;
+    omObjData* temp_r30;
+    LotteryTicketPickWork* var_r31;
 
     temp_r30 = omAddObjEx(boardObjMan, 0x101, 0, 0, -1, ExecScratchPick);
     lotteryTicketPickObj = temp_r30;
@@ -1385,7 +1402,8 @@ static void InitScratchPick(void)
     HuSprGrpDrawNoSet(var_r31->unk08, 0x40);
 }
 
-static void InitTicketPrizes(void)
+static void
+InitTicketPrizes(void)
 {
     s32 temp_r31;
     s32 i;
@@ -1402,12 +1420,13 @@ static void InitTicketPrizes(void)
     }
 }
 
-static void ExecTicketFocus(s32 arg0)
+static void
+ExecTicketFocus(s32 arg0)
 {
     float var_f31;
     float temp_f30;
-    omObjData *var_r30;
-    TicketWork *temp_r29;
+    omObjData* var_r30;
+    TicketWork* temp_r29;
     s32 i;
 
     var_r30 = ticketObj[arg0];
@@ -1427,12 +1446,13 @@ static void ExecTicketFocus(s32 arg0)
     }
 }
 
-static BOOL ScratchTicketCheckDone(ANIMBMP *arg0)
+static BOOL
+ScratchTicketCheckDone(ANIMBMP* arg0)
 {
     s32 var_r29;
     s32 var_r31;
     s32 var_r30;
-    u16 *var_r28;
+    u16* var_r28;
 
     var_r28 = arg0->data;
     for (var_r29 = var_r30 = 0; var_r30 < arg0->sizeY; var_r30++) {
@@ -1450,7 +1470,8 @@ static BOOL ScratchTicketCheckDone(ANIMBMP *arg0)
     }
 }
 
-static u16 TicketGetPixel(u16 arg0, u16 arg1, u16 arg2)
+static u16
+TicketGetPixel(u16 arg0, u16 arg1, u16 arg2)
 {
     u16 var_r31;
     u16 var_r30;
@@ -1464,7 +1485,8 @@ static u16 TicketGetPixel(u16 arg0, u16 arg1, u16 arg2)
     return var_r29 + (var_r28 << 2) + ((var_r31 + var_r30 * (arg0 >> 2)) << 4);
 }
 
-static s32 TicketUpdate(ANIMBMP *arg0, Vec *arg1, s32 arg2)
+static s32
+TicketUpdate(ANIMBMP* arg0, Vec* arg1, s32 arg2)
 {
     Vec sp48;
     Vec sp3C;
@@ -1474,8 +1496,8 @@ static s32 TicketUpdate(ANIMBMP *arg0, Vec *arg1, s32 arg2)
     s16 var_r17;
     s32 var_r21;
     s32 var_r20;
-    s8 *temp_r19;
-    s16 *sp38;
+    s8* temp_r19;
+    s16* sp38;
     s32 sp34;
     s16 sp26;
     s16 sp24;
@@ -1564,7 +1586,8 @@ static s32 TicketUpdate(ANIMBMP *arg0, Vec *arg1, s32 arg2)
     return 0;
 }
 
-static s32 ExecCoinPrizeInlineFunc(void)
+static s32
+ExecCoinPrizeInlineFunc(void)
 {
     s32 i;
 
@@ -1576,7 +1599,8 @@ static s32 ExecCoinPrizeInlineFunc(void)
     return -1;
 }
 
-static void ExecCoinPrize(void)
+static void
+ExecCoinPrize(void)
 {
     Vec sp64[10];
     Vec sp8;
@@ -1657,7 +1681,8 @@ static void ExecCoinPrize(void)
     }
 }
 
-static void ExecItemPrize(void)
+static void
+ExecItemPrize(void)
 {
     Vec sp20;
     Vec sp14;
@@ -1668,7 +1693,7 @@ static void ExecItemPrize(void)
     s32 temp_r26;
     s32 var_r28;
     s32 temp_r29;
-    s16 *var_r31;
+    s16* var_r31;
     s16 i;
     s32 spC[2] = { DATA_MAKE_NUM(DATADIR_BOARD, 111), DATA_MAKE_NUM(DATADIR_BOARD, 112) };
     s8 sp8[2] = { 2, 3 };
@@ -1677,7 +1702,18 @@ static void ExecItemPrize(void)
     var_r28 = (BoardRandFloat() < 0.5f) ? 1 : 0;
     memset(coinMdl, 0, sizeof(coinMdl));
     var_r31 = &coinMdl[0];
-    *var_r31 = BoardModelCreate(spC[var_r28], NULL, 0);
+    temp_r26 = OrbItemConvert(sp8[var_r28]); /* MP7 items: show the orb handed over */
+    if (ORB_ITEM_IS_ORB(temp_r26)) {
+        *var_r31 = Orb7MdlCreate(ORB_OF_ITEM(temp_r26));
+        sp8[var_r28] = temp_r26;
+    }
+    else if (ITEM3_ITEM_IS(temp_r26)) {
+        *var_r31 = BoardModelCreate(spC[var_r28], NULL, 0); /* MP3 items: MP4's prize model, the MP3 item handed over */
+        sp8[var_r28] = temp_r26;
+    }
+    else {
+        *var_r31 = BoardModelCreate(spC[var_r28], NULL, 0);
+    }
     var_f30 = BoardPlayerRotYGet(temp_r29);
     BoardModelRotYSet(*var_r31, var_f30);
     BoardModelScaleSet(*var_r31, 1.0f, 1.0f, 1.0f);
@@ -1719,13 +1755,19 @@ static void ExecItemPrize(void)
         HuPrcVSleep();
     }
     HuAudFXStop(temp_r26);
-    BoardModelKill(*var_r31);
+    if (ORB_ITEM_IS_ORB(sp8[var_r28])) {
+        Orb7MdlKill(*var_r31); /* lets go of the shared orb border model too */
+    }
+    else {
+        BoardModelKill(*var_r31);
+    }
     *var_r31 = -1;
     BoardPlayerItemAdd(GWSystem.player_curr, sp8[var_r28]);
     omVibrate(GWSystem.player_curr, 12, 6, 6);
 }
 
-static void KillCoin(void)
+static void
+KillCoin(void)
 {
     s32 i;
 
@@ -1735,7 +1777,8 @@ static void KillCoin(void)
     }
 }
 
-static void ExecPrize(void)
+static void
+ExecPrize(void)
 {
     Vec sp14;
     Vec sp8;
@@ -1763,6 +1806,9 @@ static void ExecPrize(void)
         if (GWPlayer[GWSystem.player_curr].items[i] != -1) {
             var_r24++;
         }
+    }
+    if (BoardItemFull(GWSystem.player_curr)) {
+        var_r24 = 3; /* MP2 items: one item at a time; MP1 items: none (item2.c), the item prize is passed over */
     }
     var_r31 = currPrize;
     if (var_r31 == 0) {
@@ -1890,7 +1936,8 @@ static void ExecPrize(void)
     }
 }
 
-static void ExecLose(s32 arg0)
+static void
+ExecLose(s32 arg0)
 {
     s32 temp_r30;
 
@@ -1903,7 +1950,8 @@ static void ExecLose(s32 arg0)
     }
 }
 
-static void CreateLotteryWin(s32 arg0)
+static void
+CreateLotteryWin(s32 arg0)
 {
     float sp8[2];
     float temp_f30;
@@ -1930,7 +1978,8 @@ static void CreateLotteryWin(s32 arg0)
     HuWinMesSet(lotteryInstWin, var_r31);
 }
 
-static void KillLotteryWin(void)
+static void
+KillLotteryWin(void)
 {
     if (lotteryInstWin != -1) {
         HuWinKill(lotteryInstWin);
@@ -1938,7 +1987,8 @@ static void KillLotteryWin(void)
     }
 }
 
-void BoardLotteryTutorialExec(void)
+void
+BoardLotteryTutorialExec(void)
 {
     Vec sp38;
     Vec sp2C;
@@ -1978,7 +2028,7 @@ void BoardLotteryTutorialExec(void)
     }
     BoardModelMotionShiftSet(BoardLotteryHostGet(), lotteryMot[3], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
     HuPrcSleep(10);
-    while (!BoardModelMotionEndCheck(BoardShopHostGet())) {
+    while (!BoardModelMotionEndCheck(BoardLotteryHostGet())) {
         HuPrcVSleep();
     }
     BoardModelMotionShiftSet(BoardLotteryHostGet(), lotteryMot[0], 0.0f, 10.0f, HU3D_MOTATTR_LOOP);

@@ -49,6 +49,8 @@ void fn_1_596C(void);
 s32 fn_1_59F4(s32);
 s32 fn_1_5AA8(s32 arg0, float arg1);
 s32 fn_1_60F0(void);
+void M420PumpLift(s32 n, s32 total);
+s16 M420PumpMdl(void);
 void fn_1_6268(void);
 void fn_1_636C(void);
 void fn_1_63EC(void);
@@ -64,5 +66,14 @@ M420DllPlayerStruct *fn_1_1B8C(s32, s32);
 void fn_1_1E14(M420DllPlayerStruct *);
 
 extern Process *lbl_1_bss_4;
+
+/* v17z29: Fish n' Drips in Bowser Mode. Bowser is the solo side (slot 0,
+ * a 5th player made with player index 4) and all 4 heroes are the team
+ * (slots 1-4). Bowser presses 8 buttons per pump, each hero 1. */
+extern s32 m420Bowser;
+#define M420_BOWSER_PLAYER 4
+#define M420_SLOTS (m420Bowser ? 5 : 4)
+#define M420_LAST (m420Bowser ? 4 : 3)
+s32 M420Role(s32 slot); /* 0 solo, 1 first of the team, 2 middle, 3 last */
 
 #endif

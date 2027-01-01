@@ -1,35 +1,65 @@
 #include "game/memory.h"
+#include "game/armem.h"
 #include "game/init.h"
 #include "dolphin/os.h"
 
+#ifdef TARGET_PC
+extern void *PpcArenaAllocHeap(u32 size);
+static u32 HeapSizeTbl[HEAP_MAX] = {
+    0x01000000, /* HEAP_SYSTEM / HEAP_HEAP:  16 MB */
+    0x00800000, /* HEAP_MUSIC  / HEAP_SOUND:  8 MB */
+    0x04000000, /* HEAP_DATA   / HEAP_MODEL: 64 MB */
+    0x02000000, /* HEAP_DVD:                 32 MB */
+    0x01000000  /* HEAP_MISC   / HEAP_SPACE: 16 MB */
+};
+#else
 static u32 HeapSizeTbl[HEAP_MAX] = { 0x240000, 0x140000, 0xA80000, 0x580000, 0 };
+#endif
 static void *HeapTbl[HEAP_MAX];
 
 void HuMemInitAll(void)
 {
     s32 i;
     void *ptr;
-    u32 free_size;
-    for(i=0; i<4; i++) {
 #ifdef TARGET_PC
-        HeapSizeTbl[i] *= 4;
-#endif
+    for (i = 0; i < HEAP_MAX; i++) {
+        ptr = PpcArenaAllocHeap(HeapSizeTbl[i]);
+        if (ptr == NULL) {
+            OSReport("HuMem> Failed PpcArenaAllocHeap Size:%u\n", HeapSizeTbl[i]);
+            return;
+        }
+        HeapTbl[i] = HuMemInit(ptr, HeapSizeTbl[i]);
+    }
+    OSReport("HuMem> PC unified arena heaps initialized (model=%uMB, dvd=%uMB)\n",
+             HeapSizeTbl[HEAP_MODEL] >> 20, HeapSizeTbl[HEAP_DVD] >> 20);
+#else
+    u32 free_size;
+    for (i = 0; i < 4; i++) {
         ptr = OSAlloc(HeapSizeTbl[i]);
-        if(ptr == NULL) {
+        if (ptr == NULL) {
             OSReport("HuMem> Failed OSAlloc Size:%d\n", HeapSizeTbl[i]);
             return;
         }
         HeapTbl[i] = HuMemInit(ptr, HeapSizeTbl[i]);
     }
     free_size = OSCheckHeap(currentHeapHandle);
-    OSReport("HuMem> left memory space %dKB(%d)\n", free_size/1024, free_size);
     ptr = OSAlloc(free_size);
-    if(ptr == NULL) {
-        OSReport("HuMem> Failed OSAlloc left space\n");
+    if (ptr == NULL) {
         return;
     }
     HeapTbl[4] = HuMemInit(ptr, free_size);
     HeapSizeTbl[4] = free_size;
+#endif
+}
+
+void HuMemHeapCheckAll(const char *tag)
+{
+    (void)tag;
+}
+
+void HuMemReport(const char *tag)
+{
+    (void)tag;
 }
 
 void *HuMemInit(void *ptr, size_t size)
@@ -37,7 +67,7 @@ void *HuMemInit(void *ptr, size_t size)
     return HuMemHeapInit(ptr, size);
 }
 
-void HuMemDCFlushAll()
+void HuMemDCFlushAll(void)
 {
     HuMemDCFlush(2);
     HuMemDCFlush(0);
@@ -50,55 +80,27 @@ void HuMemDCFlush(HeapID heap)
 
 void *HuMemDirectMalloc(HeapID heap, size_t size)
 {
-#ifdef TARGET_PC
     u32 retaddr = 0;
-#else
-    register u32 retaddr;
-    asm {
-        mflr retaddr
-    }
-#endif
-    size = (size + 31) & ~0x1F;
+    size = (size + 31) & ~(size_t)0x1F;
     return HuMemMemoryAlloc(HeapTbl[heap], size, retaddr);
 }
 
 void *HuMemDirectMallocNum(HeapID heap, size_t size, uintptr_t num)
 {
-#ifdef TARGET_PC
     u32 retaddr = 0;
-#else
-    register u32 retaddr;
-    asm {
-        mflr retaddr
-    }
-#endif
-    size = (size + 31) & ~0x1F;
+    size = (size + 31) & ~(size_t)0x1F;
     return HuMemMemoryAllocNum(HeapTbl[heap], size, num, retaddr);
 }
 
 void HuMemDirectFree(void *ptr)
 {
-#ifdef TARGET_PC
     u32 retaddr = 0;
-#else
-    register u32 retaddr;
-    asm {
-        mflr retaddr
-    }
-#endif
     HuMemMemoryFree(ptr, retaddr);
 }
 
 void HuMemDirectFreeNum(HeapID heap, uintptr_t num)
 {
-#ifdef TARGET_PC
     u32 retaddr = 0;
-#else
-    register u32 retaddr;
-    asm {
-        mflr retaddr
-    }
-#endif
     HuMemMemoryFreeNum(HeapTbl[heap], num, retaddr);
 }
 

@@ -37,8 +37,9 @@ void WipeExecAlways(void);
 void WipeCreate(s16 mode, s16 type, s16 duration);
 void WipeColorSet(u8 r, u8 g, u8 b);
 u8 WipeStatGet(void);
+void WipeLoadingSet(s32 active, const char *label);
 
 SHARED_SYM extern WipeState wipeData;
-extern BOOL wipeFadeInF;
+SHARED_SYM extern BOOL wipeFadeInF;
 
 #endif

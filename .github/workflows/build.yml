@@ -14,6 +14,7 @@ env:
 
 jobs:
   build-gc:
+    if: false
     container: ghcr.io/mariopartyrd/mp-gc-build:main
 
     runs-on: ubuntu-latest

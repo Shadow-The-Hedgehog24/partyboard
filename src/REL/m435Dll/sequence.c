@@ -1,4 +1,5 @@
 #include "REL/m435Dll.h"
+#include "game/hsfload.h"
 #include "game/hu3d.h"
 
 #include "ext_math.h"
@@ -470,8 +471,32 @@ float fn_1_19CC0(s32 arg0, s32 arg1) {
     return sqrtf(spC.x * spC.x + spC.z * spC.z);
 }
 
-void fn_1_19E50(omObjData* arg0) {
+static HSFOBJECT* M435FindObjQuiet(s16 mdlId, char* objName) {
+    char targetName[0x100];
+    HSFDATA* hsf;
+    HSFOBJECT* obj;
+    s16 i;
+
+    if (mdlId < 0 || mdlId >= HU3D_MODEL_MAX || objName == NULL || objName[0] == '\0') {
+        return NULL;
+    }
+    hsf = Hu3DData[mdlId].hsf;
+    if (hsf == NULL) {
+        return NULL;
+    }
+    strcpy(targetName, MakeObjectName(objName));
+    obj = hsf->object;
+    for (i = 0; i < hsf->objectNum; i++, obj++) {
+        if (strcmp(targetName, obj->name) == 0) {
+            return obj;
+        }
+    }
+    return NULL;
+}
+
+void fn_1_19E50(OMOBJ* arg0) {
     StructFn19894* temp_r31;
+    HSFOBJECT* obj;
     float var_f30;
     float var_f27;
     float var_f28;
@@ -487,11 +512,16 @@ void fn_1_19E50(omObjData* arg0) {
         if (temp_r31->unk04 == 0 || temp_r31->unk04 == 10) {
             temp_r31->unk04 = 10;
             temp_r31->unk47C = fn_1_15294(temp_r31->unk47C, 0.0f, 5.0f);
-            Hu3DMotionForceSet(temp_r31->unk08, temp_r31->unk10, temp_r31->unk468, temp_r31->unk47C);
+            obj = M435FindObjQuiet((s16)temp_r31->unk08, temp_r31->unk10);
+            if (obj != NULL) {
+                Hu3DMotionForceSet(temp_r31->unk08, temp_r31->unk10, temp_r31->unk468, temp_r31->unk47C);
+            }
             if (temp_r31->unk410++ >= 10) {
                 temp_r31->unk410 = 0;
                 temp_r31->unk04 = 11;
-                Hu3DMotionNoMotReset(temp_r31->unk08, temp_r31->unk10, temp_r31->unk468);
+                if (obj != NULL && obj->constData != NULL) {
+                    Hu3DMotionNoMotReset(temp_r31->unk08, temp_r31->unk10, temp_r31->unk468);
+                }
             }
             return;
         }
@@ -517,7 +547,9 @@ void fn_1_19E50(omObjData* arg0) {
             }
             temp_r31->unk47C = fn_1_15294(temp_r31->unk47C, var_f27, temp_r31->unk470);
         }
-        Hu3DMotionForceSet(temp_r31->unk08, temp_r31->unk10, temp_r31->unk468, temp_r31->unk47C);
+        if (M435FindObjQuiet((s16)temp_r31->unk08, temp_r31->unk10) != NULL) {
+            Hu3DMotionForceSet(temp_r31->unk08, temp_r31->unk10, temp_r31->unk468, temp_r31->unk47C);
+        }
     }
 }
 

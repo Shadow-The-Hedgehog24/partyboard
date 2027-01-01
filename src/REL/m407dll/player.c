@@ -10,6 +10,7 @@
 #include "ext_math.h"
 
 #include "REL/m407dll.h"
+#include "game/bowser_mode.h"
 
 typedef struct unkDominationData {
     u8 unk_00;
@@ -161,7 +162,7 @@ ObjFuncs lbl_1_data_15C[] = { fn_1_A88, fn_1_A8C, fn_1_C58, fn_1_CF4, fn_1_DB4, 
 
 u8 lbl_1_data_184[4][2] = { { 0x3C, 0x0F }, { 0x50, 0x0F }, { 0x64, 0x14 }, { 0x78, 0x14 } };
 
-inline void SetDominationDataStuff(omObjData *arg0, s32 val0, s32 val1)
+static inline void SetDominationDataStuff(omObjData *arg0, s32 val0, s32 val1)
 {
     unkDominationData *temp_r29 = arg0->data;
     temp_r29->unk_1C = val0;
@@ -170,7 +171,9 @@ inline void SetDominationDataStuff(omObjData *arg0, s32 val0, s32 val1)
 
 void ObjectSetup(void)
 {
-    lbl_1_bss_0[0] = omInitObjMan(0x2F8, 0x2000);
+    m407Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 407;
+    m407Lanes = m407Bowser ? 5 : 4;
+    lbl_1_bss_0[0] = omInitObjMan(m407Bowser ? 0x3C0 : 0x2F8, 0x2000); /* v17z35: 161 more Whomps for Bowser */
     omGameSysInit(lbl_1_bss_0[0]);
     fn_1_4980(lbl_1_bss_0[0]);
 }
@@ -358,10 +361,10 @@ void fn_1_64C(omObjData *arg0)
     Hu3DModelShadowSet(arg0->model[0]);
     Hu3DModelShadowSet(arg0->model[1]);
     CharMotionDataClose(temp_r31->unk_01);
-    CharMotionSet(temp_r31->unk_01, arg0->motion[1]);
-    Hu3DModelAttrSet(arg0->model[0], HU3D_MOTATTR_LOOP);
-    Hu3DModelHookSet(arg0->model[0], lbl_1_data_13C[temp_r31->unk_01], arg0->model[1]);
-    temp_r31->unk_10 = (600.0f - (400.0f * temp_r29));
+    CharMotionSet(temp_r31->unk_01, arg0->mtnId[1]);
+    Hu3DModelAttrSet(arg0->mdlId[0], HU3D_MOTATTR_LOOP);
+    Hu3DModelHookSet(arg0->mdlId[0], lbl_1_data_13C[temp_r31->unk_01], arg0->mdlId[1]);
+    temp_r31->unk_10 = M407LaneX(temp_r29);
     temp_r31->unk_14 = 0.0f;
     temp_r31->unk_18 = -500.0f;
     SetDominationDataStuff(arg0, 0, 0);
@@ -411,8 +414,8 @@ void fn_1_A8C(omObjData *arg0)
     }
 
     if (var_r29 != 0) {
-        CharMotionShiftSet(temp_r31->unk_01, arg0->motion[2], 0.0f, 0.0f, HU3D_MOTATTR_NONE);
-        fn_1_4544(4, 0x10, 600.0f - (400.0f * temp_r31->unk_00), -20.0f, -450.0f);
+        CharMotionShiftSet(temp_r31->unk_01, arg0->mtnId[2], 0.0f, 0.0f, HU3D_MOTATTR_NONE);
+        fn_1_4544(4, 0x10, M407LaneX(temp_r31->unk_00), -20.0f, -450.0f);
         fn_1_26CC(temp_r31->unk_00);
         temp_r31->unk_34 = 1;
         return;

@@ -179,7 +179,7 @@ static void fn_1_E88(void)
         var_r28++;
     }
 #if VERSION_NTSC
-    temp_r3 = HuWinExCreateStyled(-10000.0f, 32.0f, 316, 40, -1, 0);
+    lbl_1_bss_2 = temp_r3 = HuWinExCreateStyled(-10000.0f, 32.0f, 316, 40, -1, 0);
     HuWinExAnimIn(temp_r3);
     HuWinAttrSet(temp_r3, 0x800);
     HuWinMesSpeedSet(temp_r3, 0);
@@ -327,19 +327,21 @@ static s32 fn_1_11B0(s16 arg0, s16 arg1)
     temp_r30->key_auto = (VERSION_PAL) ? 0x460 : 0x60;
     HuWinMesSet(lbl_1_data_410, temp_r28);
     var_r29 = MessData_MesPtrGet(messDataPtr, temp_r28);
-    while (*var_r29 != 0) {
-        if (*var_r29 == 0xF) {
-            var_r27 = 1;
-        }
+    if (var_r29 != NULL) {
+        while (*var_r29 != 0) {
+            if (*var_r29 == 0xF) {
+                var_r27 = 1;
+            }
 
 #if VERSION_PAL
-        if (*var_r29 == 0xFF) {
+            if (*var_r29 == 0xFF) {
 #else
-        if (*var_r29 == 0) {
+            if (*var_r29 == 0) {
 #endif
-            var_r26 = 1;
+                var_r26 = 1;
+            }
+            var_r29++;
         }
-        var_r29++;
     }
     if (var_r27 != 0) {
         HuWinMesWait(lbl_1_data_410);

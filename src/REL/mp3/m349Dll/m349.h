@@ -1,0 +1,15 @@
+/* MP3 port: Vine With Me (Mario Party 3 overlay 0x31, duel). */
+#ifndef M349_H
+#define M349_H
+
+#include "mp3/mp3game.h"
+#include "game/data.h"
+
+/* data/m349.bin (tools/make_m3mg.py), list order = Mp3ModelDataNum index */
+#define M349_MP3_DATA \
+    0x520000, 0x520001, 0x520002, 0x520003, 0x520006, 0x520007, 0x520008, 0x000008, 0x520004, 0x520005, \
+    0x52000D, 0x52000C, 0x520009, 0x52000A, 0x52000B, 0x52000E, \
+    0x210008, 0x210009, 0x21000A, 0x21000B, 0x21000C, 0x21000D, 0x21000E, 0x21000F, \
+    0x52000F, 0x520010, 0x520011
+
+#endif

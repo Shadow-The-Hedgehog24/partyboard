@@ -252,7 +252,8 @@ void fn_1_12B10(void)
     fn_1_BE8(16);
     while (1) {
         fn_1_BC8();
-        if (Hu3DMotionTimeGet(lbl_1_bss_798.unk00->model[1]) >= 20) {
+        if (Hu3DMotionTimeGet(lbl_1_bss_798.unk00->mdlId[1]) >= 20
+            || Hu3DMotionEndCheck(lbl_1_bss_798.unk00->mdlId[1])) {
             break;
         }
     }
@@ -361,7 +362,8 @@ void fn_1_13264(void)
     fn_1_BE8(10);
     while (1) {
         fn_1_BC8();
-        if (Hu3DMotionTimeGet(lbl_1_bss_798.unk00->model[1]) >= 30) {
+        if (Hu3DMotionTimeGet(lbl_1_bss_798.unk00->mdlId[1]) >= 30
+            || Hu3DMotionEndCheck(lbl_1_bss_798.unk00->mdlId[1])) {
             break;
         }
     }

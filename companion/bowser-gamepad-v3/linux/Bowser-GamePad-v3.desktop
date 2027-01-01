@@ -1,0 +1,11 @@
+#!/usr/bin/env xdg-open
+[Desktop Entry]
+Type=Application
+Name=Bowser GamePad v3 (Live 3D View)
+Comment=Ultimate Mario Party 4 - Bowser GamePad v3 Live 3D Board & Secret-Safe Host Panel
+Exec=/run/media/deck/Games1/ultimate-mp4-handoff/bowser-companion-v3-gamepad/linux/launch-linux.sh
+Icon=/run/media/deck/Games1/ultimate-mp4-handoff/bowser-companion-v3-gamepad/assets/bowser_icon.png
+Path=/run/media/deck/Games1/ultimate-mp4-handoff/bowser-companion-v3-gamepad
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true

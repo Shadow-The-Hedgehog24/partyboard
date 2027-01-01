@@ -14,6 +14,36 @@
 #include "game/wipe.h"
 #include "math.h"
 #include "version.h"
+#include "game/bowser_mode.h"
+
+/* Bowser Mode (v17): all 4 heroes play. Each time a snowman throws, it
+ * throws at the hero Bowser picked in the companion app (mg_plan[0] = hero
+ * 0-3, 255 = random as normal). A hero who is already out is skipped the
+ * normal way. */
+static s32 m412Bowser;
+
+/* v17z92 (Kyle: "Bowser should drop in and celebrate a victory once
+ * everyone is frozen, pick an empty spot on the rink and zoom the camera
+ * to him"). Bowser is not in this game at all until then: the volleyball
+ * Bowser (m433 file 97, his files read one by one as in the other games)
+ * is loaded hidden at the start, with a mirrored copy for the ice, like
+ * every skater and snowman has. */
+#define M412_BOWSER_SCALE 1.3f     /* heroes are 1.0; a guess */
+#define M412_BOWSER_DROP_Y 1500.0f /* he falls from this high */
+#define M412_BOWSER_DROP_FRAMES 45
+#define M412_BOWSER_RING 300.0f    /* the places tried around the middle (the heroes start at 400) */
+#define M412_BOWSER_MID 60.0f      /* how much closer to a hero the middle may be and still win */
+#define M412_CAM_BACK 850.0f       /* the camera ends this far from him, on the side it already is */
+#define M412_CAM_UP 520.0f         /* and this high */
+#define M412_CAM_LOOK 170.0f       /* looking at this height on him */
+#define M412_QUAKE_FRAMES 20
+static s16 m412BowserMdl = -1;
+static s16 m412BowserRef = -1; /* his reflection in the ice */
+static s16 m412BowserMot[3];   /* idle, jump, win */
+static Vec m412BowserPos;
+static Vec m412CamPos;
+static Vec m412CamTgt;
+static void M412BowserCreate(void);
 
 // bss
 s16 lbl_1_bss_7A0;
@@ -64,6 +94,7 @@ void ObjectSetup(void)
     f32 temp_f29;
     f32 temp_f31;
 
+    m412Bowser = BowserModeMGTake(BOWSER_MG_HAZARD);
     lbl_1_bss_274 = omInitObjMan(0x32, 0x2000);
     omGameSysInit(lbl_1_bss_274);
     Hu3DCameraCreate(1);
@@ -482,6 +513,9 @@ void fn_1_8BC(void)
     Hu3DParticleScaleSet(var_r29, 0.0f);
     Hu3DParticleHookSet(var_r29, fn_1_AA88);
     HuDataDirClose(DATADIR_EFFECT);
+    if (m412Bowser) {
+        M412BowserCreate();
+    }
     HuPrcChildCreate(fn_1_B160, 0x1000, 0x1000, 0, HuPrcCurrentGet());
 }
 
@@ -624,6 +658,9 @@ void fn_1_2064(void)
                     }
                 }
                 HuAudFXPlay(0x585);
+                if (m412Bowser && temp_r29->unk30 != 3) {
+                    BowserModeHeroOut(temp_r29->unk24); /* v17z10: first out pays Loser's Penalty */
+                }
                 temp_r29->unk30 = 3;
                 temp_r31->unk8 = 1;
             }
@@ -805,6 +842,9 @@ loop_10:
         goto loop_10;
     }
     var_r26 = frandmod(4);
+    if (m412Bowser) {
+        var_r26 = BowserModeLive(0, var_r26) & 3; /* Bowser's target */
+    }
     if (lbl_1_bss_4D4[var_r26].unk30 == 3) {
         for (var_r23 = 3; var_r23 != 0; var_r23--) {
             var_r26++;
@@ -999,6 +1039,9 @@ loop_1:
     }
     HuPrcSleep(0xA);
     var_r26 = frandmod(4);
+    if (m412Bowser) {
+        var_r26 = BowserModeLive(0, var_r26) & 3; /* Bowser's target */
+    }
     if (lbl_1_bss_4D4[var_r26].unk30 == 3) {
         for (var_r25 = 3; var_r25 != 0; var_r25--) {
             var_r26 += 1;
@@ -2069,6 +2112,188 @@ void fn_1_B160(void)
     }
 }
 
+/* ---- v17z92: Bowser's drop-in when all four heroes are frozen ---- */
+static void M412BowserCreate(void)
+{
+    static const s32 motFile[3] = {
+        DATA_MAKE_NUM(DATADIR_M433, 0x67), /* idle */
+        DATA_MAKE_NUM(DATADIR_M433, 0xAF), /* the spike jump: his fall */
+        DATA_MAKE_NUM(DATADIR_M433, 0xBB), /* match won */
+    };
+    void *data;
+    s32 i;
+
+    m412BowserMdl = m412BowserRef = -1;
+    data = HuDataReadNumHeapShortForce(DATA_MAKE_NUM(DATADIR_M433, 97), HU_MEMNUM_OVL, HEAP_MODEL);
+    if (data == NULL) {
+        return;
+    }
+    m412BowserMdl = Hu3DModelCreate(data);
+    if (m412BowserMdl == -1) {
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        data = HuDataReadNumHeapShortForce(motFile[i], HU_MEMNUM_OVL, HEAP_MODEL);
+        m412BowserMot[i] = (data != NULL) ? Hu3DJointMotion(m412BowserMdl, data) : -1;
+    }
+    if (m412BowserMot[0] == -1) {
+        Hu3DModelAttrSet(m412BowserMdl, HU3D_ATTR_DISPOFF);
+        m412BowserMdl = -1; /* no idle: he stays out rather than risk a crash */
+        return;
+    }
+    for (i = 1; i < 3; i++) {
+        if (m412BowserMot[i] == -1) {
+            m412BowserMot[i] = m412BowserMot[0];
+        }
+    }
+    Hu3DMotionSet(m412BowserMdl, m412BowserMot[0]);
+    Hu3DModelAttrSet(m412BowserMdl, HU3D_MOTATTR_LOOP);
+    Hu3DModelLayerSet(m412BowserMdl, 1);
+    Hu3DModelScaleSet(m412BowserMdl, M412_BOWSER_SCALE, M412_BOWSER_SCALE, M412_BOWSER_SCALE);
+    Hu3DModelShadowSet(m412BowserMdl);
+    Hu3DModelShadowDispOff(m412BowserMdl);
+    Hu3DModelAttrSet(m412BowserMdl, HU3D_ATTR_DISPOFF);
+    /* the copy under the ice, as the snowmen have theirs */
+    m412BowserRef = Hu3DModelLink(m412BowserMdl);
+    if (m412BowserRef != -1) {
+        Hu3DModelScaleSet(m412BowserRef, M412_BOWSER_SCALE, -M412_BOWSER_SCALE, M412_BOWSER_SCALE);
+        Hu3DModelLayerSet(m412BowserRef, 0);
+        Hu3DModelShadowReset(m412BowserRef);
+        Hu3DMotionSet(m412BowserRef, m412BowserMot[0]);
+        Hu3DModelAttrSet(m412BowserRef, HU3D_MOTATTR_LOOP);
+        Hu3DModelAttrSet(m412BowserRef, HU3D_ATTR_DISPOFF | HU3D_ATTR_CULL_FRONT);
+    }
+}
+
+static void M412BowserMotion(s32 n, float start, u32 attr)
+{
+    Hu3DMotionShiftSet(m412BowserMdl, m412BowserMot[n], start, 6.0f, attr);
+    if (m412BowserRef != -1) {
+        Hu3DMotionShiftSet(m412BowserRef, m412BowserMot[n], start, 6.0f, attr);
+    }
+}
+
+static void M412BowserPlace(float y, float yaw)
+{
+    Hu3DModelPosSet(m412BowserMdl, m412BowserPos.x, y, m412BowserPos.z);
+    Hu3DModelRotSet(m412BowserMdl, 0.0f, yaw, 0.0f);
+    if (m412BowserRef != -1) {
+        Hu3DModelPosSet(m412BowserRef, m412BowserPos.x, -y, m412BowserPos.z);
+        Hu3DModelRotSet(m412BowserRef, 0.0f, yaw, 0.0f);
+    }
+}
+
+/* He falls onto the emptiest part of the rink while the camera comes in on
+ * the spot. Returns when he has landed. */
+static void M412BowserDrop(void)
+{
+    HU3DCAMERA *camera = &Hu3DCamera[0];
+    Vec pos0, tgt0, up0, pos1, tgt1;
+    float best, d, dx, dz, x, z, t, e, yaw, len;
+    s32 i, j;
+
+    if (m412BowserMdl == -1) {
+        return;
+    }
+    /* the middle, or one of 8 places around it: the one farthest from the
+     * nearest frozen hero */
+    best = -1.0f;
+    for (i = 0; i < 9; i++) {
+        x = z = 0.0f;
+        if (i > 0) {
+            x = M412_BOWSER_RING * sind(lbl_1_bss_778 + (45.0f * i));
+            z = M412_BOWSER_RING * cosd(lbl_1_bss_778 + (45.0f * i));
+        }
+        d = 100000.0f;
+        for (j = 0; j < 4; j++) {
+            dx = lbl_1_bss_4D4[j].unk40.x - x;
+            dz = lbl_1_bss_4D4[j].unk40.z - z;
+            len = sqrtf((dx * dx) + (dz * dz));
+            if (len < d) {
+                d = len;
+            }
+        }
+        if (i == 0) {
+            d += M412_BOWSER_MID;
+        }
+        if (d > best) {
+            best = d;
+            m412BowserPos.x = x;
+            m412BowserPos.y = 0.0f;
+            m412BowserPos.z = z;
+        }
+    }
+    /* the game's camera is a recorded move, parked on its last frame: let
+     * go of it and glide from where it is */
+    Hu3DCameraMotionOff(lbl_1_bss_79E);
+    pos0 = camera->pos;
+    tgt0 = camera->target;
+    up0 = camera->up;
+    dx = pos0.x - tgt0.x;
+    dz = pos0.z - tgt0.z;
+    len = sqrtf((dx * dx) + (dz * dz));
+    if (len < 1.0f) {
+        dx = 0.0f;
+        dz = 1.0f;
+        len = 1.0f;
+    }
+    dx /= len;
+    dz /= len;
+    yaw = atan2d(dx, dz); /* he faces the camera */
+    tgt1.x = m412BowserPos.x;
+    tgt1.y = M412_CAM_LOOK;
+    tgt1.z = m412BowserPos.z;
+    pos1.x = tgt1.x + (dx * M412_CAM_BACK);
+    pos1.y = M412_CAM_UP;
+    pos1.z = tgt1.z + (dz * M412_CAM_BACK);
+    m412CamPos = pos1;
+    m412CamTgt = tgt1;
+
+    M412BowserPlace(M412_BOWSER_DROP_Y, yaw);
+    M412BowserMotion(1, 22.0f, HU3D_MOTATTR_NONE);
+    Hu3DModelAttrReset(m412BowserMdl, HU3D_ATTR_DISPOFF);
+    Hu3DModelShadowDispOn(m412BowserMdl);
+    if (m412BowserRef != -1) {
+        Hu3DModelAttrReset(m412BowserRef, HU3D_ATTR_DISPOFF);
+    }
+    HuAudFXPlay(BOWSER_SE_ROAR);
+    for (i = 1; i <= M412_BOWSER_DROP_FRAMES; i++) {
+        t = (float)i / M412_BOWSER_DROP_FRAMES;
+        M412BowserPlace(M412_BOWSER_DROP_Y * (1.0f - (t * t)), yaw);
+        e = t * t * (3.0f - (2.0f * t));
+        Hu3DCameraPosSet(1, pos0.x + ((pos1.x - pos0.x) * e), pos0.y + ((pos1.y - pos0.y) * e), pos0.z + ((pos1.z - pos0.z) * e),
+            up0.x + ((0.0f - up0.x) * e), up0.y + ((1.0f - up0.y) * e), up0.z + ((0.0f - up0.z) * e),
+            tgt0.x + ((tgt1.x - tgt0.x) * e), tgt0.y + ((tgt1.y - tgt0.y) * e), tgt0.z + ((tgt1.z - tgt0.z) * e));
+        HuPrcVSleep();
+    }
+    /* down: the big snowball's crash, a rumble for everyone, and he laughs */
+    M412BowserPlace(0.0f, yaw);
+    HuAudFXPlay(0x58D);
+    for (i = 0; i < 4; i++) {
+        omVibrate(lbl_1_bss_4D4[i].unk24, 0xC, 6, 6);
+    }
+    M412BowserMotion(2, 0.0f, HU3D_MOTATTR_NONE);
+    HuAudFXPlay(BOWSER_SE_LAUGH);
+}
+
+/* the camera shakes for a moment after he lands */
+static void M412BowserQuake(void)
+{
+    float amp;
+    s32 i;
+
+    if (m412BowserMdl == -1) {
+        return;
+    }
+    for (i = 0; i < M412_QUAKE_FRAMES; i++) {
+        amp = 14.0f * (1.0f - ((float)i / M412_QUAKE_FRAMES));
+        Hu3DCameraPosSet(1, m412CamPos.x, m412CamPos.y + ((i & 1) ? amp : -amp), m412CamPos.z, 0.0f, 1.0f, 0.0f, m412CamTgt.x,
+            m412CamTgt.y + ((i & 1) ? amp : -amp), m412CamTgt.z);
+        HuPrcVSleep();
+    }
+    Hu3DCameraPosSet(1, m412CamPos.x, m412CamPos.y, m412CamPos.z, 0.0f, 1.0f, 0.0f, m412CamTgt.x, m412CamTgt.y, m412CamTgt.z);
+}
+
 void fn_1_B1C0(void)
 {
     s16 temp_r27;
@@ -2113,7 +2338,11 @@ void fn_1_B1C0(void)
                 var_r28++;
             }
         }
-        if ((var_r28 <= 1) || (var_r29 < REFRESH_RATE - 1))
+        if (m412Bowser) {
+            BowserModeLiveInfo(0, var_r29 / REFRESH_RATE);
+            BowserModeLiveInfo(3, var_r28);
+        }
+        if ((var_r28 <= (m412Bowser ? 0 : 1)) || (var_r29 < REFRESH_RATE - 1)) /* v17z11: Bowser must hit all 4 */
             break;
         MGSeqParamSet(temp_r27, 1, var_r29-- / REFRESH_RATE);
         lbl_1_bss_790++;
@@ -2147,6 +2376,12 @@ void fn_1_B1C0(void)
     if (var_r31 < 4) {
         HuAudSStreamPlay(1);
         temp_r30 = MGSeqCreate(5, 3, lbl_1_bss_780[0], lbl_1_bss_780[1], lbl_1_bss_780[2], lbl_1_bss_780[3]);
+    }
+    else if (m412Bowser) {
+        M412BowserDrop(); /* v17z92: he lands on the rink, then his banner */
+        HuAudSStreamPlay(1);
+        temp_r30 = MGSeqCreate(5, 3, 8, -1, -1, -1); /* v17z11: Bowser wins */
+        M412BowserQuake();
     }
     else {
         HuAudSStreamPlay(4);

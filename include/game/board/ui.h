@@ -1,5 +1,6 @@
 #ifndef _BOARD_UI_H
 #define _BOARD_UI_H
+#include "version.h"
 
 #include "game/sprite.h"
 
@@ -34,6 +35,6 @@ void BoardMakeRandomItem(void);
 void BoardItemGetDestPos(s32 arg0, Vec *arg1);
 void BoardItemStatusKill(s32 arg0);
 
-extern s8 boardItemUser;
+SHARED_SYM extern s8 boardItemUser;
 
 #endif

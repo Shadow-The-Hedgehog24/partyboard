@@ -11,6 +11,8 @@
 #include "game/pad.h"
 #include "game/printfunc.h"
 #include "game/wipe.h"
+#include "game/window.h"
+#include "game/bowser_mode.h"
 
 #include "game/frand.h"
 #include "version.h"
@@ -269,6 +271,197 @@ static const s32 lbl_1_rodata_124[0x63] = { 0x14, 0x13, 0x12, 0x11, 0x10, 0xF, 0
 
 static const s32 lbl_1_rodata_2B0[4] = {0x80000000, 0x40000000, 0x20000000, 0x10000000};
 
+/* ---- Bowser Mode (v17z22): Mushroom Medic as a 1v1 Bowser Battle ------
+ * Kyle: "Bowser picks the sick patient each round and the player tries to
+ * pick the right one." The caught hero plays the vanilla game (patients'
+ * pulses, find the odd one) and Bowser stands behind the patients. Before
+ * every round Bowser picks the sick patient (live slot 0, 0-4 left to right)
+ * and, as a trick, which pulse the sick one has (slot 1, the game's 5
+ * pulses), then locks in (slot 2 changes, or A on his controller). First to
+ * 3: the hero scores a cure for a right pick, Bowser scores for a wrong
+ * pick or when time runs out. Status for the app: info0 round, info1 pick+1
+ * | (pulse+1) << 4 (0 = random), info2 cures | Bowser points << 4, info3
+ * 1 Bowser picking, 2 hero picking, 3 over. */
+#define M459_TO_WIN 5 /* v17z27: Kyle wanted more than 3 rounds */
+#define M459_PICK_FRAMES (REFRESH_RATE * 8)
+#define M459_BOWSER_SCALE 0.7f /* v17z27: a bit smaller so he fits in front of the wall */
+#define M459_BOWSER_Z -240.0f /* v17z27: -420 was inside the back wall (Kyle) */
+/* v17z49 (Kyle: Bowser stood inside objects): he stands right of the row
+ * of patients (they sit at x -260 to 260), turned a little toward them */
+#define M459_BOWSER_X 400.0f
+#define M459_BOWSER_ROTY -20.0f
+static s32 m459Bowser;
+static s32 m459Cures;
+static s32 m459Fails;
+static s32 m459Round;
+static s32 m459Pick = -1;  /* sick patient 0-4, -1 random */
+static s32 m459Pulse = -1; /* sick patient's pulse 0-4, -1 random */
+static s16 m459BowserMdl = -1;
+static s16 m459BowserMot[3] = { -1, -1, -1 }; /* idle, laugh, fire */
+static s32 m459BowserMotCur;
+
+static void M459BowserMotion(s32 which)
+{
+    if (m459BowserMdl == -1 || m459BowserMot[which] == -1) {
+        return;
+    }
+    Hu3DMotionShiftSet(m459BowserMdl, m459BowserMot[which], 0.0f, 8.0f, which == 0 ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    m459BowserMotCur = which;
+}
+
+static void M459BowserProc(void)
+{
+    while (TRUE) {
+        if (m459BowserMotCur != 0 && Hu3DMotionEndCheck(m459BowserMdl)) {
+            M459BowserMotion(0);
+        }
+        HuPrcVSleep();
+    }
+}
+
+static void M459BowserCreate(void)
+{
+    /* DATADIR_BKOOPA 7 is Bowser as m418 loads him; motions 8 idle, 11
+     * laugh, 13 fire breath (same as the Quick Draw Bowser) */
+    m459BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m459BowserMdl == -1) {
+        return;
+    }
+    m459BowserMot[0] = Hu3DJointMotionFile(m459BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+    m459BowserMot[1] = Hu3DJointMotionFile(m459BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+    m459BowserMot[2] = Hu3DJointMotionFile(m459BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 13));
+    Hu3DMotionSet(m459BowserMdl, m459BowserMot[0]);
+    Hu3DModelAttrSet(m459BowserMdl, HU3D_MOTATTR_LOOP);
+    m459BowserMotCur = 0;
+    Hu3DModelPosSet(m459BowserMdl, M459_BOWSER_X, 0.0f, M459_BOWSER_Z);
+    Hu3DModelRotSet(m459BowserMdl, 0.0f, M459_BOWSER_ROTY, 0.0f);
+    Hu3DModelScaleSet(m459BowserMdl, M459_BOWSER_SCALE, M459_BOWSER_SCALE, M459_BOWSER_SCALE);
+    Hu3DModelShadowSet(m459BowserMdl);
+    HuPrcChildCreate(M459BowserProc, 0x100, 0x1000, 0, lbl_1_bss_6E4);
+}
+
+static void M459Info(s32 state)
+{
+    BowserModeLiveInfo(0, m459Round + 1);
+    BowserModeLiveInfo(1, (m459Pick + 1) | ((m459Pulse + 1) << 4));
+    BowserModeLiveInfo(2, m459Cures | (m459Fails << 4));
+    BowserModeLiveInfo(3, state);
+}
+
+/* a text box at the top of the TV (spaces are 0x10 in window text) */
+static s16 M459Text(const char *text)
+{
+    static char buf[200]; /* QA8: static, the window draws it a frame later */
+    float size[2];
+    s16 win;
+
+    BowserModeText(buf, text, sizeof(buf));
+    HuWinMesMaxSizeGet(1, size, PPC_MES_PTR(buf));
+    win = HuWinCreate(-10000.0f, 40.0f, size[0], size[1], 0);
+    HuWinMesSpeedSet(win, 0);
+    HuWinMesSet(win, PPC_MES_PTR(buf));
+    return win;
+}
+
+/* Bowser picks this round's sick patient (and pulse) */
+static void M459BowserChoose(void)
+{
+    BowserModeWork *work = &bowserModeWork;
+    s32 t, lock0, app0, app1, v, stkHeld = 1;
+    s16 win;
+
+    app0 = BowserModeLive(0, 0xFF);
+    app1 = BowserModeLive(1, 0xFF);
+    if (app0 < 5) {
+        m459Pick = app0;
+    }
+    if (app1 < 5) {
+        m459Pulse = app1;
+    }
+    M459Info(1);
+    if (!work->app_link && !BowserModePadFresh() && BowserModePadPort() < 0) {
+        m459Pick = m459Pulse = -1; /* QA3: not the last pick of a Bowser who has left, over and over */
+        return; /* nobody plays Bowser: the game picks at once */
+    }
+    win = M459Text("Bowser is picking the sick patient...\nStick: patient. A, B, X, Y, L, R: pulse.");
+    lock0 = BowserModeLive(2, 0xFF);
+    BowserModePadUpdate();
+    for (t = 0; t < M459_PICK_FRAMES; t++) {
+        BowserModePadUpdate();
+        v = BowserModeLive(0, 0xFF);
+        if (v != app0) {
+            app0 = v;
+            m459Pick = (v < 5) ? v : -1;
+        }
+        v = BowserModeLive(1, 0xFF);
+        if (v != app1) {
+            app1 = v;
+            m459Pulse = (v < 5) ? v : -1;
+        }
+        /* v17z49 (Kyle): the stick or D-pad left/right picks the patient
+         * (one step per push, stopping at the ends); A B X Y L R pick the
+         * pulse and lock in at once (A slow steady, B quick steady, X slow up
+         * quick down, Y strong slow, L strong quick, R a random pulse) */
+        if (bowserPadStkX > 40 || bowserPadStkX < -40) {
+            if (!stkHeld) {
+                bowserPadBtnDown |= (bowserPadStkX > 40) ? PAD_BUTTON_RIGHT : PAD_BUTTON_LEFT;
+            }
+            stkHeld = 1;
+        }
+        else {
+            stkHeld = 0;
+        }
+        if (bowserPadBtnDown & PAD_BUTTON_RIGHT) {
+            m459Pick = (m459Pick < 0) ? 0 : (m459Pick < 4 ? m459Pick + 1 : 4);
+        }
+        if (bowserPadBtnDown & PAD_BUTTON_LEFT) {
+            m459Pick = (m459Pick < 0) ? 4 : (m459Pick > 0 ? m459Pick - 1 : 0);
+        }
+        v = -2;
+        if (bowserPadBtnDown & PAD_BUTTON_A) {
+            v = 0;
+        }
+        else if (bowserPadBtnDown & PAD_BUTTON_B) {
+            v = 1;
+        }
+        else if (bowserPadBtnDown & PAD_BUTTON_X) {
+            v = 2;
+        }
+        else if (bowserPadBtnDown & PAD_BUTTON_Y) {
+            v = 3;
+        }
+        else if (bowserPadBtnDown & PAD_TRIGGER_L) {
+            v = 4;
+        }
+        else if (bowserPadBtnDown & PAD_TRIGGER_R) {
+            v = -1;
+        }
+        if (v > -2) {
+            m459Pulse = v;
+            M459Info(1);
+            break;
+        }
+        M459Info(1);
+        if (BowserModeLive(2, 0xFF) != lock0) {
+            /* the app's lock in: take its last picks too (sent just before) */
+            v = BowserModeLive(0, 0xFF);
+            if (v != app0) {
+                m459Pick = (v < 5) ? v : -1;
+            }
+            v = BowserModeLive(1, 0xFF);
+            if (v != app1) {
+                m459Pulse = (v < 5) ? v : -1;
+            }
+            break;
+        }
+        HuPrcVSleep();
+    }
+    HuWinKill(win);
+    M459BowserMotion(1); /* a laugh: he has picked */
+    HuAudFXPlay(BOWSER_SE_LAUGH);
+    HuPrcSleep(30);
+}
+
 void ObjectSetup(void)
 {
     s32 var_r31;
@@ -277,6 +470,14 @@ void ObjectSetup(void)
     lbl_1_bss_6E4 = omInitObjMan(1, 0x2000);
     omGameSysInit(lbl_1_bss_6E4);
     fn_1_1D8();
+    m459Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 459;
+    m459Cures = m459Fails = m459Round = 0;
+    m459BowserMdl = -1;
+    m459BowserMot[0] = m459BowserMot[1] = m459BowserMot[2] = -1;
+    if (m459Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+        M459BowserCreate();
+    }
     var_r30 = HuPadRumbleGet();
     if ((var_r30 & 0x80000000) != 0) {
         lbl_1_bss_8 = GWGameStat.rumble;
@@ -429,17 +630,39 @@ void fn_1_73C(void)
     while (WipeStatGet() != 0) {
         HuPrcVSleep();
     }
+    if (m459Bowser) {
+        /* a battle skips the how-to-play screen, so the rules go on the TV */
+        s16 win = M459Text("Mushroom Medic against Bowser!\nBowser makes one patient sick.\nFind the odd pulse and pick it with A.\nFirst to 5 wins!");
+        M459BowserMotion(1);
+        HuAudFXPlay(BOWSER_SE_ROAR);
+        HuPrcSleep(REFRESH_RATE * 4);
+        HuWinKill(win);
+    }
     lbl_1_bss_698[0x12] = HuPrcChildCreate(fn_1_4530, 0x100, 0x4000, 0, HuPrcCurrentGet());
 
     while (lbl_1_bss_698[0x12]) {
         HuPrcVSleep();
     }
     while (TRUE) {
+        if (m459Bowser) {
+            M459BowserChoose();
+        }
         lbl_1_bss_10 = frandmod(5);
         var_r29 = frandmod(5);
         var_r30 = frandmod(5);
         if (var_r29 == var_r30) {
             var_r30 = (var_r30 + 1) % 5;
+        }
+        if (m459Bowser) {
+            if (m459Pick >= 0) {
+                lbl_1_bss_10 = m459Pick;
+            }
+            if (m459Pulse >= 0) {
+                var_r30 = m459Pulse;
+                if (var_r29 == var_r30) {
+                    var_r29 = (var_r30 + 1 + frandmod(4)) % 5;
+                }
+            }
         }
         for (var_r31 = 0; var_r31 < 5; var_r31++) {
             if (var_r31 != lbl_1_bss_10) {
@@ -447,7 +670,7 @@ void fn_1_73C(void)
             }
         }
         lbl_1_bss_7C[lbl_1_bss_10].unk_08 = var_r30;
-        if (fn_1_52F0() > 0) {
+        if (m459Bowser ? (m459Round > 0) : (fn_1_52F0() > 0)) {
             for (var_r31 = 0; var_r31 < 5; var_r31++) {
                 fn_1_4314(var_r31, frandmod(5));
             }
@@ -461,9 +684,12 @@ void fn_1_73C(void)
                 HuPrcVSleep();
             }
         }
-        var_r28 = lbl_1_rodata_124[fn_1_52F0()] * REFRESH_RATE;
+        var_r28 = lbl_1_rodata_124[m459Bowser ? (m459Round < 0x62 ? m459Round : 0x62) : fn_1_52F0()] * REFRESH_RATE;
         fn_1_4E64(var_r28);
         lbl_1_bss_18.unk_00 = 1;
+        if (m459Bowser) {
+            M459Info(2);
+        }
         while (TRUE) {
             if ((lbl_1_bss_18.unk_00 == 0) || (fn_1_4E54() <= 0)) {
                 break;
@@ -476,6 +702,21 @@ void fn_1_73C(void)
             lbl_1_bss_698[0x12] = HuPrcChildCreate(fn_1_4A74, 0x100, 0x4000, 0, HuPrcCurrentGet());
             while (lbl_1_bss_698[0x12]) {
                 HuPrcVSleep();
+            }
+            if (m459Bowser) {
+                /* time ran out: a point for Bowser */
+                m459Fails++;
+                m459Round++;
+                M459BowserMotion(1);
+                HuAudFXPlay(BOWSER_SE_LAUGH);
+                M459Info(2);
+                if (m459Fails < M459_TO_WIN) {
+                    lbl_1_bss_698[0x12] = HuPrcChildCreate(fn_1_4B68, 0x100, 0x4000, 0, HuPrcCurrentGet());
+                    while (lbl_1_bss_698[0x12]) {
+                        HuPrcVSleep();
+                    }
+                    continue;
+                }
             }
         }
         else {
@@ -493,13 +734,34 @@ void fn_1_73C(void)
             else {
                 
                 lbl_1_bss_698[0x12] = HuPrcChildCreate(fn_1_48E4, 0x100, 0x4000, 0, HuPrcCurrentGet());
+                if (m459Bowser) {
+                    M459BowserMotion(1); /* wrong patient: Bowser laughs */
+                    HuAudFXPlay(BOWSER_SE_LAUGH);
+                }
                 while (lbl_1_bss_698[0x12]) {
                     HuPrcVSleep();
+                }
+                if (m459Bowser) {
+                    m459Fails++;
+                    m459Round++;
+                    M459Info(2);
+                    if (m459Fails < M459_TO_WIN) {
+                        lbl_1_bss_698[0x12] = HuPrcChildCreate(fn_1_4B68, 0x100, 0x4000, 0, HuPrcCurrentGet());
+                        while (lbl_1_bss_698[0x12]) {
+                            HuPrcVSleep();
+                        }
+                        continue;
+                    }
                 }
                 if(0) {
                     label:
                     fn_1_52D8(1);
-                    if (fn_1_52F0() != 0x63) {
+                    if (m459Bowser) {
+                        m459Cures++;
+                        m459Round++;
+                        M459Info(2);
+                    }
+                    if (m459Bowser ? (m459Cures < M459_TO_WIN) : (fn_1_52F0() != 0x63)) {
                         lbl_1_bss_698[0x12] = HuPrcChildCreate(fn_1_4B68, 0x100, 0x4000, 0, HuPrcCurrentGet());
                         while (lbl_1_bss_698[0x12]) {
                             HuPrcVSleep();
@@ -510,6 +772,35 @@ void fn_1_73C(void)
             }
         }
         break;
+    }
+    if (m459Bowser) {
+        s16 win;
+        HuAudSeqFadeOut(lbl_1_bss_0, 0x64);
+        fn_1_4F8C(1);
+        while (fn_1_4FAC() != 0) {
+            HuPrcVSleep();
+        }
+        M459Info(3);
+        if (m459Cures >= M459_TO_WIN) {
+            GWPlayerCoinWinSet(0, 10); /* the battle reads this: the hero won */
+            HuAudSStreamPlay(1);
+            HuAudFXPlay(BOWSER_SE_UPSET); /* v17z57 */
+            win = M459Text("The patients are cured! Bowser loses.");
+        }
+        else {
+            GWPlayerCoinWinSet(0, 0);
+            M459BowserMotion(2); /* fire breath */
+            HuAudFXPlay(BOWSER_SE_ROAR);
+            HuAudSStreamPlay(4);
+            win = M459Text("Bowser wins the battle!");
+        }
+        HuPrcSleep(0xD2);
+        HuWinKill(win);
+        BowserModePadLive(0);
+        omSysExitReq = 1;
+        HuPrcEnd();
+        lbl_1_bss_698[1] = NULL;
+        return;
     }
     lbl_1_bss_698[0x12] = HuPrcChildCreate(fn_1_45EC, 0x100, 0x4000, 0, HuPrcCurrentGet());
 
@@ -1750,12 +2041,35 @@ void fn_1_556C(M459DllBss18Struct *arg0)
     } while (arg0->unk_00 == var_r30);
 }
 
+/* v17z91 (Kyle: "expert AI never seem to make a mistake on the medicine
+ * 1v1"). The game's computer player always walks to the sick patient: it
+ * only plays the demo in the real game, so it has no levels. In a Bowser
+ * battle a computer hero now misreads the pulses now and then, by level
+ * (easy, normal, hard, expert): this often he picks the right patient, the
+ * rest of the time one of the other four. */
+static const u8 m459ComRight[4] = { 45, 60, 75, 88 };
+
+static s32 M459ComGoal(void)
+{
+    s32 g;
+
+    if (!m459Bowser || frandmod(100) < m459ComRight[GWPlayerCfg->diff & 3]) {
+        return lbl_1_bss_10;
+    }
+    g = frandmod(4);
+    if (g >= lbl_1_bss_10) {
+        g++;
+    }
+    return g;
+}
+
 void fn_1_55B0(M459DllBss18Struct *var_r31)
 {
     Vec sp20;
     Vec sp14;
     Vec sp8;
     float var_f31;
+    s32 comGoal = -1; /* v17z91: the patient the computer hero goes for */
 
     u8 var_r30;
     s16 var_r29;
@@ -1799,13 +2113,16 @@ void fn_1_55B0(M459DllBss18Struct *var_r31)
                     }
                 }
                 else {
-                    if (lbl_1_bss_14 > lbl_1_bss_10) {
+                    if (comGoal < 0) {
+                        comGoal = M459ComGoal();
+                    }
+                    if (lbl_1_bss_14 > comGoal) {
                         var_r30 |= 1;
                     }
-                    else if (lbl_1_bss_14 < lbl_1_bss_10) {
+                    else if (lbl_1_bss_14 < comGoal) {
                         var_r30 |= 2;
                     }
-                    if (lbl_1_bss_14 == lbl_1_bss_10) {
+                    if (lbl_1_bss_14 == comGoal) {
                         var_r27 |= 0x100;
                     }
                 }

@@ -2,7 +2,6 @@
 #include "game/board/main.h"
 #include "game/board/player.h"
 #include "game/disp.h"
-
 #include "game/gamework_data.h"
 
 static s8 winChoice;
@@ -15,27 +14,18 @@ static s8 winWait;
 static s16 winPrio;
 static s16 messSpeed;
 static s16 defaultChoice;
-static s32 winMess;
+static uintptr_t winMess;
 static s32 winAttr;
 f32 lbl_801D3F70[2];
 static BoardWinComKeyFunc comKeyFunc;
-static Process* winProc;
+static Process *winProc;
 static s32 choiceDisableTbl[0x10];
-#ifdef TARGET_PC
-typedef struct {
-    uintptr_t mess;
-    BOOL isPointer;
-} WinInsertMesTblEntry;
-
-static WinInsertMesTblEntry winInsertMesTbl[8];
-#else
-static u32 winInsertMesTbl[8];
-#endif
+static uintptr_t winInsertMesTbl[8];
 
 static s32 PortraitTbl[] = {
-    0,  4,  2,  3,
-    7,  6,  0,  12,
-    12, 
+    0, 4, 2, 3,
+    7, 6, 0, 12,
+    12,
 };
 static s32 StarPortraitTbl[] = {
     13, 16, 14, 15,
@@ -50,7 +40,7 @@ void BoardWinInit(void) {
     HuWinInit(1);
 }
 
-void BoardWinUnusedArraySet(f32* arg0) {
+void BoardWinUnusedArraySet(f32 *arg0) {
     if (arg0 != 0) {
         lbl_801D3F70[0] = arg0[0];
         lbl_801D3F70[1] = arg0[1];
@@ -93,12 +83,12 @@ static void ExecBoardWindow(void) {
         {432.0f,  96.0f},
     };
     f32 pos_all[7][2] = {
-        {96.0f, HU_DISP_HEIGHT-152},  {72.0f, 128.0f},
-        {36.0f, HU_DISP_HEIGHT-136},  {128.0f, HU_DISP_HEIGHT-168},
-        {144.0f, HU_DISP_CENTERY-96 }, {128.0f, HU_DISP_HEIGHT-216},
-        {128.0f,  75.0f},
+        {96.0f, HU_DISP_HEIGHT - 152},   {72.0f, 128.0f},
+        {36.0f, HU_DISP_HEIGHT - 136},   {128.0f, HU_DISP_HEIGHT - 168},
+        {144.0f, HU_DISP_CENTERY - 96},  {128.0f, HU_DISP_HEIGHT - 216},
+        {128.0f, 75.0f},
     };
-    
+
     if (windowID < 0) {
         size_win = size_all[winPosIdx];
         pos_win = pos_all[winPosIdx];
@@ -106,11 +96,11 @@ static void ExecBoardWindow(void) {
         if (size[0] <= size_win[0]) {
             size[0] = size_win[0];
             pos[0] = pos_win[0];
-            #if VERSION_PAL
-            if(winPosIdx == 1) {
+#if VERSION_PAL
+            if (winPosIdx == 1) {
                 size[0] += 4;
             }
-            #endif
+#endif
         } else {
             pos[0] = -10000.0f;
         }
@@ -118,6 +108,12 @@ static void ExecBoardWindow(void) {
             size[1] = size_win[1];
         }
         pos[1] = pos_win[1];
+        if (winPosIdx == 2 && pos[1] + size[1] > HU_DISP_HEIGHT - 36.0f) {
+            pos[1] = HU_DISP_HEIGHT - 36.0f - size[1];
+            if (pos[1] < 24.0f) {
+                pos[1] = 24.0f;
+            }
+        }
         if ((winPosIdx == 5) || (winPosIdx == 6)) {
             windowID = HuWinExCreateStyled(pos[0], pos[1], size[0], size[1], -1, 1);
             HuWinMesPalSet(windowID, 7, 0, 0, 0);
@@ -139,33 +135,17 @@ static void ExecBoardWindow(void) {
     if (winPrio != -1) {
         HuWinPriSet(windowID, winPrio);
     }
-    if (winPortrait == -1) {
-        HuWinExAnimIn(windowID);
-    } else {
-        HuWinExAnimIn(windowID);
-    }
+    HuWinExAnimIn(windowID);
     HuWinMesSpeedSet(windowID, messSpeed);
     HuWinMesSet(windowID, winMess);
-    
+
     for (i = 0; i < 8; i++) {
-#ifdef TARGET_PC
-        WinInsertMesTblEntry *entry = &winInsertMesTbl[i];
-        if (entry->mess != -1) {
-            if (entry->isPointer) {
-                HuWinInsertMesSetPtr(windowID, entry->mess, i);
-            }
-            else {
-                HuWinInsertMesSet(windowID, entry->mess, i);
-            }
-        }
-#else
-        if (winInsertMesTbl[i] != -1) {
+        if (winInsertMesTbl[i] != (uintptr_t)-1) {
             HuWinInsertMesSet(windowID, winInsertMesTbl[i], i);
         }
-#endif
     }
     HuWinAttrSet(windowID, winAttr);
-    
+
     for (i = 0; i < 16; i++) {
         if (choiceDisableTbl[i] != 0) {
             HuWinChoiceDisable(windowID, i);
@@ -208,7 +188,7 @@ void BoardWinPause(void) {
     winPause = 1;
 }
 
-void BoardWinCreateChoice(s32 pos, u32 mess, s32 portrait, s32 choice) {
+void BoardWinCreateChoice(s32 pos, uintptr_t mess, s32 portrait, s32 choice) {
     s32 i;
 
     winPosIdx = pos;
@@ -223,19 +203,12 @@ void BoardWinCreateChoice(s32 pos, u32 mess, s32 portrait, s32 choice) {
     winPrio = -1;
     winPause = 0;
     HuWinComKeyReset();
-    
+
     for (i = 0; i < 16; i++) {
         choiceDisableTbl[i] = 0;
     }
-    
     for (i = 0; i < 8; i++) {
-#ifdef TARGET_PC
-        WinInsertMesTblEntry *entry = &winInsertMesTbl[i];
-        entry->mess = -1;
-        entry->isPointer = FALSE;
-#else
-        winInsertMesTbl[i] = -1;
-#endif
+        winInsertMesTbl[i] = (uintptr_t)-1;
     }
     if (winProc == 0) {
         winProc = HuPrcChildCreate(&ExecBoardWindow, 0x2009, 0x4000, 0, boardMainProc);
@@ -246,7 +219,7 @@ void BoardWinCreateChoice(s32 pos, u32 mess, s32 portrait, s32 choice) {
     BoardWinPlayerSet(GWSystem.player_curr);
 }
 
-void BoardWinCreate(s32 pos, u32 mess, s32 portrait) {
+void BoardWinCreate(s32 pos, uintptr_t mess, s32 portrait) {
     s32 i;
 
     winPosIdx = pos;
@@ -261,19 +234,12 @@ void BoardWinCreate(s32 pos, u32 mess, s32 portrait) {
     winPrio = -1;
     winPause = 0;
     HuWinComKeyReset();
-    
-    for (i = 0; i < 0x10; i++) {
+
+    for (i = 0; i < 16; i++) {
         choiceDisableTbl[i] = 0;
     }
-    
     for (i = 0; i < 8; i++) {
-#ifdef TARGET_PC
-        WinInsertMesTblEntry *entry = &winInsertMesTbl[i];
-        entry->mess = -1;
-        entry->isPointer = FALSE;
-#else
-        winInsertMesTbl[i] = -1;
-#endif
+        winInsertMesTbl[i] = (uintptr_t)-1;
     }
     if (winProc == 0) {
         winProc = HuPrcChildCreate(&ExecBoardWindow, 0x2009U, 0x4000U, 0, boardMainProc);
@@ -285,34 +251,24 @@ void BoardWinCreate(s32 pos, u32 mess, s32 portrait) {
     autoPickF = 0;
 }
 
-void BoardWinInsertMesSet(u32 value, s32 index) {
-#ifdef TARGET_PC
-    WinInsertMesTblEntry *entry = &winInsertMesTbl[index];
-    entry->mess = value;
-    entry->isPointer = FALSE;
-#else
-    winInsertMesTbl[index] = value;
-#endif
+void BoardWinInsertMesSet(uintptr_t value, s32 index) {
+    if (index >= 0 && index < 8) {
+        winInsertMesTbl[index] = value;
+    }
 }
 
 #ifdef TARGET_PC
 void BoardWinInsertMesSetPtr(uintptr_t value, s32 index) {
-    WinInsertMesTblEntry *entry = &winInsertMesTbl[index];
-    entry->mess = value;
-    entry->isPointer = TRUE;
+    BoardWinInsertMesSet(value, index);
 }
 #endif
 
 static inline BOOL BoardWinDone(void) {
-    if(winProc != NULL) {
-        return 0;
-    } else {
-        return 1;
-    }
+    return (winProc != NULL) ? 0 : 1;
 }
 
 void BoardWinWait(void) {
-    while(!BoardWinDone()) {
+    while (!BoardWinDone()) {
         HuPrcVSleep();
     }
 }
@@ -339,7 +295,9 @@ void BoardWinAttrReset(s32 attr) {
 }
 
 void BoardWinChoiceDisable(s32 choice) {
-    choiceDisableTbl[choice] = 1;
+    if (choice >= 0 && choice < 16) {
+        choiceDisableTbl[choice] = 1;
+    }
 }
 
 void BoardWinKeyWait(void) {
@@ -380,17 +338,43 @@ s16 BoardWinChoiceNowGet2(void) {
 
 s32 BoardWinPortraitGet(void) {
     s32 temp = GWSystem.board;
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL || GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA
+        || GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL || GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON
+        || GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID || GWBoardCustomIsMP6() || GWBoardCustomIsMP5()
+        || GWBoardCustomIsMP3() || GWBoardCustomIsMP1() || GWBoardCustomIsMP2() || GWBoardCustomIsSMP()
+        || GWBoardCustomIsSMJ()) {
+        return -1;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+        return PortraitTbl[BOARD_ID_MAIN6];
+    }
+    if (temp < 0 || temp >= 9) {
+        return -1;
+    }
     return PortraitTbl[temp];
 }
 
 s32 BoardWinPortraitGetStar(void) {
     s32 temp = GWSystem.board;
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL || GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA
+        || GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL || GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON
+        || GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID || GWBoardCustomIsMP6() || GWBoardCustomIsMP5()
+        || GWBoardCustomIsMP3() || GWBoardCustomIsMP1() || GWBoardCustomIsMP2() || GWBoardCustomIsSMP()
+        || GWBoardCustomIsSMJ()) {
+        return -1;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+        return StarPortraitTbl[BOARD_ID_MAIN6];
+    }
+    if (temp < 0 || temp >= 9) {
+        return -1;
+    }
     return StarPortraitTbl[temp];
 }
 
 void BoardWinPlayerSet(s32 player) {
     s32 i;
-    #if VERSION_NTSC
+#if VERSION_NTSC
     if (player == -1) {
         if (GWPartyGet() != 1) {
             for (i = 0, disablePlayer = i; i < 4; i++) {
@@ -406,7 +390,7 @@ void BoardWinPlayerSet(s32 player) {
     } else {
         disablePlayer = ~(1 << GWPlayer[player].port);
     }
-    #else
+#else
     if (player == -1) {
         if (GWPartyGet() != 1) {
             for (i = 0, disablePlayer = i; i < 4; i++) {
@@ -420,7 +404,7 @@ void BoardWinPlayerSet(s32 player) {
     } else {
         disablePlayer = ~(1 << GWPlayer[player].port);
     }
-    #endif
+#endif
     if (_CheckFlag(FLAG_ID_MAKE(1, 11)) != 0) {
         disablePlayer = 0;
     }
@@ -474,7 +458,6 @@ void BoardWinComKeyFuncSet(BoardWinComKeyFunc func) {
     comKeyFunc = func;
 }
 
-s16 BoardWinIDGet(void)
-{
+s16 BoardWinIDGet(void) {
     return windowID;
 }

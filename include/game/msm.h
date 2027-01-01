@@ -162,6 +162,11 @@ typedef struct msmStreamParam_s {
 s32 msmSysInit(MSM_INIT *init, MSM_ARAM *aram);
 BOOL msmSysSetOutputMode(SND_OUTPUTMODE mode);
 s32 msmSysDelGroupAll(void);
+s32 msmSysLoadGroup(s32 grpId, void *buf, BOOL flag);
+s32 msmSysLoadGroupBase(s32 grpId, void *buf);
+s32 msmSysLoadGroupSet(s32 grpSet, void *buf);
+s32 msmSysLoadGroupFree(s32 grpId, void *buf); /* v17z222 */
+s32 msmSysDelGroupLast(s32 grpId); /* v17z222 */
 s32 msmSysGetSampSize(BOOL baseGrp);
 s32 msmSysDelGroupBase(s32 grpNum);
 s32 msmSysSetAux(s32 auxA, s32 auxB);
@@ -198,6 +203,7 @@ int msmStreamPlay(int streamId, MSM_STREAMPARAM *streamParam);
 s32 msmStreamStop(int streamNo, s32 speed);
 s32 msmStreamPauseAll(BOOL pause, s32 speed);
 s32 msmStreamPause(int streamNo, BOOL pause, s32 speed);
+s32 msmStreamSetVolume(int streamNo, s32 vol);
 
 void msmStreamStopAll(s32 speed);
 s32 msmStreamGetStatus(int streamNo);

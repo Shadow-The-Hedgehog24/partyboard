@@ -1582,7 +1582,45 @@ u16 fn_1_68CC(UnkBssA4Data *arg0)
     return var_r29;
 }
 
-void fn_1_6BFC(omObjData *arg0)
+/* QA11: frames of the hero's move that a guest's stand-in replaces (dive 1, turns 5 and 6), 0 = own move */
+static s16 m405HeroLen[4][8];
+
+/* QA11: a guest (Toad, Boo, Bowser, Lancelot, Koopa Troopa...) wears a hero's number, but his skeleton has other joint names:
+ * this game's own moves (one file per hero in m405.bin) leave most of his joints in the bind pose (T-pose).
+ * He plays the closest move of his own folder instead. Heroes and their N64 bodies (same joint names) keep the
+ * game's moves, and so does a guest whose art archive brings a refit of the file. */
+static s32 M405GuestMot(s16 charNo, s32 dataNum, s16 modelId, s16 *heroLen)
+{
+    s32 file = dataNum & 0xFFFF;
+
+    if ((dataNum & 0xFFFF0000) != DATADIR_M405 || CharGuestGet(charNo) < 0 || HuDataRedirectHas(dataNum)) {
+        return dataNum;
+    }
+    if (heroLen != NULL) { /* how long the hero's move is: the game waits for its end, so the stand-in takes as long */
+        s16 motId = Hu3DJointMotionFile(modelId, dataNum);
+
+        *heroLen = Hu3DMotionMotionMaxTimeGet(motId);
+        Hu3DMotionKill(motId);
+    }
+    switch (file >> 3) { /* eight files per move, one for each hero */
+        case 0: /* dives in: crouches, then leaps forward */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 80);
+        case 1: /* butterfly stroke */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 43);
+        case 2: /* back stroke */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 43);
+        case 3: /* first turn */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 43);
+        case 4: /* second turn */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 43);
+        case 5: /* waves in the water: floats */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 42);
+        default:
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 0);
+    }
+}
+
+void fn_1_6BFC(OMOBJ *arg0)
 {
     float var_f31;
     float var_f30;
@@ -1771,7 +1809,12 @@ void fn_1_6BFC(omObjData *arg0)
         temp_r31->unk60 = 1.0f;
         temp_r31->unk64 = 0.0f;
     }
-    Hu3DMotionSpeedSet(arg0->model[0], temp_r31->unk60);
+    if ((temp_r31->unk104 == 5 || temp_r31->unk104 == 6) && m405HeroLen[temp_r31->unk108][temp_r31->unk104] > 0) {
+        /* QA11: the race goes on when the turn ends: a guest's stand-in turn lasts as long as the hero's */
+        temp_r31->unk60 = Hu3DMotionMotionMaxTimeGet(arg0->mtnId[temp_r31->unk104]) / m405HeroLen[temp_r31->unk108][temp_r31->unk104];
+        Hu3DMotionShiftSpeedSet(arg0->mdlId[0], temp_r31->unk60);
+    }
+    Hu3DMotionSpeedSet(arg0->mdlId[0], temp_r31->unk60);
     fn_1_6040(temp_r31, arg0);
     fn_1_6828(temp_r31);
     omSetTra(arg0, temp_r31->unk4C.x, temp_r31->unk4C.y, temp_r31->unk4C.z);
@@ -1788,13 +1831,21 @@ void fn_1_798C(omObjData *arg0)
         case 2000:
             if (lbl_1_bss_98->work[0] >= 1003) {
                 temp_r31->unk100++;
-                Hu3DModelAttrReset(arg0->model[0], HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE);
+                Hu3DModelAttrReset(arg0->mdlId[0], HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE);
+                if (m405HeroLen[temp_r31->unk108][1] > 0) { /* QA11: a guest waits crouched for the start */
+                    Hu3DModelAttrSet(arg0->mdlId[0], HU3D_MOTATTR_PAUSE);
+                }
             }
             break;
         case 2001:
             if (lbl_1_bss_98->work[0] >= 1005) {
                 temp_r31->unk100++;
-                Hu3DModelAttrReset(arg0->model[0], HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE);
+                Hu3DModelAttrReset(arg0->mdlId[0], HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE);
+                if (m405HeroLen[temp_r31->unk108][1] > 30) {
+                    /* QA11: heroes stop at frame 30 of their dive, the rest is the jump: a guest reaches the water with them */
+                    Hu3DMotionSpeedSet(
+                        arg0->mdlId[0], (Hu3DMotionMaxTimeGet(arg0->mdlId[0]) - 1.0f) / (m405HeroLen[temp_r31->unk108][1] - 30));
+                }
                 for (i = 0; i <= 3; i++) {
                     espDispOn(temp_r31->unk0C[i]);
                 }
@@ -1827,9 +1878,11 @@ void fn_1_798C(omObjData *arg0)
             if (lbl_1_bss_98->work[0] >= 1008 && temp_r31->unk104 == 0 && lbl_1_bss_7C == temp_r31->unk108
                 && 1.0f == Hu3DMotionTimeGet(arg0->model[0])) {
                 temp_r31->unk104 = 7;
-                Hu3DMotionOverlaySet(arg0->model[0], arg0->motion[temp_r31->unk104]);
-                Hu3DMotionOverlayTimeSet(arg0->model[0], 0.0f);
-                Hu3DModelAttrReset(arg0->model[0], HU3D_MOTATTR_OVL_PAUSE);
+                if (m405HeroLen[temp_r31->unk108][7] == 0) { /* QA11: a guest has no wave of his own, he keeps floating */
+                    Hu3DMotionOverlaySet(arg0->mdlId[0], arg0->mtnId[temp_r31->unk104]);
+                }
+                Hu3DMotionOverlayTimeSet(arg0->mdlId[0], 0.0f);
+                Hu3DModelAttrReset(arg0->mdlId[0], HU3D_MOTATTR_OVL_PAUSE);
                 CharFXPlay(temp_r31->unk10C, 0x124);
             }
             if (temp_r31->unk104 == 7 && 73.0f <= Hu3DMotionOverlayTimeGet(arg0->model[0])) {
@@ -1882,16 +1935,18 @@ void fn_1_81B4(omObjData *arg0)
     arg0->model[0] = CharModelCreate(lbl_1_data_0[temp_r31->unk10C], 4);
     CharModelStepFxSet(lbl_1_data_0[temp_r31->unk10C], 0);
     for (i = 0; i < 8; i++) {
-        arg0->motion[i] = CharMotionCreate(lbl_1_data_0[temp_r31->unk10C], lbl_1_data_188[temp_r31->unk10C][i]);
-        CharMotionSet(lbl_1_data_0[temp_r31->unk10C], arg0->motion[i]);
+        m405HeroLen[temp_r31->unk108][i] = 0;
+        arg0->mtnId[i] = CharMotionCreate(lbl_1_data_0[temp_r31->unk10C],
+            M405GuestMot(lbl_1_data_0[temp_r31->unk10C], lbl_1_data_188[temp_r31->unk10C][i], arg0->mdlId[0], &m405HeroLen[temp_r31->unk108][i]));
+        CharMotionSet(lbl_1_data_0[temp_r31->unk10C], arg0->mtnId[i]);
     }
-    Hu3DModelAttrSet(arg0->model[0], HU3D_ATTR_DISPOFF);
-    Hu3DModelAttrReset(arg0->model[0], HU3D_MOTATTR_LOOP);
-    Hu3DModelAttrSet(arg0->model[0], HU3D_MOTATTR_PAUSE);
-    Hu3DModelLayerSet(arg0->model[0], 3);
-    Hu3DMotionSet(arg0->model[0], arg0->motion[1]);
-    Hu3DMotionTimeSet(arg0->model[0], 1.0f);
-    CharMotionVoiceOnSet(temp_r31->unk10C, arg0->motion[0], 0);
+    Hu3DModelAttrSet(arg0->mdlId[0], HU3D_ATTR_DISPOFF);
+    Hu3DModelAttrReset(arg0->mdlId[0], HU3D_MOTATTR_LOOP);
+    Hu3DModelAttrSet(arg0->mdlId[0], HU3D_MOTATTR_PAUSE);
+    Hu3DModelLayerSet(arg0->mdlId[0], 3);
+    Hu3DMotionSet(arg0->mdlId[0], arg0->mtnId[1]);
+    Hu3DMotionTimeSet(arg0->mdlId[0], 1.0f);
+    CharMotionVoiceOnSet(temp_r31->unk10C, arg0->mtnId[0], 0);
     temp_r31->unk4C.x = 450.0f - 300.0f * arg0->work[0];
     temp_r31->unk4C.y = -32.0f;
     temp_r31->unk4C.z = 1328.7f;

@@ -1,5 +1,6 @@
 #ifndef _GAME_SAVELOAD_H
 #define _GAME_SAVELOAD_H
+#include "version.h"
 
 #include "dolphin.h"
 #include "game/gamework_data.h"
@@ -27,9 +28,9 @@ typedef union save_buf_all {
 SHARED_SYM extern char *SaveFileNameTbl[];
 SHARED_SYM extern CARDFileInfo curFileInfo;
 SHARED_SYM extern SaveBufAll saveBuf;
-extern u64 SLSerialNo;
+SHARED_SYM extern u64 SLSerialNo;
 SHARED_SYM extern s32 saveExecF;
-extern u8 curBoxNo;
+SHARED_SYM extern u8 curBoxNo;
 SHARED_SYM extern s16 curSlotNo;
 
 s32 SLFileOpen(char *fileName);

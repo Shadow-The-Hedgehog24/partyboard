@@ -248,8 +248,8 @@ static omObjData *CreateArrow(void)
     omObjData *arrow;
 
     arrow = omAddObjEx(optionObjMan, 1003, 1, 0, 1, NULL);
-    Hu3DModelLayerSet(arrow->model[0], 0);
-    arrow->model[0] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_OPTION, 6));
+    arrow->mdlId[0] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_OPTION, 6));
+    Hu3DModelLayerSet(arrow->mdlId[0], 0);
     return arrow;
 }
 

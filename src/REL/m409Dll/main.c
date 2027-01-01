@@ -9,6 +9,7 @@
 #include "game/pad.h"
 #include "game/sprite.h"
 #include "game/wipe.h"
+#include "game/bowser_mode.h"
 
 #include "math.h"
 #include <string.h>
@@ -58,6 +59,7 @@ void ObjectSetup(void)
     Vec sp8;
     HU3DLIGHT *temp_r31;
 
+    m409Bowser = BowserModeMGTake(BOWSER_MG_HAZARD); /* v17z13: Bowser Mode Quick Draw */
     Hu3DLightAllKill();
     lbl_1_bss_E4 = Hu3DGLightCreateV(&lbl_1_data_0, &lbl_1_data_C, &lbl_1_data_18.unk0);
     Hu3DGLightInfinitytSet(lbl_1_bss_E4);
@@ -406,7 +408,27 @@ s8 fn_1_1B74(omObjData *object)
             break;
         case 3:
             fn_1_2414(0x80, 0x80);
-            if (temp_r30->unk4 >= 0) {
+            if (m409Bowser) {
+                /* Bowser Mode: every hero with a life left gets the game's
+                 * 10 coins and the heroes win; Bowser wins only when all 4
+                 * are out (BowserModeMGReturn scores it) */
+                s16 chars[4] = { -1, -1, -1, -1 };
+                s32 i, n = 0;
+                for (i = 0; i < 4; i++) {
+                    if (m409Lives[i] > 0) {
+                        GWPlayerCoinWinAdd(i, 10);
+                        chars[n++] = GWPlayerCfg[i].character;
+                    }
+                }
+                if (n > 0) {
+                    temp_r30->unk2 = MGSeqCreate(5, 3, chars[0], chars[1], chars[2], chars[3]);
+                }
+                else {
+                    temp_r30->unk2 = MGSeqCreate(5, 3, 8, -1, -1, -1);
+                }
+                HuAudSStreamPlay(1);
+            }
+            else if (temp_r30->unk4 >= 0) {
                 GWPlayerCoinWinAdd(temp_r30->unk4, 10);
                 temp_r30->unk2 = MGSeqCreate(5, 3, GWPlayerCfg[temp_r30->unk4].character, -1, -1, -1);
                 HuAudSStreamPlay(1);

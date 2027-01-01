@@ -29,6 +29,7 @@ float lbl_1_data_19C[4] = { -80, -38, 38, 80 };
 s16 lbl_1_data_1AC[8] = { 4, 4, 4, 4, 0, 2, 6, 8 };
 
 void fn_1_2783C(s16 evtno);
+ANIMDATA *MgSelCharAnimRead(s32 charNo, s32 kind);
 
 void fn_1_14CFC(void);
 s32 fn_1_15E98(s16 arg0, s32 arg1);
@@ -426,7 +427,10 @@ void fn_1_14CFC(void)
         HuSprPosSet(temp_r30, 1, 0, 0);
         for (temp_r31 = 0; temp_r31 < 4; temp_r31++) {
             temp_r20 = lbl_1_bss_2C24[temp_r31] = GWPlayerCfg[lbl_1_bss_2C1C[temp_r31]].character;
-            temp_r28 = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 16) + temp_r20, MEMORY_DEFAULT_NUM));
+            temp_r28 = MgSelCharAnimRead(temp_r20, 1);
+            if (temp_r28 == NULL) {
+                temp_r28 = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 16) + temp_r20, HU_MEMNUM_OVL));
+            }
             temp_r29 = HuSprCreate(temp_r28, 190, 0);
             HuSprGrpMemberSet(temp_r30, (temp_r31 * 2) + 2, temp_r29);
             HuSprPosSet(temp_r30, (temp_r31 * 2) + 2, lbl_1_data_19C[temp_r31], 0);

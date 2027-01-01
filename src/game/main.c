@@ -1,3 +1,4 @@
+#include "game/bowser_mode.h"
 #include "game/data.h"
 #include "game/dvd.h"
 #include "game/gamework.h"
@@ -44,6 +45,7 @@ bool disableFrameLimiter = FALSE;
 
 extern FileListEntry _ovltbl[];
 SHARED_SYM u32 GlobalCounter;
+#ifdef DEBUG_GX_PERF
 static u32 vcheck;
 static u32 vmiss;
 static u32 vstall;
@@ -63,6 +65,7 @@ static u32 vi_req;
 static u32 pe_req;
 static u32 rf_req;
 static u32 fi_req;
+#endif
 s32 HuDvdErrWait;
 SHARED_SYM s32 SystemInitF;
 
@@ -80,8 +83,10 @@ int game_main(void)
 void main(void)
 #endif
 {
+#ifdef DEBUG_GX_PERF
     u32 met0;
     u32 met1;
+#endif
     s16 i;
     s32 retrace;
 #if VERSION_PAL
@@ -163,16 +168,21 @@ void main(void)
         aurora_begin_frame();
 #endif
         HuSysBeforeRender();
+#ifdef DEBUG_GX_PERF
         GXSetGPMetric(GX_PERF0_CLIP_VTX, GX_PERF1_VERTICES);
         GXClearGPMetric();
         GXSetVCacheMetric(GX_VC_ALL);
         GXClearVCacheMetric();
         GXClearPixMetric();
         GXClearMemMetric();
-
+#endif
         HuPerfBegin(0);
         Hu3DPreProc();
+#ifdef TARGET_PC
+        BowserHook_PadRead();
+#else
         HuPadRead();
+#endif
         pfClsScr();
 
         HuPrcCall(1);
@@ -188,10 +198,12 @@ void main(void)
 
         msmMusFdoutEnd();
         HuSysDoneRender(retrace);
+#ifdef DEBUG_GX_PERF
         GXReadGPMetric(&met0, &met1);
         GXReadVCacheMetric(&vcheck, &vmiss, &vstall);
         GXReadPixMetric(&top_pixels_in, &top_pixels_out, &bot_pixels_in, &bot_pixels_out, &clr_pixels_in, &total_copy_clks);
         GXReadMemMetric(&cp_req, &tc_req, &cpu_rd_req, &cpu_wr_req, &dsp_req, &io_req, &vi_req, &pe_req, &rf_req, &fi_req);
+#endif
         HuPerfEnd(2);
         GlobalCounter++;
 

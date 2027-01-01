@@ -18,6 +18,27 @@
 #include "game/sprite.h"
 #endif
 
+#ifndef GW_ANNOUNCER_MAX
+#define GW_ANNOUNCER_DEFAULT  0
+#define GW_ANNOUNCER_MP1      1
+#define GW_ANNOUNCER_MP2      2
+#define GW_ANNOUNCER_MP3      3
+#define GW_ANNOUNCER_MP4      4
+#define GW_ANNOUNCER_MP5      5
+#define GW_ANNOUNCER_MP6      6
+#define GW_ANNOUNCER_MP7      7
+#define GW_ANNOUNCER_ULTIMATE 8
+#define GW_ANNOUNCER_MAX      9
+
+extern s32 GWAnnouncerGet(void);
+extern void GWAnnouncerSet(s32 value);
+#endif
+
+#ifndef ANN_SE_START
+extern s32 HuAudAnnouncerPreview(s32 announcer);
+extern void HuAudAnnouncerPreviewStop(void);
+#endif
+
 typedef struct {
     /* 0x000 */ omObjData *object[26];
     /* 0x068 */ OptionWindow *window[13];
@@ -42,8 +63,10 @@ typedef struct {
     /* 0x100 */ s32 cursorDelta;
     /* 0x104 */ float cursorTime;
     /* 0x108 */ float cursorSpeed;
-    /* 0x10C */ Process *noteSpawner;
-} SoundWork; // Size 0x110
+    /* 0x10C */ HUPROCESS *noteSpawner;
+    /* 0x110 */ s32 announcer;
+    /* 0x114 */ s32 annArrowDelay;
+} SoundWork; /* Size 0x118 */
 
 typedef struct {
     /* 0x00 */ BOOL enabled;
@@ -492,7 +515,13 @@ omObjData *OptionSoundCreate(void)
     work->seqStat = -1;
     work->streamStat = -1;
     work->fxStat = -1;
+    work->sndGrpSet = -1;
     work->noteSpawner = NULL;
+    work->announcer = GWAnnouncerGet();
+    if (work->announcer < 0 || work->announcer >= GW_ANNOUNCER_MAX) {
+        work->announcer = GW_ANNOUNCER_DEFAULT;
+    }
+    work->annArrowDelay = 0;
     switch (GWGameStat.sound_mode) {
         case 0:
             work->soundMode = SOUND_MODE_MONO;
@@ -529,6 +558,8 @@ void OptionSoundKill(omObjData *object)
     SoundWork *work = object->data;
     s32 i;
 
+    HuAudAnnouncerPreviewStop();
+    KillNoteSpawner(object);
     KillHand(work->object[7]);
     KillOutputModeHand(work->object[8]);
     KillSystem(work->object[0]);
@@ -698,7 +729,117 @@ static const s32 soundModeTbl[] = { 1, 0 };
 
 static const s32 soundModeNameTbl[] = { MAKE_MESSID(47, 11), MAKE_MESSID(47, 12) };
 
-static void ExecOutputMode(omObjData *object)
+static const char *const announcerNameTbl[GW_ANNOUNCER_MAX] = {
+    "Default - Per Game",
+    "Mario Party 1",
+    "Mario Party 2",
+    "Mario Party 3",
+    "Mario Party 4",
+    "Mario Party 5",
+    "Mario Party 6",
+    "Mario Party 7",
+    "Mario Party Ultimate",
+};
+
+static const char *const announcerDescTbl[GW_ANNOUNCER_MAX] = {
+    "Each minigame uses its own game's\nannouncer. Use \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x05Mario Party 1\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x05Mario Party 2\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x05Mario Party 3\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x05Mario Party 4\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x05Mario Party 5\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x05Mario Party 6\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x05Mario Party 7\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+    "Minigame announcer: \x1E\x07Mario Party Ultimate\x1E\x08.\nPress \x0E\x03 to preview, \x0E\x01 to change.",
+};
+
+static char annLabelBuf[48];
+static char annValueBuf[64];
+static char annDescBuf[128];
+static char annHelpBuf[96];
+
+static char OptionFontChar(char c)
+{
+    switch (c) {
+        case ' ':
+            return 0x10;
+        case '\'':
+            return 0x5C;
+        case '!':
+            return (char)0xC2;
+        case '?':
+            return (char)0xC3;
+        case ',':
+            return (char)0x82;
+        case '.':
+            return (char)0x85;
+        case '-':
+            return 0x3D;
+        case ':':
+            return 0x7B;
+        default:
+            return c;
+    }
+}
+
+static u32 OptionMesFormat(char *dst, s32 dstSize, const char *src)
+{
+    s32 i;
+    s32 o;
+
+    o = 0;
+    if (o < dstSize - 1) {
+        dst[o++] = 0x0B;
+    }
+    for (i = 0; src[i] != 0 && o < dstSize - 1; i++) {
+        u8 c = (u8)src[i];
+        if (c == 0x1E || c == 0x0E) {
+            if (src[i + 1] == 0 || o >= dstSize - 2) {
+                break;
+            }
+            dst[o++] = src[i++];
+            dst[o++] = src[i];
+        }
+        else if (c == '\n') {
+            dst[o++] = 0x0A;
+        }
+        else {
+            dst[o++] = OptionFontChar(src[i]);
+        }
+    }
+    dst[o] = 0;
+    return PPC_MES_PTR(dst);
+}
+
+static void AnnouncerStep(SoundWork *work, s32 delta)
+{
+    work->announcer += delta;
+    if (work->announcer < 0) {
+        work->announcer = GW_ANNOUNCER_MAX - 1;
+    }
+    else if (work->announcer >= GW_ANNOUNCER_MAX) {
+        work->announcer = 0;
+    }
+    GWAnnouncerSet(work->announcer);
+    espBankSet(work->sprite[14], 0);
+    espBankSet(work->sprite[15], 2);
+    if (delta > 0) {
+        espBankSet(work->sprite[15], 3);
+    }
+    else {
+        espBankSet(work->sprite[14], 1);
+    }
+    work->annArrowDelay = 6;
+    if (work->announcer > GW_ANNOUNCER_DEFAULT) {
+        HuAudAnnouncerPreview(work->announcer);
+    }
+    else {
+        HuAudAnnouncerPreviewStop();
+        HuAudFXPlay(0);
+    }
+}
+
+static void ExecOutputMode(OMOBJ *object)
 {
     SoundWork *work = object->data;
     Vec pos;
@@ -710,28 +851,85 @@ static void ExecOutputMode(omObjData *object)
             work->cursorPos = work->soundMode;
             work->cameraDoneF = FALSE;
             work->optionSelected = FALSE;
+            work->announcer = GWAnnouncerGet();
+            if (work->announcer < 0 || work->announcer >= GW_ANNOUNCER_MAX) {
+                work->announcer = GW_ANNOUNCER_DEFAULT;
+            }
+            work->annArrowDelay = 0;
+            espBankSet(work->sprite[14], 0);
+            espBankSet(work->sprite[15], 2);
+            espPosSet(work->sprite[14], 92.0f, 282.0f);
+            espPosSet(work->sprite[15], 484.0f, 282.0f);
             CreateNoteSpawner(object);
             object->unk10 = 1;
             /* fallthrough */
         case 1:
             OutputModeDisp(object);
             OptionWinAnimIn(work->window[1]);
-            OptionWinMesSet(work->window[1], MAKE_MESSID(47, 168));
             OptionWinAnimIn(work->window[0]);
-            OptionWinMesSet(work->window[0], soundModeNameTbl[work->soundMode]);
+            if (work->cursorPos == 2) {
+                OptionWinMesSet(work->window[1], (s32)OptionMesFormat(annHelpBuf, sizeof(annHelpBuf), "\x0E\x01 Switch   \x0E\x03 Preview   \x0E\x04 Back"));
+                OptionWinMesSet(work->window[0], (s32)OptionMesFormat(annDescBuf, sizeof(annDescBuf), announcerDescTbl[work->announcer]));
+            }
+            else {
+                OptionWinMesSet(work->window[1], MAKE_MESSID(47, 168));
+                OptionWinMesSet(work->window[0], soundModeNameTbl[work->soundMode]);
+            }
             if (!work->cameraDoneF) {
                 Hu3DModelAttrReset(work->object[8]->model[0], HU3D_ATTR_DISPOFF);
                 work->cameraDoneF = TRUE;
             }
-            pos.x = -38.0f;
-            pos.y = 140.0f - 15.0f * work->cursorPos;
+            if (work->cursorPos == 2) {
+                pos.x = -60.0f;
+                pos.y = 112.0f;
+            }
+            else {
+                pos.x = -38.0f;
+                pos.y = 144.0f - 15.0f * work->cursorPos;
+            }
             pos.z = -500.0f;
             omSetTra(work->object[8], pos.x, pos.y, pos.z);
             object->unk10 = 2;
             /* fallthrough */
         case 2:
+            if (work->annArrowDelay > 0) {
+                work->annArrowDelay--;
+                if (work->annArrowDelay == 0) {
+                    espBankSet(work->sprite[14], 0);
+                    espBankSet(work->sprite[15], 2);
+                }
+            }
             if (work->window[0]->state == 0 && work->window[1]->state == 0) {
-                if (OptionPadCheck(PAD_BUTTON_A)) {
+                if (work->cursorPos == 2) {
+                    if (OptionPadDStkRepCheck(1) != 0 || OptionPadCheck(PAD_TRIGGER_L)) {
+                        AnnouncerStep(work, -1);
+                        object->mode = 1;
+                    }
+                    else if (OptionPadDStkRepCheck(2) != 0 || OptionPadCheck(PAD_TRIGGER_R)) {
+                        AnnouncerStep(work, 1);
+                        object->mode = 1;
+                    }
+                    else if (OptionPadCheck(PAD_BUTTON_A)) {
+                        if (work->announcer > GW_ANNOUNCER_DEFAULT) {
+                            HuAudAnnouncerPreview(work->announcer);
+                        }
+                        else {
+                            HuAudAnnouncerPreview(GW_ANNOUNCER_MP4);
+                        }
+                    }
+                    else if (OptionPadCheck(PAD_BUTTON_B)) {
+                        HuAudAnnouncerPreviewStop();
+                        HuAudFXPlay(3);
+                        object->mode = 4;
+                    }
+                    else if (OptionPadDStkRepCheck(8) != 0) {
+                        work->cursorPos = 1;
+                        HuAudFXPlay(0);
+                        object->mode = 1;
+                    }
+                }
+                else if (OptionPadCheck(PAD_BUTTON_A)) {
+                    HuAudAnnouncerPreviewStop();
                     work->soundMode = work->cursorPos;
                     if (work->soundMode == SOUND_MODE_STEREO) {
                         HuAudFXPlay(0x841);
@@ -748,6 +946,7 @@ static void ExecOutputMode(omObjData *object)
                     object->unk10 = 3;
                 }
                 else if (OptionPadCheck(PAD_BUTTON_B)) {
+                    HuAudAnnouncerPreviewStop();
                     HuAudFXPlay(3);
                     object->unk10 = 4;
                 }
@@ -756,7 +955,7 @@ static void ExecOutputMode(omObjData *object)
                     HuAudFXPlay(0);
                     object->unk10 = 1;
                 }
-                else if (OptionPadDStkRepCheck(4) != 0 && work->cursorPos < 1) {
+                else if (OptionPadDStkRepCheck(4) != 0 && work->cursorPos < 2) {
                     work->cursorPos++;
                     HuAudFXPlay(0);
                     object->unk10 = 1;
@@ -770,6 +969,7 @@ static void ExecOutputMode(omObjData *object)
             }
             break;
         case 4:
+            HuAudAnnouncerPreviewStop();
             KillNoteSpawner(object);
             OptionWinAnimOut(work->window[1]);
             OptionWinAnimOut(work->window[0]);
@@ -779,7 +979,7 @@ static void ExecOutputMode(omObjData *object)
         case 5:
             if (work->window[0]->state == 0 && work->window[1]->state == 0) {
                 work->optionSelected = FALSE;
-                OutputModeDisp(object);
+                OutputModeHide(object);
                 work->optionSelected = TRUE;
                 OptionSoundExecModeSet(object, MODE_HANDLE_OPTION_SEL);
             }
@@ -1410,19 +1610,25 @@ static void OutputModeDisp(omObjData *object)
 {
     SoundWork *work = object->data;
     float x = 290.0f;
-    float y = 192.0f;
+    float stereoY = 146.0f;
+    float monoY = 198.0f;
+    char valTmp[64];
+    s32 i;
+    const char *nm;
 
     espPosSet(work->sprite[13], 288.0f, 72.0f);
-    espPosSet(work->sprite[6], x, y - 32.0f);
-    espPosSet(work->sprite[7], x, y - 32.0f);
-    espPosSet(work->sprite[8], x, y + 32.0f);
-    espPosSet(work->sprite[9], x, y + 32.0f);
+    espPosSet(work->sprite[6], x, stereoY);
+    espPosSet(work->sprite[7], x, stereoY);
+    espPosSet(work->sprite[8], x, monoY);
+    espPosSet(work->sprite[9], x, monoY);
     switch (work->cursorPos) {
         case 0:
-            espPosSet(work->sprite[17], x, y - 32.0f);
+            espPosSet(work->sprite[17], x, stereoY);
             break;
         case 1:
-            espPosSet(work->sprite[17], x, y + 32.0f);
+            espPosSet(work->sprite[17], x, monoY);
+            break;
+        default:
             break;
     }
     espDispOn(work->sprite[13]);
@@ -1439,24 +1645,64 @@ static void OutputModeDisp(omObjData *object)
             espDispOff(work->sprite[6]);
             espDispOff(work->sprite[9]);
             break;
+        default:
+            espDispOn(work->sprite[7]);
+            espDispOn(work->sprite[9]);
+            espDispOff(work->sprite[6]);
+            espDispOff(work->sprite[8]);
+            break;
     }
-    if (work->optionSelected) {
+    if (work->optionSelected && work->cursorPos < 2) {
         espDispOn(work->sprite[17]);
     }
     else {
         espDispOff(work->sprite[17]);
     }
+
+    HuWinAttrSet(work->window[3]->window, 0x800);
+    HuWinAttrSet(work->window[4]->window, 0x800);
+    OptionWinPosSet(work->window[3], 138.0f, 238.0f);
+    OptionWinPosSet(work->window[4], 138.0f, 266.0f);
+    OptionWinDispOn(work->window[3]);
+    OptionWinDispOn(work->window[4]);
+    if (work->cursorPos == 2) {
+        OptionWinMesSet(work->window[3], (s32)OptionMesFormat(annLabelBuf, sizeof(annLabelBuf), "\x1E\x07Minigame Announcer\x1E\x08"));
+        valTmp[0] = 0x1E;
+        valTmp[1] = 0x06;
+        nm = announcerNameTbl[work->announcer];
+        for (i = 0; nm[i] != 0 && i < 56; i++) {
+            valTmp[2 + i] = nm[i];
+        }
+        valTmp[2 + i] = 0x1E;
+        valTmp[3 + i] = 0x08;
+        valTmp[4 + i] = 0;
+        OptionWinMesSet(work->window[4], (s32)OptionMesFormat(annValueBuf, sizeof(annValueBuf), valTmp));
+        espDispOn(work->sprite[14]);
+        espDispOn(work->sprite[15]);
+        espTPLvlSet(work->sprite[14], 1.0f);
+        espTPLvlSet(work->sprite[15], 1.0f);
+    }
+    else {
+        OptionWinMesSet(work->window[3], (s32)OptionMesFormat(annLabelBuf, sizeof(annLabelBuf), "Minigame Announcer"));
+        OptionWinMesSet(work->window[4], (s32)OptionMesFormat(annValueBuf, sizeof(annValueBuf), announcerNameTbl[work->announcer]));
+        espDispOff(work->sprite[14]);
+        espDispOff(work->sprite[15]);
+    }
 }
 
 static void OutputModeHide(omObjData *object)
 {
-    static const s32 sprHideTbl[] = { 13, 6, 7, 8, 9 };
+    static const s32 sprHideTbl[] = { 13, 6, 7, 8, 9, 14, 15, 17 };
     SoundWork *work = object->data;
     s32 i;
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < 8; i++) {
         espDispOff(work->sprite[sprHideTbl[i]]);
     }
+    OptionWinDispOff(work->window[3]);
+    OptionWinDispOff(work->window[4]);
+    HuWinAttrReset(work->window[3]->window, 0x800);
+    HuWinAttrReset(work->window[4]->window, 0x800);
 }
 
 static void MusicPageDisp(omObjData *object, s32 page)
@@ -1637,7 +1883,10 @@ static void KillNoteSpawner(omObjData *object)
 {
     SoundWork *work = object->data;
 
-    HuPrcKill(work->noteSpawner);
+    if (work->noteSpawner != NULL) {
+        HuPrcKill(work->noteSpawner);
+        work->noteSpawner = NULL;
+    }
 }
 
 static void ExecNoteSpawner(void)
@@ -1650,7 +1899,7 @@ static void ExecNoteSpawner(void)
     object = HuPrcCurrentGet()->user_data;
     work = object->data;
     while (TRUE) {
-        switch (work->cursorPos) {
+        switch ((work->cursorPos < 2) ? work->cursorPos : work->soundMode) {
             case 0:
                 type = NOTE_TYPE_QUARTER;
                 color = frandmod(7);

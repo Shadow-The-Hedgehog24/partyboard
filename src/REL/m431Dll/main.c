@@ -14,6 +14,7 @@
 #include "ext_math.h"
 
 #include "REL/m431Dll.h"
+#include "game/bowser_mode.h"
 #include "version.h"
 #include <string.h>
 
@@ -77,6 +78,8 @@ void fn_1_424(omObjData *object);
 void fn_1_A44(omObjData *object);
 void fn_1_2110(omObjData *object);
 
+static void M431Reset(void);
+
 void ObjectSetup(void)
 {
     Vec sp2C;
@@ -87,6 +90,11 @@ void ObjectSetup(void)
     HU3DLIGHT *temp_r30;
     HU3DCAMERA *temp_r29;
 
+    m431Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 431;
+    M431Reset();
+    if (m431Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     Hu3DLightAllKill();
     lbl_1_bss_28 = Hu3DGLightCreateV(&lbl_1_data_0, &lbl_1_data_C, &lbl_1_data_18);
     Hu3DGLightInfinitytSet(lbl_1_bss_28);
@@ -156,6 +164,9 @@ void fn_1_49C(omObjData *object)
     HuSprGrpKill(lbl_1_bss_30->model[3]);
     MGSeqKillAll();
     HuAudFadeOut(1);
+    if (m431Bowser) {
+        BowserModePadLive(0);
+    }
     omOvlReturnEx(1, 1);
 }
 
@@ -199,6 +210,83 @@ typedef struct work_a44 {
     s16 unk14;
     s16 unk16;
 } WorkA44;
+
+/* ---- v17z31: Order Up, Bowser Mode -----------------------------------------
+ * Bowser takes Toad's place and calls a 4-item order on his controller, no
+ * more than 2 of one food. The first 2 items are the left team's half and
+ * the last 2 the right team's, and each team can only lift covers on its own
+ * table, so both teams have to fill their half. Bowser also hides a Bob-omb
+ * next to one item of the order: lifting it stuns that hero for a moment.
+ * Each table has 2 of every food, shuffled on its own each round.
+ * 6 rounds and 3 lives: an order not filled in time costs a life
+ * (15 seconds in rounds 1-2, 12 in 3-4, 9 in 5-6). Heroes win if they still
+ * have a life after round 6. */
+s32 m431Bowser;
+s16 m431Want[2][2];
+s16 m431Stun[4];
+s32 m431BombHit;
+#define M431_ROUNDS 6
+#define M431_BOWSER_SCALE 0.85f /* v17z65 (Kyle): bigger (was 0.55) */
+#define M431_UP 150.0f          /* the order bubble sits higher, over Bowser */
+#define M431_BOMB_SCALE 0.35f   /* v17z65: smaller (was 0.5), hidden until lifted */
+#define M431_PICK_CAP 30        /* seconds Bowser has to call an order */
+static s32 m431Lives;
+static s32 m431HeroesWin;
+static s32 m431TeamDone[2];
+static s16 m431Order[4];
+static s32 m431PickStage;
+static s32 m431PickSlot;
+static s32 m431PickIdle;
+static s32 m431PickTime;
+static s32 m431BombSel;
+static s32 m431StkHeld;
+static Unk72B4Data18 *m431Bub;
+static Unk72B4Data18 *m431Spr[4];
+static s16 m431BombMdl = -1;
+static s16 m431BombOld = -1;
+static s16 m431BowserMdl = -1;
+static s16 m431BowserMot[3];
+static s32 m431BowserMotCur;
+static s16 m431ToadState = -1;
+static s8 m431FoodTable[5];
+static s32 m431AppUsed;
+static s32 m431BombPop;
+static float m431BombX, m431BombZ;
+static const float m431SprX[4] = { -150.0f, -50.0f, 50.0f, 150.0f };
+
+extern u16 lbl_1_data_162;
+
+static void M431Reset(void)
+{
+    m431Lives = 3;
+    m431HeroesWin = 0;
+    m431TeamDone[0] = m431TeamDone[1] = 0;
+    m431PickStage = 0;
+    m431BombHit = 0;
+    m431BombPop = 0;
+    m431AppUsed = 0;
+    m431FoodTable[0] = m431FoodTable[1] = m431FoodTable[2] = m431FoodTable[3] = m431FoodTable[4] = 2;
+    m431Order[0] = m431Order[1] = m431Order[2] = m431Order[3] = -1;
+    m431BombMdl = m431BombOld = m431BowserMdl = -1;
+    m431ToadState = -1;
+    m431Bub = NULL;
+    m431Spr[0] = m431Spr[1] = m431Spr[2] = m431Spr[3] = NULL;
+    m431Stun[0] = m431Stun[1] = m431Stun[2] = m431Stun[3] = 0;
+    m431Want[0][0] = m431Want[0][1] = m431Want[1][0] = m431Want[1][1] = 0;
+}
+
+static s32 M431Secs(void)
+{
+    WorkA44 *w = lbl_1_bss_30->data;
+
+    if (w->unk6[0] < 2) {
+        return 15;
+    }
+    if (w->unk6[0] < 4) {
+        return 12;
+    }
+    return 9;
+}
 
 s32 fn_1_7B0(void)
 {
@@ -375,7 +463,18 @@ void fn_1_10A4(omObjData *object)
                 MGSeqParamSet(temp_r31->unk10, 1, temp_r28);
             }
             fn_1_140C(object);
-            if (fn_1_2090(224) == 128) {
+            if (fn_1_2090(224) == 128 && m431Bowser) {
+                /* v17z31: out of lives, or all 6 orders served */
+                if (m431Lives <= 0) {
+                    temp_r30 = -1;
+                    m431HeroesWin = 0;
+                }
+                else if (temp_r31->unk6[0] >= M431_ROUNDS) {
+                    temp_r30 = -1;
+                    m431HeroesWin = 1;
+                }
+            }
+            else if (fn_1_2090(224) == 128) {
                 if (lbl_1_bss_12C[0].unk138[0] == 3) {
                     temp_r30 = 0;
                 }
@@ -510,6 +609,13 @@ u8 fn_1_1634(omObjData *object)
                 }
                 fn_1_2AB0(999);
                 lbl_1_bss_A = 0;
+                if (m431Bowser) {
+                    /* v17z31: the 3 lamps over each table are the heroes' lives */
+                    for (temp_r29 = 0; temp_r29 < 3; temp_r29++) {
+                        HuSprAttrReset(object->mdlId[1], temp_r29, HUSPR_ATTR_DISPOFF);
+                        HuSprAttrReset(object->mdlId[2], temp_r29, HUSPR_ATTR_DISPOFF);
+                    }
+                }
 
                 return 1;
             }
@@ -549,9 +655,16 @@ u8 fn_1_1A40(omObjData *object)
                 if (temp_r30->unk2 == -1 || !MGSeqStatGet(temp_r30->unk2)) {
                     temp_r30->unk2 = -1;
                     lbl_1_bss_4 = 1;
-                    fn_1_A904(0);
-                    fn_1_A904(1);
-                    HuAudSStreamPlay(4);
+                    if (m431Bowser && m431HeroesWin) {
+                        fn_1_A7D0(0);
+                        fn_1_A7D0(1);
+                        HuAudSStreamPlay(1);
+                    }
+                    else {
+                        fn_1_A904(0);
+                        fn_1_A904(1);
+                        HuAudSStreamPlay(4);
+                    }
                     lbl_1_bss_A++;
                 }
             }
@@ -568,6 +681,18 @@ u8 fn_1_1A40(omObjData *object)
                 temp_r30->unk2 = MGSeqWinCreate(GWPlayerCfg[temp_r29->unk0[0]].character, GWPlayerCfg[temp_r29->unk0[1]].character, -1, -1);
                 GWPlayerCoinWinAdd(temp_r29->unk0[0], 10);
                 GWPlayerCoinWinAdd(temp_r29->unk0[1], 10);
+            }
+            else if (m431Bowser) {
+                if (m431HeroesWin) {
+                    temp_r30->unk2 = MGSeqCreate(5, 3, GWPlayerCfg[0].character, GWPlayerCfg[1].character, GWPlayerCfg[2].character,
+                        GWPlayerCfg[3].character);
+                    for (temp_r28 = 0; temp_r28 < 4; temp_r28++) {
+                        GWPlayerCoinWinAdd(temp_r28, 10);
+                    }
+                }
+                else {
+                    temp_r30->unk2 = MGSeqCreate(5, 3, 8, -1, -1, -1); /* Bowser wins */
+                }
             }
             else {
                 temp_r30->unk2 = MGSeqDrawCreate();
@@ -670,6 +795,586 @@ void fn_1_2AC0(omObjData *object);
 
 void fn_1_48D0(Work2110 *arg0);
 void fn_1_498C(s16 arg0, Work2110 *arg1);
+void fn_1_4E30(s16 arg0, Bss61CWork *arg1);
+void fn_1_566C(s16 arg0);
+void fn_1_66DC(s16 *arg0, s16 arg1, s16 arg2);
+Unk72B4Data18 *fn_1_6B34(s16 arg0, Vec *arg1, Vec *arg2, float arg3, GXColor *arg4);
+Work72B4 *fn_1_7218(s16 arg0);
+
+/* Bowser stands where Toad was (Toad stays, hidden, so his timing is kept) */
+static void M431BowserCreate(s16 toad)
+{
+    Hu3DModelAttrSet(toad, HU3D_ATTR_DISPOFF);
+    m431BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m431BowserMdl != -1) {
+        m431BowserMot[0] = Hu3DJointMotionFile(m431BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));  /* idle */
+        m431BowserMot[1] = Hu3DJointMotionFile(m431BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11)); /* laugh */
+        m431BowserMot[2] = Hu3DJointMotionFile(m431BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 13)); /* fire */
+        Hu3DMotionSet(m431BowserMdl, m431BowserMot[0]);
+        Hu3DModelAttrSet(m431BowserMdl, HU3D_MOTATTR_LOOP);
+        m431BowserMotCur = 0;
+        Hu3DModelShadowSet(m431BowserMdl);
+        Hu3DModelPosSet(m431BowserMdl, 0, 0, -230);
+        Hu3DModelScaleSet(m431BowserMdl, M431_BOWSER_SCALE, M431_BOWSER_SCALE, M431_BOWSER_SCALE);
+    }
+    /* the Bob-omb that Bowser hides under a cover (Bob-omb X-ing's model) */
+    m431BombMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M461, 0x02));
+    if (m431BombMdl != -1) {
+        Hu3DModelLayerSet(m431BombMdl, 0);
+        Hu3DModelScaleSet(m431BombMdl, M431_BOMB_SCALE, M431_BOMB_SCALE, M431_BOMB_SCALE);
+        Hu3DModelAttrSet(m431BombMdl, HU3D_ATTR_DISPOFF);
+        Hu3DModelPosSet(m431BombMdl, 0, -500, 0);
+    }
+    HuDataDirClose(DATADIR_M461); /* free the rest of that archive */
+}
+
+static void M431BowserMotion(s32 n)
+{
+    if (m431BowserMdl == -1 || m431BowserMotCur == n) {
+        return;
+    }
+    m431BowserMotCur = n;
+    Hu3DMotionShiftSet(m431BowserMdl, m431BowserMot[n], 0, 8, n == 0 ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    if (n != 0) {
+        HuAudFXPlay(n == 2 ? BOWSER_SE_ROAR : BOWSER_SE_LAUGH); /* Bowser's own voice (v17z57) */
+    }
+}
+
+/* every frame, from Toad's animation code */
+static void M431BowserFollow(HU3DMODEL *toad)
+{
+    s16 st = lbl_1_bss_5C.unk10;
+
+    if (m431BowserMdl == -1) {
+        return;
+    }
+    Hu3DModelPosSet(m431BowserMdl, toad->pos.x, toad->pos.y, toad->pos.z);
+    Hu3DModelRotSet(m431BowserMdl, 0, toad->rot.y, 0);
+    if (st != m431ToadState) {
+        m431ToadState = st;
+        if (st == 1) {
+            M431BowserMotion(2); /* he roars out his order */
+        }
+        else if (st == 4) {
+            M431BowserMotion(1); /* too slow: he laughs */
+        }
+    }
+    if (m431BowserMotCur != 0 && Hu3DMotionEndCheck(m431BowserMdl)) {
+        M431BowserMotion(0);
+    }
+}
+
+/* v17z65 (Kyle): every food has 4 copies in all. Each round 2 foods go to
+ * each table, all 4 copies, and the fifth food is the one split pair: 2 on
+ * each table. So a table holds 4 + 4 + 2, and each team only has 3 of the 5
+ * foods to find. m431FoodTable: 0 left table, 1 right table, 2 split. */
+static void M431LayoutNew(void)
+{
+    s16 perm[5];
+
+    fn_1_66DC(perm, 0, 5);
+    m431FoodTable[perm[0]] = 2;
+    m431FoodTable[perm[1]] = 0;
+    m431FoodTable[perm[2]] = 0;
+    m431FoodTable[perm[3]] = 1;
+    m431FoodTable[perm[4]] = 1;
+}
+
+static s32 M431FoodOnTable(s32 f, s32 t)
+{
+    return f >= 0 && f < 5 && (m431FoodTable[f] == 2 || m431FoodTable[f] == t);
+}
+
+/* lay the round's foods out on both tables, shuffled */
+static void M431TablesFill(Work2110 *arg0)
+{
+    s16 list[10];
+    s16 perm[10];
+    s16 t, i, f, n;
+
+    if (m431BombMdl != -1) {
+        Hu3DModelAttrSet(m431BombMdl, HU3D_ATTR_DISPOFF);
+        Hu3DModelPosSet(m431BombMdl, 0, -500, 0);
+    }
+    m431BombOld = -1;
+    m431BombPop = 0;
+    for (t = 0; t < 2; t++) {
+        /* model m shows food m % 5; there are 20 of them, 4 per food */
+        for (n = 0, f = 0; f < 5; f++) {
+            if (m431FoodTable[f] == t) {
+                list[n++] = f;
+                list[n++] = f + 5;
+                list[n++] = f + 10;
+                list[n++] = f + 15;
+            }
+            else if (m431FoodTable[f] == 2) {
+                list[n++] = f + (t * 10);
+                list[n++] = f + 5 + (t * 10);
+            }
+        }
+        while (n < 10) { /* can't happen */
+            list[n] = list[n - 1];
+            n++;
+        }
+        fn_1_66DC(perm, 0, 10);
+        for (i = 0; i < 10; i++) {
+            arg0[t].unk4[i].unk1A = lbl_1_bss_34[list[perm[i]]];
+            arg0[t].unk4[i].unk18 = list[perm[i]] % 5;
+        }
+    }
+}
+
+static s32 M431FoodCount(s32 f, s32 skip)
+{
+    s32 k, n;
+
+    for (n = 0, k = 0; k < 4; k++) {
+        if (k != skip && m431Order[k] == f) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/* can order spot k (0-1 left team, 2-3 right team) be food f? It has to be
+ * on that team's table, and no more than 2 of one food in an order */
+static s32 M431FoodOk(s32 k, s32 f)
+{
+    return M431FoodOnTable(f, k >> 1) && M431FoodCount(f, k) < 2;
+}
+
+/* order spot k becomes food f, or the next food that is allowed there */
+static void M431SlotSet(s32 k, s32 f, s32 dir)
+{
+    s32 tries;
+
+    for (tries = 0; tries < 5; tries++) {
+        if (f < 0) {
+            f += 5;
+        }
+        if (f >= 5) {
+            f -= 5;
+        }
+        if (M431FoodOk(k, f)) {
+            m431Order[k] = f;
+            return;
+        }
+        f += (dir < 0) ? -1 : 1;
+    }
+}
+
+/* the order goes up on the TV once the tables stop (never the Bob-omb) */
+static void M431OrderShow(void)
+{
+    Vec pos, sca;
+    GXColor col = { 255, 255, 255, 255 };
+    s32 k;
+
+    pos.x = lbl_1_bss_5C.unk18;
+    pos.y = 200 + M431_UP;
+    pos.z = -300;
+    sca.x = 1.5f;
+    sca.y = 0.55f;
+    sca.z = 1;
+    m431Bub = fn_1_6B34(lbl_1_bss_5C.unk0[0], &pos, &sca, 0, &col);
+    for (k = 0; k < 4; k++) {
+        if (m431Order[k] < 0) {
+            continue;
+        }
+        pos.x = m431SprX[k] + lbl_1_bss_5C.unk18;
+        pos.y = 220 + M431_UP;
+        pos.z = -290;
+        sca.x = sca.y = sca.z = 1;
+        m431Spr[k] = fn_1_6B34(lbl_1_bss_5C.unk0[m431Order[k] + 1], &pos, &sca, 0, &col);
+    }
+}
+
+static void M431OrderHide(void)
+{
+    s32 k;
+
+    if (m431Bub != NULL) {
+        m431Bub->unk56 = 0;
+        m431Bub = NULL;
+    }
+    for (k = 0; k < 4; k++) {
+        if (m431Spr[k] != NULL) {
+            m431Spr[k]->unk56 = 0;
+            m431Spr[k] = NULL;
+        }
+    }
+}
+
+/* the Bob-omb takes the place of a food next to order item sel, on the
+ * table of the team that needs that item; never a food that team needs.
+ * It stays invisible under its cover until a hero lifts it. */
+static void M431BombPlace(Work2110 *arg0, s32 sel)
+{
+    Work2110 *w;
+    Unk2110Obj *e;
+    s32 t, i, j, at, step;
+
+    if (m431BombMdl == -1 || sel < 0 || sel > 3 || m431Order[sel] < 0) {
+        return;
+    }
+    t = sel >> 1;
+    w = &arg0[t];
+    at = -1;
+    for (i = 0; i < 10 && at < 0; i++) {
+        if (w->unk4[i].unk18 == m431Order[sel]) {
+            for (step = 0; step < 2 && at < 0; step++) {
+                j = (step == 0) ? (i + 1) % 10 : (i + 9) % 10;
+                if (w->unk4[j].unk18 != m431Want[t][0] && w->unk4[j].unk18 != m431Want[t][1]) {
+                    at = j;
+                }
+            }
+        }
+    }
+    for (i = 0; i < 10 && at < 0; i++) {
+        if (w->unk4[i].unk18 != m431Want[t][0] && w->unk4[i].unk18 != m431Want[t][1]) {
+            at = i;
+        }
+    }
+    if (at < 0) {
+        return;
+    }
+    e = &w->unk4[at];
+    Hu3DModelPosSet(e->unk1A, 0, -500, 0);
+    m431BombOld = e->unk1A;
+    e->unk1A = m431BombMdl;
+    e->unk18 = M431_BOMB;
+    Hu3DModelAttrSet(m431BombMdl, HU3D_ATTR_DISPOFF);
+    Hu3DModelPosSet(m431BombMdl, e->unkC.x, 45, e->unkC.z);
+    Hu3DModelRotSet(m431BombMdl, 0, e->unk8, 0);
+}
+
+/* a hero lifted the Bob-omb's cover: it pops into view, then goes off */
+static void M431BombLifted(Unk2110Obj *e)
+{
+    if (m431BombMdl == -1) {
+        return;
+    }
+    m431BombPop = REFRESH_RATE / 2;
+    m431BombX = e->unkC.x;
+    m431BombZ = e->unkC.z;
+    Hu3DModelAttrReset(m431BombMdl, HU3D_ATTR_DISPOFF);
+    Hu3DModelPosSet(m431BombMdl, m431BombX, 45, m431BombZ);
+    HuAudFXPlay(1669);
+}
+
+static void M431BombTick(void)
+{
+    float t;
+
+    if (m431BombPop <= 0 || m431BombMdl == -1) {
+        return;
+    }
+    m431BombPop--;
+    t = 1.0f - (float)m431BombPop / (REFRESH_RATE / 2);
+    Hu3DModelPosSet(m431BombMdl, m431BombX, 45 + 60 * sind(t * 180.0f), m431BombZ);
+    Hu3DModelScaleSet(m431BombMdl, M431_BOMB_SCALE * (1 + 0.3f * t), M431_BOMB_SCALE * (1 + 0.3f * t), M431_BOMB_SCALE * (1 + 0.3f * t));
+    if (m431BombPop == 0) {
+        fn_1_5B70(m431BombX, 70, m431BombZ, 20, NULL, -1);
+        Hu3DModelAttrSet(m431BombMdl, HU3D_ATTR_DISPOFF);
+        Hu3DModelPosSet(m431BombMdl, 0, -500, 0);
+        Hu3DModelScaleSet(m431BombMdl, M431_BOMB_SCALE, M431_BOMB_SCALE, M431_BOMB_SCALE);
+    }
+}
+
+/* v17z65 (Kyle): Bowser calls his order in secret, in the companion app
+ * (or on his controller, shown only in the app), while the food goes on
+ * the tables and they spin. Nothing shows on the TV until the tables stop.
+ * App slots: 0-3 food for order spot 0-3, 4 the spot the Bob-omb hides
+ * next to, 5 lock in (any value). The game takes each one and sets it back
+ * to 0xFF. Controller: left/right food, A next spot, B back; on the Bob-omb
+ * step left/right picks the spot and A locks in. */
+static void M431PickOpen(void)
+{
+    s32 k;
+
+    M431LayoutNew();
+    m431PickStage = 1;
+    m431PickSlot = 0;
+    m431PickIdle = 0;
+    m431PickTime = 0;
+    m431BombSel = 0;
+    m431StkHeld = 0;
+    m431AppUsed = 0;
+    for (k = 0; k < 4; k++) {
+        m431Order[k] = -1;
+    }
+    for (k = 0; k < 6; k++) {
+        bowserModeWork.mg_plan[k] = 0xFF;
+    }
+}
+
+static s32 M431OrderFull(void)
+{
+    s32 k;
+
+    for (k = 0; k < 4; k++) {
+        if (m431Order[k] < 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void M431PickCursorNext(void)
+{
+    s32 k;
+
+    for (k = 0; k < 4; k++) {
+        if (m431Order[k] < 0) {
+            m431PickSlot = k;
+            m431PickStage = 1;
+            return;
+        }
+    }
+    m431PickStage = 2;
+}
+
+/* every frame while the pick is open */
+static void M431PickTick(void)
+{
+    s32 dir, k, v, a, b, autoPick, acted;
+
+    if (m431PickStage != 1 && m431PickStage != 2) {
+        return;
+    }
+    acted = 0;
+    /* the app */
+    for (k = 0; k < 4; k++) {
+        v = bowserModeWork.mg_plan[k];
+        if (v != 0xFF) {
+            bowserModeWork.mg_plan[k] = 0xFF;
+            acted = 1;
+            if (v < 5 && M431FoodOk(k, v)) {
+                m431Order[k] = v;
+                HuAudFXPlay(0);
+            }
+            else if (v >= 5) {
+                m431Order[k] = -1; /* cleared */
+            }
+            M431PickCursorNext();
+        }
+    }
+    v = bowserModeWork.mg_plan[4];
+    if (v != 0xFF) {
+        bowserModeWork.mg_plan[4] = 0xFF;
+        acted = 1;
+        if (v < 4) {
+            m431BombSel = v;
+            HuAudFXPlay(0);
+        }
+    }
+    v = bowserModeWork.mg_plan[5];
+    if (v != 0xFF) {
+        bowserModeWork.mg_plan[5] = 0xFF;
+        acted = 1;
+        if (M431OrderFull()) {
+            HuAudFXPlay(1);
+            m431PickStage = 3;
+        }
+    }
+    if (acted) {
+        m431AppUsed = 1;
+    }
+    /* the controller */
+    BowserModePadUpdate();
+    dir = 0;
+    if (bowserPadBtnDown & PAD_BUTTON_LEFT) {
+        dir = -1;
+    }
+    if (bowserPadBtnDown & PAD_BUTTON_RIGHT) {
+        dir = 1;
+    }
+    if (bowserPadStkX > 40 || bowserPadStkX < -40) {
+        if (!m431StkHeld) {
+            dir = (bowserPadStkX > 0) ? 1 : -1;
+        }
+        m431StkHeld = 1;
+    }
+    else if (bowserPadStkX < 20 && bowserPadStkX > -20) {
+        m431StkHeld = 0;
+    }
+    a = (bowserPadBtnDown & PAD_BUTTON_A) != 0;
+    b = (bowserPadBtnDown & PAD_BUTTON_B) != 0;
+    if (dir || a || b || acted) {
+        m431PickIdle = 0;
+    }
+    else {
+        m431PickIdle++;
+    }
+    m431PickTime++;
+    /* v17z40 (Kyle): no computer picks for an idle Bowser while a controller
+     * is synced or the app is being used; the time cap stays so the game
+     * can't stall */
+    autoPick = (!BowserModePadSynced() && !m431AppUsed && m431PickIdle > 5 * REFRESH_RATE)
+        || (m431PickTime > M431_PICK_CAP * REFRESH_RATE);
+    if (autoPick) {
+        for (k = 0; k < 4; k++) {
+            if (m431Order[k] < 0) {
+                M431SlotSet(k, rand16() % 5, 1);
+            }
+        }
+        if (!m431AppUsed && !BowserModePadSynced()) {
+            m431BombSel = rand16() % 4; /* the computer is ordering */
+        }
+        m431PickStage = 3;
+        return;
+    }
+    if (m431PickStage == 1 && !acted) {
+        if (a) {
+            if (m431Order[m431PickSlot] < 0) {
+                M431SlotSet(m431PickSlot, 0, 1);
+            }
+            if (m431Order[m431PickSlot] >= 0) {
+                HuAudFXPlay(1);
+                if (m431PickSlot < 3 && m431Order[m431PickSlot + 1] < 0) {
+                    /* start the next spot on the same food when it's allowed */
+                    M431SlotSet(m431PickSlot + 1, m431Order[m431PickSlot], 1);
+                }
+                if (++m431PickSlot >= 4) {
+                    M431PickCursorNext();
+                }
+            }
+        }
+        else if (b && m431PickSlot > 0) {
+            HuAudFXPlay(3);
+            m431Order[m431PickSlot] = -1;
+            m431PickSlot--;
+        }
+        else if (dir) {
+            HuAudFXPlay(0);
+            M431SlotSet(m431PickSlot, m431Order[m431PickSlot] < 0 ? (dir > 0 ? 0 : 4) : m431Order[m431PickSlot] + dir, dir);
+        }
+    }
+    else if (m431PickStage == 2 && !acted) {
+        if (a) {
+            HuAudFXPlay(1);
+            m431PickStage = 3;
+        }
+        else if (b) {
+            HuAudFXPlay(3);
+            m431PickStage = 1;
+            m431PickSlot = 3;
+        }
+        else if (dir) {
+            HuAudFXPlay(0);
+            m431BombSel = (m431BombSel + dir + 4) % 4;
+        }
+    }
+}
+
+/* once the tables stop: returns 1 when the order is set and shown */
+static s32 M431PickRun(Work2110 *arg0)
+{
+    s32 k;
+
+    if (m431PickStage == 0) {
+        M431PickOpen(); /* (not opened at the round start: shouldn't happen) */
+    }
+    if (m431PickStage != 3) {
+        return 0; /* the tables have stopped; Bowser is still choosing */
+    }
+    for (k = 0; k < 4; k++) {
+        if (m431Order[k] < 0) {
+            M431SlotSet(k, rand16() % 5, 1);
+        }
+        if (m431Order[k] < 0) {
+            m431Order[k] = 0;
+        }
+    }
+    m431Want[0][0] = m431Order[0];
+    m431Want[0][1] = m431Order[1];
+    m431Want[1][0] = m431Order[2];
+    m431Want[1][1] = m431Order[3];
+    lbl_1_bss_12C[0].unk134[0] = lbl_1_bss_12C[0].unk134[1] = 0;
+    lbl_1_bss_12C[1].unk134[0] = lbl_1_bss_12C[1].unk134[1] = 0;
+    m431TeamDone[0] = m431TeamDone[1] = 0;
+    M431BombPlace(arg0, m431BombSel);
+    M431OrderShow();
+    fn_1_566C(1);
+    m431PickStage = 0;
+    return 1;
+}
+
+/* the app's view of the pick (v17z65):
+ * info0 stage | spot being picked << 2 | Bob-omb spot << 4
+ * info1 order number | lives << 4
+ * info2 food tables: bit f = food f is on the left table, split food << 5
+ * info3 seconds left
+ * mg_plan[6] order spots 0 | 1 << 4, mg_plan[7] spots 2 | 3 << 4 (15 = none) */
+static void M431AppInfo(WorkA44 *w)
+{
+    s32 k, mask, split, nib[4];
+
+    BowserModeLiveInfo(0, (m431PickStage & 3) | ((m431PickSlot & 3) << 2) | ((m431BombSel & 3) << 4));
+    k = w->unk6[0] + 1 > M431_ROUNDS ? M431_ROUNDS : w->unk6[0] + 1;
+    BowserModeLiveInfo(1, k | ((m431Lives & 15) << 4));
+    for (mask = 0, split = 0, k = 0; k < 5; k++) {
+        if (m431FoodTable[k] == 0 || m431FoodTable[k] == 2) {
+            mask |= 1 << k;
+        }
+        if (m431FoodTable[k] == 2) {
+            split = k;
+        }
+    }
+    BowserModeLiveInfo(2, mask | (split << 5));
+    BowserModeLiveInfo(3, w->unkA < 0 ? 0 : (w->unkA + REFRESH_RATE - 1) / REFRESH_RATE);
+    for (k = 0; k < 4; k++) {
+        nib[k] = (m431Order[k] < 0) ? 15 : m431Order[k];
+    }
+    bowserModeWork.mg_plan[6] = nib[0] | (nib[1] << 4);
+    bowserModeWork.mg_plan[7] = nib[2] | (nib[3] << 4);
+}
+
+/* the play part of a round: each team finishes its half, the round is won
+ * when both have; time out and the heroes lose a life */
+static void M431PlayCheck(WorkA44 *w)
+{
+    Bss61CWork *pw;
+    s16 t, i, j;
+
+    w->unk6[1] = -1;
+    for (t = 0; t < 2; t++) {
+        if (!m431TeamDone[t] && lbl_1_bss_12C[t].unk134[0] && lbl_1_bss_12C[t].unk134[1]) {
+            m431TeamDone[t] = 1;
+            fn_1_A7D0(t);
+        }
+    }
+    if (m431TeamDone[0] && m431TeamDone[1]) {
+        fn_1_5480();
+        fn_1_566C(3);
+        MGSeqParamSet(w->unk10, 2, -1);
+        w->unk10 = -1;
+        w->unk6[0]++;
+        lbl_1_bss_10 = 0;
+        lbl_1_data_162++;
+    }
+    else if (--w->unkA < -1) {
+        for (i = 0; i < 4; i++) {
+            pw = lbl_1_bss_61C[i]->data;
+            for (j = 0; j < 8; j++) {
+                pw->unk5E[j] = -1;
+            }
+        }
+        fn_1_5480();
+        fn_1_566C(4);
+        w->unkA = 0;
+        MGSeqParamSet(w->unk10, 2, -1);
+        w->unk10 = -1;
+        w->unk6[0]++;
+        if (m431Lives > 0) {
+            m431Lives--;
+            HuSprAttrSet(lbl_1_bss_30->mdlId[1], m431Lives, HUSPR_ATTR_DISPOFF);
+            HuSprAttrSet(lbl_1_bss_30->mdlId[2], m431Lives, HUSPR_ATTR_DISPOFF);
+        }
+        lbl_1_bss_10 = 0;
+        lbl_1_data_162++;
+    }
+}
 
 void fn_1_2110(omObjData *object)
 {
@@ -709,7 +1414,10 @@ void fn_1_2110(omObjData *object)
     Hu3DModelPosSet(temp_r31, 0, 0, -230);
     Hu3DModelShadowSet(temp_r31);
     Hu3DModelAttrSet(temp_r31, HU3D_MOTATTR_LOOP);
-    Hu3DMotionSet(temp_r31, object->motion[0]);
+    Hu3DMotionSet(temp_r31, object->mtnId[0]);
+    if (m431Bowser) {
+        M431BowserCreate(temp_r31);
+    }
     for (temp_r31 = 0; temp_r31 < 2; temp_r31++, temp_r28++) {
         temp_r25 = Hu3DModelCreateFile(lbl_1_data_114[0][temp_r31]);
         temp_f30 = (temp_r31 == 0) ? -317.0f : 317.0f;
@@ -853,7 +1561,7 @@ void fn_1_2C94(Work2110 *arg0)
             lbl_1_bss_10++;
             temp_f31 = lbl_1_bss_10 / (1.0f * REFRESH_RATE);
             if (temp_f31 >= 1.0f) {
-                temp_r26->unkA = 15 * REFRESH_RATE;
+                temp_r26->unkA = (m431Bowser ? M431Secs() : 15) * REFRESH_RATE;
                 lbl_1_bss_10 = 0;
                 temp_f31 = 1;
                 lbl_1_data_162++;
@@ -864,6 +1572,9 @@ void fn_1_2C94(Work2110 *arg0)
 
         case 1:
             temp_f30 = -50;
+            if (m431Bowser) {
+                M431PickOpen(); /* v17z65: Bowser chooses in the app from now on */
+            }
             fn_1_4798(arg0);
             lbl_1_data_162++;
             break;
@@ -1048,6 +1759,19 @@ void fn_1_3540(Work2110 *arg0)
 
         case 2:
             temp_r25 = 1;
+            if (m431Bowser) {
+                /* v17z31: Bowser calls his order */
+                if (!M431PickRun(arg0)) {
+                    break;
+                }
+                for (temp_r29 = 0; temp_r29 < 4; temp_r29++) {
+                    temp_r27 = lbl_1_bss_61C[temp_r29]->data;
+                    fn_1_4E30(temp_r27->unkA, temp_r27);
+                }
+                lbl_1_data_162 = 0;
+                fn_1_2050(224, 0);
+                break;
+            }
             fn_1_4D4C();
             fn_1_52D8();
             fn_1_566C(1);
@@ -1134,6 +1858,10 @@ void fn_1_3D7C(Work2110 *arg0)
                 for (temp_r27 = 0; temp_r27 < 10; temp_r27++, temp_r31++) {
                     temp_r30 = &Hu3DData[temp_r31->unk1C];
                     temp_r31->unk0 &= ~0x1C;
+                    if (m431Bowser && temp_r31->unk1A == m431BombMdl && !(temp_r31->unk0 & 0x1)) {
+                        /* v17z65: nobody lifted it: show where the Bob-omb was */
+                        Hu3DModelAttrReset(m431BombMdl, HU3D_ATTR_DISPOFF);
+                    }
                     if (!(temp_r31->unk0 & 0x1)) {
                         fn_1_5B70(temp_r30->pos.x, 20 + temp_r30->pos.y, temp_r30->pos.z, 20, fn_1_3FD0, temp_r31->unk1C);
                         if (temp_r29 == 0) {
@@ -1182,11 +1910,15 @@ void fn_1_4028(Work2110 *arg0)
     temp_r27 = -1;
     switch (lbl_1_data_162) {
         case 0:
-            temp_r30->unk10 = MGSeqTimerCreate(15);
+            temp_r30->unk10 = MGSeqTimerCreate(m431Bowser ? M431Secs() : 15);
             lbl_1_data_162++;
             break;
 
         case 1:
+            if (m431Bowser) {
+                M431PlayCheck(temp_r30);
+                break;
+            }
             if (lbl_1_bss_12C[0].unk134[0] && lbl_1_bss_12C[0].unk134[1]) {
                 temp_r27 = 0;
             }
@@ -1230,7 +1962,7 @@ void fn_1_4028(Work2110 *arg0)
                     lbl_1_data_162++;
                 }
             }
-            if (temp_r30->unk6[0] >= 5) {
+            if (temp_r30->unk6[0] >= 5 && !m431Bowser) {
                 if (lbl_1_bss_12C[0].unk138[0] == lbl_1_bss_12C[1].unk138[0]) {
                     HuAudFXPlay(11);
                 }
@@ -1312,6 +2044,10 @@ void fn_1_4798(Work2110 *arg0)
     s16 temp_r31;
     s16 sp10[10];
     Unk2110Obj *sp8[2];
+    if (m431Bowser) {
+        M431TablesFill(arg0);
+        return;
+    }
     fn_1_66DC(sp10, 0, 10);
     sp8[0] = &arg0[0].unk4[0];
     sp8[1] = &arg0[1].unk4[0];
@@ -1372,8 +2108,14 @@ s16 fn_1_4B14(s16 arg0, s16 arg1, s16 *arg2)
         return -1;
     }
     temp_r31->unk0 |= 0x1;
+    if (m431Bowser && temp_r31->unk18 == M431_BOMB) {
+        /* v17z31: Bowser's Bob-omb goes off */
+        m431BombHit = 1;
+        M431BombLifted(temp_r31); /* v17z65: pops up, then goes off */
+    }
     for (temp_r30 = 0; temp_r30 < 2; temp_r30++) {
-        if (!lbl_1_bss_12C[arg0].unk134[temp_r30] && lbl_1_bss_5C.unkC[temp_r30] == temp_r31->unk18) {
+        if (!lbl_1_bss_12C[arg0].unk134[temp_r30]
+            && (m431Bowser ? m431Want[arg0][temp_r30] : lbl_1_bss_5C.unkC[temp_r30]) == temp_r31->unk18) {
             *arg2 = 1;
             lbl_1_bss_12C[arg0].unk134[temp_r30] = 1;
             temp_r31->unk0 |= 0x2;
@@ -1433,7 +2175,7 @@ void fn_1_4E30(s16 arg0, Bss61CWork *arg1)
     for (temp_r28 = 0, temp_r29 = 0; temp_r28 < 2; temp_r28++) {
         for (temp_r30 = 0; temp_r30 < 10; temp_r30++) {
             temp_r26 = &temp_r27->unk4[temp_r27->unk16C[temp_r30]];
-            if (temp_r26->unk18 == lbl_1_bss_5C.unkC[temp_r28] && !sp1E[temp_r30]) {
+            if (temp_r26->unk18 == (m431Bowser ? m431Want[arg0][temp_r28] : lbl_1_bss_5C.unkC[temp_r28]) && !sp1E[temp_r30]) {
                 arg1->unk5E[temp_r29++] = temp_r30;
                 sp1E[temp_r30] = 1;
             }
@@ -1521,6 +2263,10 @@ void fn_1_5480(void)
     Work72B4 *temp_r31;
     Bss5CStruct *temp_r30 = &lbl_1_bss_5C;
     s16 temp_r29;
+    if (m431Bowser) {
+        M431OrderHide();
+        return;
+    }
     temp_r31 = fn_1_7218(temp_r30->unk0[0]);
     temp_r31->unk18[0].unk56 = 0;
     for (temp_r29 = 0; temp_r29 < 2; temp_r29++) {
@@ -1645,6 +2391,14 @@ void fn_1_5708(void)
     }
     temp_r30->pos.x = temp_r31->unk18;
     temp_r30->rot.y = temp_r31->unk28[0];
+    if (m431Bowser) {
+        M431BowserFollow(temp_r30);
+        if (!fn_1_2090(1)) {
+            M431PickTick();
+            M431BombTick();
+        }
+        M431AppInfo(temp_r29);
+    }
 }
 
 void fn_1_5B70(float arg0, float arg1, float arg2, s16 arg3, unkHook72B4Data18 arg4, s16 arg5)

@@ -93,6 +93,10 @@ void BoardDestroy(void)
         BoardModelKill(lbl_1_data_6);
         lbl_1_data_6 = -1;
     }
+    if (lbl_1_data_8 != -1) {
+        BoardModelKill(lbl_1_data_8);
+        lbl_1_data_8 = -1;
+    }
     if (lbl_1_data_0 != -1) {
         BoardModelKill(lbl_1_data_0);
         lbl_1_data_0 = -1;

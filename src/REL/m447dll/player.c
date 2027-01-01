@@ -1,5 +1,6 @@
 #include "REL/m447dll.h"
 #include "game/audio.h"
+#include "game/bowser_mode.h"
 #include "game/chrman.h"
 #include "game/data.h"
 #include "game/esprite.h"
@@ -82,6 +83,23 @@ const float lbl_1_rodata_408[][6] = { { -150.0f, 0.0f, 350.0f, 0.0f, 90.0f, 0.0f
 
 const u8 lbl_1_rodata_468[][5] = { { 5, 6, 7, 8, 9 }, { 4, 5, 6, 7, 8 }, { 3, 4, 5, 6, 7 }, { 2, 3, 4, 5, 6 } };
 
+/* v17z96 (Kyle: "Bowser should also be added into all the story mode 1v1
+ * games he plays"): in a Bowser battle Boo stays, hidden, and Bowser is
+ * drawn in his place (BowserModeDuelCover). Bowser's move for each of the
+ * game's nine: */
+#define M447_BOWSER_SCALE 0.62f /* 170 tall: the block stops 150 over the floor for Boo */
+static const BowserCoverMove m447BowserMove[9] = {
+    { BOWSER_COVER_IDLE, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_WALK, BOWSER_COVER_LOOP, 0, 15 },
+    { BOWSER_COVER_RUN, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_JUMP, 0, 0, 0 },                   /* hops onto the switch */
+    { BOWSER_COVER_FLAT, BOWSER_COVER_HOLD, 117, 0 }, /* under the block: flat on his belly */
+    { BOWSER_COVER_SET, BOWSER_COVER_HOLD, 24, 0 },   /* the block is coming down: both hands up */
+    { BOWSER_COVER_CHEER, 0, 0, 0 },                  /* it stopped over his head */
+    { BOWSER_COVER_WIN, 0, 0, 0 },
+    { BOWSER_COVER_LOSE, 0, 0, 0 },
+};
+
 void fn_1_3F84(void)
 {
     s32 i;
@@ -144,6 +162,9 @@ UnkM447Struct_04 *fn_1_3FC4(s32 arg0)
     fn_1_717C(temp_r3, 0, 0x40000001);
     if (temp_r3->unk1C == 0) {
         CharMotionDataClose(temp_r3->unk18);
+    }
+    else if (BowserModeDuelCover(temp_r3->unk68, m447BowserMove, 9, M447_BOWSER_SCALE, 0.0f)) {
+        BowserModeDuelCoverMove(0); /* v17z96: Bowser stands in Boo's place */
     }
     if (temp_r3->unk1C != 0) {
         temp_r3->unkB0 = (Process *)CharNpcDustSet(temp_r3->unk68, temp_r3->unk6A[2], 1, 10);
@@ -303,6 +324,15 @@ void fn_1_4764(UnkM447Struct_04 *arg0)
             /* fallthrough */
         case 1:
             if (arg0->unk04 != 0) {
+                if (arg0->unk00 == 1 && BowserModeDuelSeat() != BOWSER_SEAT_NONE
+                    && (BowserModeDuelSeat() == BOWSER_SEAT_COM) != (arg0->unk08 != 0)) {
+                    /* QA4: a controller dropped or came back: the COM picks its block from here */
+                    arg0->unk08 = BowserModeDuelSeat() == BOWSER_SEAT_COM;
+                    arg0->unk1A = arg0->unk08 ? 4 : GWPlayerCfg[1].pad_idx; /* 4 = no pad, as in fn_1_3FC4 */
+                    arg0->unk0C = 0;
+                    arg0->unk10 = 0;
+                    arg0->unk64 = 20;
+                }
                 if (arg0->unk08 != 0) {
                     if (arg0->unk0C == 0 && arg0->unk10 == 0) {
                         arg0->unk44 = 0.0f;
@@ -563,7 +593,7 @@ void fn_1_5520(UnkM447Struct_04 *arg0)
             arg0->unk20 = 3;
             fn_1_7AA4(arg0, 1, 60);
             if (arg0->unk18 == 8) {
-                HuAudFXPlay(0x42);
+                HuAudFXPlay(BowserModeDuelBowser() ? BOWSER_SE_UPSET : 0x42); /* v17z96: Bowser's voice, not Boo's */
             }
             else {
                 HuAudFXPlay(lbl_1_rodata_4EC[arg0->unk18]);
@@ -643,7 +673,7 @@ void fn_1_59D8(UnkM447Struct_04 *arg0)
     switch (arg0->unk20) {
         case 0:
             if (arg0->unk18 == 8) {
-                HuAudFXPlay(0x40);
+                HuAudFXPlay(BowserModeDuelBowser() ? BOWSER_SE_LAUGH : 0x40); /* v17z96 */
             }
             else {
                 HuAudFXPlay(lbl_1_rodata_510[arg0->unk18]);
@@ -669,7 +699,7 @@ void fn_1_5AF0(UnkM447Struct_04 *arg0)
 {
     switch (arg0->unk20) {
         case 0:
-            if (arg0->unk1C != 0) {
+            if (arg0->unk1C != 0 && !BowserModeDuelBowser()) { /* v17z96: Bowser's win move brings his own laugh */
                 HuAudFXPlay(0x40);
             }
             fn_1_71FC(arg0, 7, 0.0f, 8.0f, (arg0->unk1C != 0) ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
@@ -807,6 +837,7 @@ void fn_1_717C(UnkM447Struct_04 *arg0, s32 arg1, s32 arg2)
 {
     if (arg0->unk1C != 0) {
         Hu3DMotionSet(arg0->unk68, arg0->unk6A[arg1]);
+        BowserModeDuelCoverMove(arg1); /* v17z96 */
     }
     else {
         CharMotionSet(arg0->unk18, arg0->unk6A[arg1]);
@@ -819,6 +850,7 @@ void fn_1_71FC(UnkM447Struct_04 *arg0, s32 arg1, float arg2, float arg3, s32 arg
 {
     if (arg0->unk1C != 0) {
         Hu3DMotionShiftSet(arg0->unk68, arg0->unk6A[arg1], arg2, arg3, arg4);
+        BowserModeDuelCoverMove(arg1); /* v17z96 */
     }
     else {
         CharMotionShiftSet(arg0->unk18, arg0->unk6A[arg1], arg2, arg3, arg4);

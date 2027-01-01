@@ -2056,7 +2056,28 @@ void fn_1_7D38(omObjData *object)
     omSetRot(object, 0, temp_r31->unk50, 0);
 }
 
-void fn_1_8F68(omObjData *object)
+/* QA11: a guest (Toad, Boo, Bowser, Lancelot, Koopa Troopa...) wears a hero's number, but his skeleton has other joint names:
+ * this game's own moves (one file per hero in m429.bin) leave most of his joints in the bind pose (T-pose).
+ * He plays the closest move of his own folder instead. Heroes and their N64 bodies (same joint names) keep the
+ * game's moves, and so does a guest whose art archive brings a refit of the file. */
+static s32 M429GuestMot(s16 charNo, s32 dataNum)
+{
+    s32 file = dataNum & 0xFFFF;
+
+    if ((dataNum & 0xFFFF0000) != DATADIR_M429 || CharGuestGet(charNo) < 0 || HuDataRedirectHas(dataNum)) {
+        return dataNum;
+    }
+    switch (file >> 3) { /* eight files per move, one for each hero */
+        case 0: /* carries, second partner (arms only) */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 88);
+        case 1: /* picks up, second partner */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 90);
+        default:
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 0);
+    }
+}
+
+void fn_1_8F68(OMOBJ *object)
 {
     Work8F68 *temp_r31;
     s32 temp_r29;
@@ -2096,15 +2117,20 @@ void fn_1_8F68(omObjData *object)
     object->model[0] = CharModelCreate(lbl_1_data_0[temp_r31->unk118], 8);
     CharModelStepFxSet(lbl_1_data_0[temp_r31->unk118], 0);
     for (temp_r29 = 0; temp_r29 < 10; temp_r29++) {
-        object->motion[temp_r29] = CharMotionCreate(lbl_1_data_0[temp_r31->unk118], lbl_1_data_1150[temp_r31->unk118][temp_r29]);
-        CharMotionSet(lbl_1_data_0[temp_r31->unk118], object->motion[temp_r29]);
+        object->mtnId[temp_r29] = CharMotionCreate(lbl_1_data_0[temp_r31->unk118],
+            M429GuestMot(lbl_1_data_0[temp_r31->unk118], lbl_1_data_1150[temp_r31->unk118][temp_r29]));
+        CharMotionSet(lbl_1_data_0[temp_r31->unk118], object->mtnId[temp_r29]);
     }
-    Hu3DModelCameraSet(object->model[0], 15);
-    Hu3DModelAttrSet(object->model[0], HU3D_ATTR_DISPOFF);
-    Hu3DModelAttrSet(object->model[0], HU3D_MOTATTR_LOOP);
-    Hu3DModelLayerSet(object->model[0], 2);
-    Hu3DMotionSet(object->model[0], object->motion[0]);
-    Hu3DModelShadowSet(object->model[0]);
+    if ((CharGuestGet(temp_r31->unk118) == CHAR_GUEST_BOWSER || CharGuestIsPangoro(temp_r31->unk118))
+        && M429GuestMot(temp_r31->unk118, lbl_1_data_1150[temp_r31->unk118][9]) != lbl_1_data_1150[temp_r31->unk118][9]) {
+        object->mtnId[9] = HU3D_MOTID_NONE; /* QA11: their move 88 holds the legs too, they would slide: no overlay, they just walk */
+    }
+    Hu3DModelCameraSet(object->mdlId[0], 15);
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_MOTATTR_LOOP);
+    Hu3DModelLayerSet(object->mdlId[0], 2);
+    Hu3DMotionSet(object->mdlId[0], object->mtnId[0]);
+    Hu3DModelShadowSet(object->mdlId[0]);
     temp_r31->unk4.x = 0;
     temp_r31->unk4.y = 0;
     temp_r31->unk4.z = 0;

@@ -98,13 +98,8 @@ static void FadeSprite(void)
 
 void FadeSpriteWithMultiplier(s16 model, BOOL inF, float tpMultiplier, s32 duration)
 {
-    Process *process;
-    //  bug: wrong struct in sizeof
-#ifdef NON_MATCHING
-    FaderWork2 *work = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(FaderWork2), MEMORY_DEFAULT_NUM);
-#else
-    FaderWork2 *work = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(FaderWork), MEMORY_DEFAULT_NUM);
-#endif
+    HUPROCESS *process;
+    FaderWork2 *work = HuMemDirectMallocNum(HEAP_HEAP, sizeof(FaderWork2), HU_MEMNUM_OVL);
     work->id = model;
     work->speed = 1.0f / duration;
     work->tpMultiplier = tpMultiplier;

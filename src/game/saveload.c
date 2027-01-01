@@ -1,5 +1,7 @@
 #include "game/saveload.h"
 #include "data_num/win.h"
+#include "game/bowser_mode.h"
+#include "game/objsub.h"
 #include "game/card.h"
 #include "game/data.h"
 #include "game/flag.h"
@@ -34,6 +36,16 @@ extern u8 UnMountCnt;
 
 SHARED_SYM CARDFileInfo curFileInfo;
 SHARED_SYM SaveBufAll saveBuf;
+
+/* Bowser Mode: a Bowser party's own state sits at the very end of the file, behind everything the game uses
+ * (SaveBufData and its checksum), so old saves and normal parties are untouched. */
+#define SAVE_BOWSER_BLOCK (&saveBuf.buf[SAVE_BUF_SIZE - BOWSER_SAVE_SIZE])
+typedef char saveBowserCheck[(sizeof(SaveBufData) + 2 <= SAVE_BUF_SIZE - BOWSER_SAVE_SIZE) ? 1 : -1];
+
+/* right in front of it: the records of the MP5, MP6 and MP7 minigames, with their own magic and sum (objsub.c) */
+#define SAVE_RECORD_OFS (SAVE_BUF_SIZE - BOWSER_SAVE_SIZE - MG_RECORD_SAVE_SIZE)
+#define SAVE_RECORD_BLOCK (&saveBuf.buf[SAVE_RECORD_OFS])
+typedef char saveRecordCheck[(sizeof(SaveBufData) + 2 <= SAVE_RECORD_OFS) ? 1 : -1];
 
 u64 SLSerialNo;
 SHARED_SYM s32 saveExecF;
@@ -282,6 +294,7 @@ void SLSaveDataMake(s32 erase, OSTime *time)
         for (i = 0; i < SAVE_BUF_SIZE; i++) {
             buf[i] = 0xFF;
         }
+        MgRecordReset(); /* a new file starts with the starting records */
     }
     for (i = 0; i < 0x20; i++) {
         buf[i] = (&commentTbl[0][0])[i];
@@ -387,6 +400,7 @@ void SLCommonSet(void)
 #ifdef TARGET_PC
     byteswap_gamestat(&saveBuf.data.stat);
 #endif
+    MgRecordSaveWrite(SAVE_RECORD_BLOCK);
     SLSaveDataInfoSet(&create_time);
 }
 
@@ -404,6 +418,7 @@ void SLSaveBoard(void)
         byteswap_playerstate((PlayerState*)SAVE_GET_PLAYER(i));
 #endif
     }
+    BowserModeSaveWrite(SAVE_BOWSER_BLOCK);
 }
 
 void SLSaveBoardStory(void)
@@ -576,6 +591,7 @@ void SLLoadGameStat(void)
 #ifdef TARGET_PC
     byteswap_gamestat(&GWGameStat);
 #endif
+    MgRecordSaveRead(SAVE_RECORD_BLOCK);
 }
 
 void SLLoadBoard(void)
@@ -597,6 +613,7 @@ void SLLoadBoard(void)
         GWPlayerCfg[i].iscom = GWPlayer[i].com;
         GWPlayerCfg[i].group = GWPlayer[i].team;
     }
+    BowserModeSaveRead(SAVE_BOWSER_BLOCK);
 }
 
 void SLLoadBoardStory(void)

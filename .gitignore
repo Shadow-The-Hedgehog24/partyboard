@@ -8,15 +8,29 @@ __pycache__
 .mypy_cache
 .cache/
 
-# Original files
+# Original files & copyrighted game assets (never commit to public repo)
 orig/*/*
 !orig/*/.gitkeep
+game_data/
+*.rvz
+*.iso
+*.gcm
+*.wia
+*.ciso
 *.dol
 *.rel
 *.elf
 *.o
 *.map
 *.MAP
+
+# Companion runtime secrets & binary assets
+companion/bowser-gamepad-v3/assets/
+companion/bowser-gamepad-v3/*.pem
+companion/bowser-gamepad-v3/bowser-v3-config.json
+companion/bowser-gamepad-v3/build/
+companion/bowser-gamepad-v3/dist/
+companion/bowser-gamepad-v3/*.spec
 
 # Build files
 build/
@@ -33,4 +47,5 @@ compile_commands.json
 
 # Miscellaneous
 /*.txt
+!rel_symbols.txt
 *.exe

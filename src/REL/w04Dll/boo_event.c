@@ -1002,7 +1002,7 @@ static void fn_1_5018(void)
         if (var_f29 < 900.0f && lbl_1_bss_B2[lbl_1_bss_BA[i]] == 0) {
             temp_r3 = HuPrcChildCreate(fn_1_4848, 0x2003, 0x2000, 0, boardMainProc);
             lbl_1_bss_D4[lbl_1_bss_BA[i]] = temp_r3;
-            temp_r3->user_data = (u8 *)lbl_1_bss_BA[i];
+            temp_r3->user_data = (u8 *)(uintptr_t)lbl_1_bss_BA[i];
             lbl_1_bss_B2[lbl_1_bss_BA[i]] = 1;
         }
     }

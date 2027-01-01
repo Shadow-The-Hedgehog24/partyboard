@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "REL/m416Dll.h"
+#include "game/bowser_mode.h"
 
 typedef struct camera_view_params {
     float zoom;
@@ -58,8 +59,16 @@ s32 lbl_1_bss_0;
 void fn_1_458(omObjData *object);
 void fn_1_4FC(omObjData *object);
 
-void fn_1_1260(Process *objman);
-void fn_1_6E5C(omObjData *object);
+/* v17z33 Bowser Mode: 1 = Candlelight Flight is played in reverse:
+ * the 4 heroes hold the candles and Bowser hunts them with his fire */
+s32 m416Bowser;
+#define M416_SECS 60   /* game time */
+#define M416_LIVES 3   /* fire hits that put a hero's candle out */
+static OMOBJ *m416BowserObj;
+static void M416BowserSetup(HUPROCESS *objman);
+
+void fn_1_1260(HUPROCESS *objman);
+void fn_1_6E5C(OMOBJ *object);
 
 void ObjectSetup(void)
 {
@@ -68,6 +77,8 @@ void ObjectSetup(void)
     Vec up;
     Vec target;
     OSReport("******* M416ObjectSetup *********\n");
+    m416Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 416;
+    m416BowserObj = NULL;
     objman = omInitObjMan(50, 8192);
     omGameSysInit(objman);
     Hu3DCameraCreate(1);
@@ -76,6 +87,9 @@ void ObjectSetup(void)
     lbl_1_bss_950 = omAddObjEx(objman, 32730, 0, 0, -1, omOutView);
     lbl_1_bss_958 = omAddObjEx(objman, 0, 0, 0, -1, fn_1_458);
     fn_1_1260(objman);
+    if (m416Bowser) {
+        M416BowserSetup(objman);
+    }
     lbl_1_bss_954 = omAddObjEx(objman, 10, 0, 0, -1, fn_1_6E5C);
     pos.x = 0;
     pos.y = 3000;
@@ -104,7 +118,7 @@ void ObjectSetup(void)
 
 void fn_1_458(omObjData *object)
 {
-    lbl_1_bss_928 = 30;
+    lbl_1_bss_928 = m416Bowser ? M416_SECS : 30;
     lbl_1_bss_926 = REFRESH_RATE;
     fn_1_1250(0);
     lbl_1_bss_924 = -1;
@@ -162,6 +176,513 @@ typedef struct bss_930_work {
     float unk80;
     float unk84;
 } Bss930Work;
+
+
+/* ---- v17z33 Bowser Mode: Bowser hunts the candle holders ----
+ * Bowser walks on his controller (stick) and breathes fire with A: a burst
+ * of about a second: he stops, plants his feet (v17z52) and leans
+ * forward and the flames aimed forward and down. A hero in the flames is
+ * stunned (the water-hit reaction) and the candle shrinks; after 3 hits the
+ * candle goes out and that hero is out. His fire is the room's only light. */
+#define M416_BOWSER_SCALE 0.8f
+#define M416_SPEED 5.0f       /* heroes run at 10 (v17z52: 9.5 -> 6.5, v17z62: -> 5.0) */
+#define M416_FIRE_LEN 60      /* frames of one burst */
+#define M416_FIRE_WAIT 36     /* frames before the next burst */
+#define M416_FIRE_OPEN 15.0f  /* fire motion frame where his mouth is open */
+#define M416_FIRE_LIT 8.0f    /* flames start this far into the burst */
+#define M416_FIRE_RANGE 280.0f
+#define M416_FIRE_CONE 0.9f   /* cos of the half-angle of the flames (about 25 degrees) */
+#define M416_FIRE_PITCH 14.0f /* flames aim this far below level */
+#define M416_LEAN 12.0f       /* body leans forward this much while breathing fire */
+
+float fn_1_1C80(float arg1, float arg2, float arg3);
+
+static s16 m416BowserMdl = -1;
+static s16 m416BowserMot[4]; /* idle, walk, laugh, fire */
+static s32 m416BowserMotCur;
+static s16 m416FireMan = -1;
+static s32 m416Fire;     /* frames of the burst left */
+static s32 m416FireWait;
+static s32 m416FireT;    /* frames into the burst */
+static s32 m416Idle;
+static s32 m416Com;
+static s32 m416Hits;
+static s32 m416Out[4];
+static s32 m416OutNum;
+static s32 m416Light;
+
+static s32 M416ThreatNum(void)
+{
+    return m416Bowser ? 1 : lbl_1_bss_92A[1];
+}
+
+static Vec *M416Threat(s32 i)
+{
+    if (m416Bowser) {
+        return &m416BowserObj->trans;
+    }
+    return &lbl_1_bss_930[1][i]->trans;
+}
+
+static float M416Rand(void)
+{
+    return (frand() & 0xFFFF) / 65536.0f;
+}
+
+static void M416BowserMotion(s32 n)
+{
+    if (m416BowserMdl == -1 || m416BowserMotCur == n) {
+        return;
+    }
+    m416BowserMotCur = n;
+    Hu3DMotionShiftSet(m416BowserMdl, m416BowserMot[n], 0.0f, 8.0f, n == 2 ? HU3D_MOTATTR_NONE : HU3D_MOTATTR_LOOP);
+}
+
+/* v17z62 (Kyle: he breathed stars): the flames use the board's own Bowser
+ * fire sprite (DATADIR_BOARD 106, as in Toad's Quick Draw) instead of
+ * EFFECT 0, which is the star sprite. Each flame starts as a small
+ * white-hot puff at his mouth, grows as it flies, goes yellow -> orange ->
+ * red, flickers and rises, and fades out at the end of its reach. */
+#define M416_FLAME_MAX 120
+#define M416_FLAME_LIFE 26.0f /* frames (+ up to 6) */
+#define M416_FLAME_SPEED 10.0f /* + up to 3: about 280 units of reach */
+#define M416_FLAME_SIZE 18.0f  /* at the mouth (+ up to 8) */
+#define M416_FLAME_GROW 120.0f /* at the end of its reach (+-20%) */
+static s32 m416FireBoard; /* 1 = the board's fire sprite, 0 = tinted glow */
+
+static const u8 m416FireRamp[2][4][3] = {
+    { { 0xFF, 0xFF, 0xE0 }, { 0xFF, 0xD8, 0x50 }, { 0xFF, 0x78, 0x18 }, { 0xC8, 0x28, 0x08 } }, /* glow */
+    { { 0xFF, 0xFF, 0xFF }, { 0xFF, 0xF0, 0xB0 }, { 0xFF, 0xB0, 0x70 }, { 0xE0, 0x60, 0x38 } }, /* board fire */
+};
+
+static void M416FireColor(HU3DPARTICLEDATA *p, float u)
+{
+    const u8(*ramp)[3] = m416FireRamp[m416FireBoard ? 1 : 0];
+    s32 k, c;
+    float f, a;
+
+    if (u < 0.15f) {
+        k = 0;
+        f = u / 0.15f;
+    }
+    else if (u < 0.5f) {
+        k = 1;
+        f = (u - 0.15f) / 0.35f;
+    }
+    else {
+        k = 2;
+        f = (u - 0.5f) / 0.5f;
+    }
+    if (f > 1.0f) {
+        f = 1.0f;
+    }
+    for (c = 0; c < 3; c++) {
+        (&p->color.r)[c] = (u8)(ramp[k][c] + f * (ramp[k + 1][c] - ramp[k][c]));
+    }
+    a = 0xF0;
+    if (u < 0.08f) {
+        a *= 0.5f + 6.0f * u; /* a quick flare at the mouth */
+    }
+    if (u > 0.6f) {
+        a *= 1.0f - (u - 0.6f) / 0.4f;
+    }
+    if (a < 0.0f) {
+        a = 0.0f;
+    }
+    p->color.a = (u8)a;
+}
+
+static void M416FireSpawn(HU3DPARTICLEDATA *p, Vec *from, float yaw)
+{
+    float y, pitch, spd;
+
+    y = yaw + 16.0f * (M416Rand() - 0.5f);
+    pitch = M416_FIRE_PITCH + 8.0f * (M416Rand() - 0.5f);
+    spd = M416_FLAME_SPEED + 3.0f * M416Rand();
+    p->pos = *from;
+    p->vel.x = spd * cosd(pitch) * sind(y);
+    p->vel.y = -spd * sind(pitch);
+    p->vel.z = spd * cosd(pitch) * cosd(y);
+    p->accel.x = p->accel.z = 0.0f;
+    p->accel.y = 0.0f;
+    p->time = 0;
+    p->scaleBase = M416_FLAME_LIFE + 6.0f * M416Rand(); /* frames it lives */
+    p->scale = M416_FLAME_SIZE + 8.0f * M416Rand();
+    p->colorIdx = (M416_FLAME_GROW * (0.8f + 0.4f * M416Rand()) - p->scale) / p->scaleBase; /* growth a frame */
+    p->speedDecay = (M416Rand() - 0.5f) * 0.16f; /* spin */
+    p->zRot = 6.2831855f * M416Rand();
+    M416FireColor(p, 0.0f);
+}
+
+static void M416FireHook(HU3DMODEL *model, HU3DPARTICLE *particle, Mtx matrix)
+{
+    HU3DPARTICLEDATA *p;
+    s32 i, k;
+    float u;
+    Vec from;
+    OMOBJ *b = m416BowserObj;
+
+    if (particle->count == 0) {
+        for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+            p->scale = 0.0f;
+        }
+        particle->count = 1;
+        particle->dataCnt = 0;
+    }
+    if (m416Fire > 0 && m416FireT >= M416_FIRE_LIT && m416BowserMdl != -1 && b != NULL) {
+        Hu3DModelObjPosGet(m416BowserMdl, "itemhook_M_1", &from);
+        if (from.x == 0.0f && from.y == 0.0f && from.z == 0.0f) {
+            /* no mouth hook found: about where his mouth is */
+            from.x = b->trans.x + 70.0f * sind(b->rot.y);
+            from.y = 150.0f * M416_BOWSER_SCALE;
+            from.z = b->trans.z + 70.0f * cosd(b->rot.y);
+        }
+        for (k = 0; k < 4; k++) { /* 4 a frame: a steady stream */
+            for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+                if (p->scale == 0.0f) {
+                    break;
+                }
+            }
+            if (i < particle->maxCnt) {
+                M416FireSpawn(p, &from, b->rot.y);
+                /* spread the new ones along this frame's step, so the
+                 * stream has no gaps */
+                p->pos.x += 0.25f * k * p->vel.x;
+                p->pos.y += 0.25f * k * p->vel.y;
+                p->pos.z += 0.25f * k * p->vel.z;
+                particle->dataCnt++;
+            }
+        }
+    }
+    for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+        if (p->scale == 0.0f) {
+            continue;
+        }
+        p->time++;
+        u = p->time / p->scaleBase;
+        if (u >= 1.0f) {
+            p->color.a = 0;
+            p->scale = 0.0f;
+            particle->dataCnt--;
+            continue;
+        }
+        p->pos.x += p->vel.x;
+        p->pos.y += p->vel.y;
+        p->pos.z += p->vel.z;
+        /* flicker: a little wobble, it slows and heat rises */
+        p->vel.x = 0.97f * p->vel.x + 0.8f * (M416Rand() - 0.5f);
+        p->vel.z = 0.97f * p->vel.z + 0.8f * (M416Rand() - 0.5f);
+        p->vel.y += 0.8f * (M416Rand() - 0.5f) + 0.15f;
+        if (p->pos.y < 0.4f * p->scale) { /* flames roll along the floor */
+            p->pos.y = 0.4f * p->scale;
+            if (p->vel.y < 0.0f) {
+                p->vel.y = 0.0f;
+            }
+        }
+        p->scale += p->colorIdx;
+        p->zRot += p->speedDecay;
+        M416FireColor(p, u);
+    }
+}
+
+/* a hero's third hit: the candle goes out and the hero is out */
+static void M416HeroOut(OMOBJ *object)
+{
+    Bss930Work *w = object->data;
+
+    if (w->unk12 < 0 || w->unk12 > 3 || m416Out[w->unk12]) {
+        return;
+    }
+    m416Out[w->unk12] = 1;
+    BowserModeHeroOut(w->unk02); /* QA3: the board's Loser's Penalty goes by who was out first */
+    m416OutNum++;
+    w->unk44 = 0;
+    w->unk46 = 0;
+    w->unk60 = 0;
+    w->field_0_bit1 = 1;
+    w->unk2C = 7; /* sad */
+    w->unk34 = HU3D_MOTATTR_NONE;
+    Hu3DModelAttrSet(object->mdlId[2], HU3D_ATTR_DISPOFF);
+    HuAudFXEmiterPlay(1469, &object->trans);
+    CharFXPlay(w->unk0C, 291);
+    if (m416OutNum >= 4) {
+        lbl_1_bss_924 = 1; /* every candle is out: Bowser wins */
+    }
+}
+
+static void M416BowserInit(OMOBJ *object);
+static void M416BowserMain(OMOBJ *object);
+
+static void M416BowserSetup(HUPROCESS *objman)
+{
+    s32 i;
+
+    m416BowserMdl = -1;
+    m416BowserMotCur = 0;
+    m416FireMan = -1;
+    m416Fire = m416FireWait = m416FireT = 0;
+    m416Idle = m416Com = 0;
+    m416Hits = 0;
+    m416OutNum = 0;
+    m416Light = 0;
+    for (i = 0; i < 4; i++) {
+        m416Out[i] = 0;
+    }
+    BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    m416BowserObj = omAddObjEx(objman, 7, 0, 0, -1, M416BowserInit);
+    m416BowserObj->trans.x = 0.0f;
+    m416BowserObj->trans.y = 0.0f;
+    m416BowserObj->trans.z = 0.0f;
+    m416BowserObj->rot.x = m416BowserObj->rot.y = m416BowserObj->rot.z = 0.0f;
+}
+
+static void M416BowserInit(OMOBJ *object)
+{
+    ANIMDATA *anim;
+    void *data;
+
+    m416BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m416BowserMdl != -1) {
+        m416BowserMot[0] = Hu3DJointMotionFile(m416BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));  /* idle */
+        m416BowserMot[1] = Hu3DJointMotionFile(m416BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 9));  /* walk */
+        m416BowserMot[2] = Hu3DJointMotionFile(m416BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11)); /* laugh */
+        m416BowserMot[3] = Hu3DJointMotionFile(m416BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 13)); /* fire */
+        Hu3DMotionSet(m416BowserMdl, m416BowserMot[0]);
+        Hu3DModelAttrSet(m416BowserMdl, HU3D_MOTATTR_LOOP);
+        Hu3DModelScaleSet(m416BowserMdl, M416_BOWSER_SCALE, M416_BOWSER_SCALE, M416_BOWSER_SCALE);
+        Hu3DModelPosSet(m416BowserMdl, object->trans.x, object->trans.y, object->trans.z);
+        Hu3DModelShadowSet(m416BowserMdl);
+        Hu3DModelLayerSet(m416BowserMdl, 3);
+        fn_1_8EB4(m416BowserMdl); /* he goes dark with the room */
+    }
+    /* v17z62: real fire, not EFFECT 0 (stars). Read as a single file so
+     * the whole board folder isn't loaded into the DVD heap. */
+    data = HuDataReadNumHeapShortForce(DATA_MAKE_NUM(DATADIR_BOARD, 106), HU_MEMNUM_OVL, HEAP_MODEL);
+    m416FireBoard = 1;
+    if (data == NULL) {
+        /* no board fire file: the glow sprite tinted orange */
+        m416FireBoard = 0;
+        data = HuDataReadNum(DATA_MAKE_NUM(DATADIR_EFFECT, 1), HU_MEMNUM_OVL);
+        HuDataDirClose(DATA_MAKE_NUM(DATADIR_EFFECT, 1));
+    }
+    anim = data ? HuSprAnimRead(data) : NULL;
+    if (anim != NULL) {
+        m416FireMan = Hu3DParticleCreate(anim, M416_FLAME_MAX);
+        if (m416FireMan != -1) {
+            Hu3DModelPosSet(m416FireMan, 0.0f, 0.0f, 0.0f);
+            Hu3DModelScaleSet(m416FireMan, 1.0f, 1.0f, 1.0f);
+            Hu3DParticleColSet(m416FireMan, 0xFF, 0xFF, 0xFF);
+            Hu3DParticleScaleSet(m416FireMan, 1.0f);
+            Hu3DParticleBlendModeSet(m416FireMan, 1);
+            Hu3DParticleHookSet(m416FireMan, M416FireHook);
+            Hu3DModelLayerSet(m416FireMan, 6);
+        }
+    }
+    object->objFunc = M416BowserMain;
+}
+
+/* the computer: walk at the nearest hero still in and burn them */
+static void M416BowserCom(OMOBJ *object, float *sx, float *sz, s32 *fire)
+{
+    OMOBJ *h, *best = NULL;
+    Bss930Work *w;
+    float dx, dz, d, bd = 100000.0f, fx, fz;
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        h = lbl_1_bss_930[0][i];
+        if (h == NULL || m416Out[i]) {
+            continue;
+        }
+        w = h->data;
+        dx = h->trans.x - object->trans.x;
+        dz = h->trans.z - object->trans.z;
+        d = sqrtf(dx * dx + dz * dz) + ((w->unk46 > 0) ? 400.0f : 0.0f); /* skip the flashing ones */
+        if (d < bd) {
+            bd = d;
+            best = h;
+        }
+    }
+    *sx = *sz = 0.0f;
+    *fire = 0;
+    if (best == NULL) {
+        return;
+    }
+    dx = best->trans.x - object->trans.x;
+    dz = best->trans.z - object->trans.z;
+    d = sqrtf(dx * dx + dz * dz);
+    if (d < 1.0f) {
+        return;
+    }
+    if (d > 120.0f) {
+        *sx = 72.0f * dx / d;
+        *sz = 72.0f * dz / d;
+    }
+    fx = sind(object->rot.y);
+    fz = cosd(object->rot.y);
+    if (d < M416_FIRE_RANGE - 30.0f && (fx * dx + fz * dz) / d > 0.92f && (frand() & 7) == 0) {
+        *fire = 1;
+    }
+}
+
+static void M416BowserMain(OMOBJ *object)
+{
+    float sx, sz, mag, spd, d, dx, dz, fx, fz, lean, r;
+    s32 i, fire, phase, moving;
+    OMOBJ *h;
+    Bss930Work *w;
+    HU3DMODEL *mdl;
+    Vec sp14, sp8;
+
+    phase = fn_1_1240();
+    BowserModePadUpdate();
+    /* v17z40 (Kyle): the computer plays Bowser only while no controller is
+     * synced to the companion app; with one synced he is never taken over */
+    m416Idle = 0;
+    m416Com = !BowserModePadSynced();
+    sx = sz = 0.0f;
+    fire = 0;
+    if (phase == 6) {
+        if (m416Com) {
+            M416BowserCom(object, &sx, &sz, &fire);
+        }
+        else {
+            sx = bowserPadStkX;
+            sz = -(float)bowserPadStkY;
+            fire = (bowserPadBtnDown & PAD_BUTTON_A) != 0;
+        }
+    }
+    /* fire bursts */
+    if (m416Fire > 0) {
+        m416FireT++;
+        if (m416BowserMdl != -1 && Hu3DMotionOverlayTimeGet(m416BowserMdl) >= M416_FIRE_OPEN) {
+            Hu3DMotionOverlaySpeedSet(m416BowserMdl, 0.0f); /* hold the open mouth */
+        }
+        if (--m416Fire == 0 || phase != 6) {
+            m416Fire = 0;
+            m416FireWait = M416_FIRE_WAIT;
+            if (m416BowserMdl != -1) {
+                Hu3DMotionOverlayReset(m416BowserMdl);
+            }
+        }
+    }
+    else if (m416FireWait > 0) {
+        m416FireWait--;
+    }
+    else if (fire) {
+        m416Fire = M416_FIRE_LEN;
+        m416FireT = 0;
+        if (m416BowserMdl != -1) {
+            Hu3DMotionOverlaySet(m416BowserMdl, m416BowserMot[3]); /* fire pose over his idle stance */
+        }
+        HuAudFXPlay(BOWSER_SE_ROAR); /* his roar (v17z57) */
+    }
+    /* walking */
+    mag = sqrtf(sx * sx + sz * sz);
+    moving = 0;
+    if (mag > 8.0f) {
+        if (mag > 72.0f) {
+            mag = 72.0f;
+        }
+        r = sqrtf(sx * sx + sz * sz);
+        if (m416Fire > 0) {
+            /* v17z52 (Kyle): he stands still while breathing fire, so his
+             * feet don't slide. v17z62 (Kyle): and he can't turn either:
+             * the flames go where he faced when he started the burst */
+        }
+        else {
+            spd = M416_SPEED * mag / 72.0f;
+            object->rot.y = fn_1_1C80(object->rot.y, atan2d(sx, sz), 0.3f);
+            object->trans.x += spd * sx / r;
+            object->trans.z += spd * sz / r;
+            moving = 1;
+        }
+    }
+    d = sqrtf(object->trans.x * object->trans.x + object->trans.z * object->trans.z);
+    if (d > 500.0f) {
+        object->trans.x *= 500.0f / d;
+        object->trans.z *= 500.0f / d;
+    }
+    /* heroes can't walk through him */
+    for (i = 0; i < 4; i++) {
+        h = lbl_1_bss_930[0][i];
+        if (h == NULL) {
+            continue;
+        }
+        dx = h->trans.x - object->trans.x;
+        dz = h->trans.z - object->trans.z;
+        d = sqrtf(dx * dx + dz * dz);
+        if (d < 100.0f) {
+            if (d < 1.0f) {
+                dx = 1.0f;
+                dz = 0.0f;
+                d = 1.0f;
+            }
+            h->trans.x = object->trans.x + 100.0f * dx / d;
+            h->trans.z = object->trans.z + 100.0f * dz / d;
+        }
+    }
+    /* the flames hit */
+    if (phase == 6 && m416Fire > 0 && m416FireT >= M416_FIRE_LIT) {
+        fx = sind(object->rot.y);
+        fz = cosd(object->rot.y);
+        for (i = 0; i < 4; i++) {
+            h = lbl_1_bss_930[0][i];
+            if (h == NULL || m416Out[i]) {
+                continue;
+            }
+            w = h->data;
+            if (w->unk46 > 0 || w->field_0_bit0 || w->unk44 <= 0) {
+                continue;
+            }
+            dx = h->trans.x - object->trans.x;
+            dz = h->trans.z - object->trans.z;
+            d = sqrtf(dx * dx + dz * dz);
+            if (d < 1.0f || d > M416_FIRE_RANGE) {
+                continue;
+            }
+            if ((fx * dx + fz * dz) / d >= M416_FIRE_CONE) {
+                w->field_0_bit0 = 1; /* the candle holder's hit (stun, flash, smaller candle) */
+                m416Hits++;
+            }
+        }
+    }
+    /* his model */
+    if (m416BowserMdl != -1) {
+        if (phase >= 9 && lbl_1_bss_924 >= 0) {
+            M416BowserMotion(2); /* he won: he laughs */
+        }
+        else {
+            M416BowserMotion(moving ? 1 : 0);
+        }
+        lean = (m416Fire > 0) ? M416_LEAN : 0.0f; /* head and body tip forward, flames go down */
+        Hu3DModelPosSet(m416BowserMdl, object->trans.x, object->trans.y, object->trans.z);
+        Hu3DModelRotSet(m416BowserMdl, lean, object->rot.y, 0.0f);
+    }
+    /* his fire is the room's light */
+    if (phase >= 4 && phase <= 8 && lbl_1_bss_91A[1] >= 0) {
+        m416Light += 10;
+        Hu3DGLightPointSet(lbl_1_bss_91A[1], ((m416Fire > 0) ? 230.0f : 150.0f) + 15.0f * sind(m416Light), 0.99f, 3);
+        fx = sind(object->rot.y);
+        fz = cosd(object->rot.y);
+        Hu3DGLightPosSet(lbl_1_bss_91A[1], object->trans.x + 60.0f * fx, 140.0f, object->trans.z + 60.0f * fz, 0, 1, 0);
+        if (lbl_1_bss_918) {
+            sp14 = object->trans;
+            sp8 = object->trans;
+            sp14.y = 800.0f;
+            sp8.y = 0.0f;
+            sp14.z += 1.0f;
+            Hu3DShadowPosSet(&sp14, &Hu3DShadowData.camUp, &sp8);
+        }
+    }
+    /* for the app: seconds left, heroes still in, hits */
+    if (phase >= 5 && phase <= 7) {
+        BowserModeLiveInfo(0, lbl_1_bss_928);
+        BowserModeLiveInfo(1, 4 - m416OutNum);
+        BowserModeLiveInfo(2, m416Hits > 255 ? 255 : m416Hits);
+    }
+    (void)mdl;
+}
 
 s32 lbl_1_data_64 = -1;
 
@@ -245,7 +766,7 @@ void fn_1_4FC(omObjData *object)
 
         case 5:
             if (MGSeqStatGet(lbl_1_bss_12) == 0) {
-                lbl_1_bss_10 = MGSeqTimerCreate(30);
+                lbl_1_bss_10 = MGSeqTimerCreate(m416Bowser ? M416_SECS : 30);
                 fn_1_1250(6);
             }
             if (lbl_1_data_64 < 0 && (MGSeqStatGet(lbl_1_bss_12) & 0x10)) {
@@ -320,7 +841,24 @@ void fn_1_4FC(omObjData *object)
                         sp8[temp_r30] = -1;
                     }
                     temp_r29 = 0;
-                    if (lbl_1_bss_924 < 0) {
+                    if (m416Bowser) {
+                        /* v17z33: a candle still lit at the end = Heroes Win
+                         * (all 4 faces, 10 coins each); all out = Bowser Wins */
+                        if (lbl_1_bss_924 < 0) {
+                            for (temp_r30 = 0; temp_r30 < 4; temp_r30++) {
+                                temp_r31 = lbl_1_bss_930[0][temp_r30]->data;
+                                sp8[temp_r30] = temp_r31->unk0C;
+                                GWPlayerCoinWinSet(temp_r31->unk02, 10);
+                            }
+                            lbl_1_bss_12 = MGSeqCreate(5, 3, sp8[0], sp8[1], sp8[2], sp8[3]);
+                            HuAudSStreamPlay(1);
+                        }
+                        else {
+                            lbl_1_bss_12 = MGSeqCreate(5, 3, 8, -1, -1, -1);
+                            HuAudSStreamPlay(4);
+                        }
+                    }
+                    else if (lbl_1_bss_924 < 0) {
                         temp_r31 = lbl_1_bss_930[0][0]->data;
                         sp8[temp_r29++] = temp_r31->unk0C;
                         GWPlayerCoinWinSet(temp_r31->unk02, 10);
@@ -332,8 +870,10 @@ void fn_1_4FC(omObjData *object)
                             GWPlayerCoinWinSet(temp_r31->unk02, 10);
                         }
                     }
-                    lbl_1_bss_12 = MGSeqWinCreate(sp8[0], sp8[1], sp8[2], sp8[3]);
-                    HuAudSStreamPlay(1);
+                    if (!m416Bowser) {
+                        lbl_1_bss_12 = MGSeqWinCreate(sp8[0], sp8[1], sp8[2], sp8[3]);
+                        HuAudSStreamPlay(1);
+                    }
                 }
             }
             break;
@@ -355,6 +895,9 @@ void fn_1_4FC(omObjData *object)
 void fn_1_11E8(omObjData *object)
 {
     if (!WipeStatGet()) {
+        if (m416Bowser) {
+            BowserModePadLive(0);
+        }
         MGSeqKillAll();
         HuAudFadeOut(1);
         fn_1_7A54();
@@ -447,9 +990,12 @@ void fn_1_156C(omObjData *object)
     work->unk0C = GWPlayerCfg[work->unk02].character;
     work->unk0E = GWPlayerCfg[work->unk02].diff;
     work->unk10 = GWPlayerCfg[work->unk02].group;
-    object->model[0] = CharModelCreate(work->unk0C, 4);
-    Hu3DModelAttrSet(object->model[0], HU3D_MOTATTR_LOOP);
-    Hu3DModelShadowSet(object->model[0]);
+    if (m416Bowser) {
+        work->unk10 = 0; /* v17z33: all 4 heroes hold a candle */
+    }
+    object->mdlId[0] = CharModelCreate(work->unk0C, 4);
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_MOTATTR_LOOP);
+    Hu3DModelShadowSet(object->mdlId[0]);
     work->field_0_bit2 = 1;
     work->field_0_bit4 = 1;
     work->unk28 = 0;
@@ -470,16 +1016,22 @@ void fn_1_156C(omObjData *object)
         work->unk12 = lbl_1_bss_92A[1];
         lbl_1_bss_92A[1]++;
     }
-    Hu3DModelHookSet(object->model[0], "test11_tex_we-itemhook-r", object->model[1]);
-    Hu3DModelShadowSet(object->model[1]);
-    Hu3DModelLayerSet(object->model[0], 3);
-    Hu3DModelLayerSet(object->model[1], 3);
-    fn_1_8EB4(object->model[0]);
-    fn_1_8EB4(object->model[1]);
-    Hu3DMotionSet(object->model[0], object->motion[0]);
-    Hu3DModelAttrSet(object->model[0], HU3D_MOTATTR_LOOP);
-    CharMotionNoSet(work->unk0C, object->motion[1], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
-    CharMotionNoSet(work->unk0C, object->motion[2], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
+    if (m416Bowser && !work->unk10) {
+        /* v17z62 (Kyle): the heroes don't hold candles in Bowser mode */
+        Hu3DModelAttrSet(object->mdlId[1], HU3D_ATTR_DISPOFF);
+    }
+    else {
+        Hu3DModelHookSet(object->mdlId[0], "test11_tex_we-itemhook-r", object->mdlId[1]);
+        Hu3DModelShadowSet(object->mdlId[1]);
+    }
+    Hu3DModelLayerSet(object->mdlId[0], 3);
+    Hu3DModelLayerSet(object->mdlId[1], 3);
+    fn_1_8EB4(object->mdlId[0]);
+    fn_1_8EB4(object->mdlId[1]);
+    Hu3DMotionSet(object->mdlId[0], object->mtnId[0]);
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_MOTATTR_LOOP);
+    CharMotionNoSet(work->unk0C, object->mtnId[1], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
+    CharMotionNoSet(work->unk0C, object->mtnId[2], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
     CharMotionDataClose(work->unk0C);
     object->model[4] = Hu3DParticleCreate(lbl_1_bss_914, 2);
     Hu3DParticleHookSet(object->model[4], fn_1_6AE8);
@@ -525,21 +1077,26 @@ void fn_1_1964(omObjData *object)
     s32 i;
     work = object->data;
     for (i = 0; i < 9; i++) {
-        if (!lbl_1_data_10C[i][1]) {
-            object->motion[i] = CharMotionCreate(work->unk0C, lbl_1_data_10C[i][0]);
+        if (m416Bowser && i < 3) {
+            /* v17z62: no candle, so the normal wait / walk / run motions
+             * instead of the candle-holding ones */
+            object->mtnId[i] = CharMotionCreate(work->unk0C, DATA_MAKE_NUM(DATADIR_MARIOMOT, i));
+        }
+        else if (!lbl_1_data_10C[i][1]) {
+            object->mtnId[i] = CharMotionCreate(work->unk0C, lbl_1_data_10C[i][0]);
         }
         else {
             object->motion[i] = CharMotionCreate(work->unk0C, work->unk0C + lbl_1_data_10C[i][0]);
         }
     }
-    object->model[1] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M416, 0x03));
-    object->model[2] = Hu3DParticleCreate(HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_M416, 0x06)), 100);
-    Hu3DParticleHookSet(object->model[2], fn_1_613C);
-    Hu3DParticleBlendModeSet(object->model[2], 1);
-    Hu3DModelLayerSet(object->model[2], 6);
-    Hu3DModelAttrSet(object->model[2], HU3D_ATTR_ZWRITE_OFF);
-    Hu3DModelAttrSet(object->model[2], HU3D_ATTR_DISPOFF);
-    work->unk44 = 5;
+    object->mdlId[1] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M416, 0x03));
+    object->mdlId[2] = Hu3DParticleCreate(HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_M416, 0x06)), 100);
+    Hu3DParticleHookSet(object->mdlId[2], fn_1_613C);
+    Hu3DParticleBlendModeSet(object->mdlId[2], 1);
+    Hu3DModelLayerSet(object->mdlId[2], 6);
+    Hu3DModelAttrSet(object->mdlId[2], HU3D_ATTR_ZWRITE_OFF);
+    Hu3DModelAttrSet(object->mdlId[2], HU3D_ATTR_DISPOFF);
+    work->unk44 = m416Bowser ? M416_LIVES : 5; /* v17z33: 3 hits put the candle out */
     work->unk48 = fn_1_29DC;
 }
 
@@ -802,7 +1359,7 @@ void fn_1_29DC(omObjData *object)
     HU3DMODEL *temp_r29;
     temp_r31 = object->data;
     if (temp_r31->unk44 > 0 && temp_r31->field_0_bit0) {
-        if (--temp_r31->unk44 == 0) {
+        if (--temp_r31->unk44 == 0 && !m416Bowser) {
             lbl_1_bss_924 = 1;
             Hu3DGLightKill(lbl_1_bss_91A[1]);
             lbl_1_bss_91A[1] = -1;
@@ -821,6 +1378,9 @@ void fn_1_29DC(omObjData *object)
         temp_r31->unk46 = REFRESH_RATE;
         temp_r31->unk60 = REFRESH_RATE / 2;
         omVibrate(temp_r31->unk02, 12, 6, 6);
+        if (m416Bowser && temp_r31->unk44 == 0) {
+            M416HeroOut(object);
+        }
     }
     if (temp_r31->unk46 > 0) {
         if (temp_r31->unk60) {
@@ -846,7 +1406,11 @@ void fn_1_29DC(omObjData *object)
         Hu3DModelPosSet(object->model[2], sp50[0][3], sp50[1][3], sp50[2][3]);
         Hu3DModelScaleSet(object->model[2], lbl_1_data_180[temp_r31->unk44], lbl_1_data_180[temp_r31->unk44], lbl_1_data_180[temp_r31->unk44]);
     }
-    if (fn_1_1240() >= 4 && fn_1_1240() <= 8 && lbl_1_bss_91A[1] >= 0) {
+    if (m416Bowser) {
+        /* v17z62 (Kyle): no candles, so no candle flames either */
+        Hu3DModelAttrSet(object->mdlId[2], HU3D_ATTR_DISPOFF);
+    }
+    else if (fn_1_1240() >= 4 && fn_1_1240() <= 8 && lbl_1_bss_91A[1] >= 0) {
         Hu3DGLightPointSet(
             lbl_1_bss_91A[1], (15 * sind(object->work[0])) + lbl_1_data_198[temp_r31->unk44][0], lbl_1_data_198[temp_r31->unk44][1], 3);
         temp_r29 = &Hu3DData[object->model[2]];
@@ -1067,9 +1631,9 @@ void fn_1_38F0(omObjData *object)
             temp_f22 = VECMagPoint(lbl_1_bss_14[temp_r31][temp_r30].unk0, lbl_1_bss_14[temp_r31][temp_r30].unk4, 0);
             if (temp_f22 <= 550) {
                 lbl_1_bss_14[temp_r31][temp_r30].unkC = 0;
-                for (temp_r26 = 0; temp_r26 < lbl_1_bss_92A[1]; temp_r26++) {
-                    temp_f31 = lbl_1_bss_14[temp_r31][temp_r30].unk0 - lbl_1_bss_930[1][temp_r26]->trans.x;
-                    temp_f30 = lbl_1_bss_14[temp_r31][temp_r30].unk4 - lbl_1_bss_930[1][temp_r26]->trans.z;
+                for (temp_r26 = 0; temp_r26 < M416ThreatNum(); temp_r26++) {
+                    temp_f31 = lbl_1_bss_14[temp_r31][temp_r30].unk0 - M416Threat(temp_r26)->x;
+                    temp_f30 = lbl_1_bss_14[temp_r31][temp_r30].unk4 - M416Threat(temp_r26)->z;
                     temp_f22 = VECMagPoint(temp_f31, temp_f30, 0);
                     if (temp_f22 <= 1100) {
                         temp_f26 = cosd(90 * (temp_f22 / 1100));
@@ -1346,6 +1910,15 @@ void fn_1_52BC(void)
     s32 temp_r30;
     Bss930Work *temp_r29;
     s32 temp_r28;
+    if (m416Bowser) {
+        for (temp_r30 = 0; temp_r30 < 4; temp_r30++) {
+            temp_r29 = lbl_1_bss_930[0][temp_r30]->data;
+            temp_r29->unk64.x = -300.0f + 200.0f * temp_r30;
+            temp_r29->unk64.y = 0.0f;
+            temp_r29->unk64.z = 200.0f;
+        }
+        return;
+    }
     temp_r29 = lbl_1_bss_930[0][0]->data;
     temp_r29->unk64 = lbl_1_data_1E8;
     temp_f29 = -1;

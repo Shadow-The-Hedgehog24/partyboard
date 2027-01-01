@@ -18,7 +18,7 @@
 #include "game/hsfex.h"
 #endif
 
-extern s32 charVoiceGroupStat[8];
+SHARED_SYM extern s32 charVoiceGroupStat[8];
 
 void fn_1_1774(void);
 void fn_1_1CF0(void);
@@ -66,6 +66,7 @@ void ObjectSetup(void)
     s32 var_r30;
 
     OSReport("******* ZP ObjectSetup *********\n");
+    CharGuestReset();
     lbl_1_bss_68 = omInitObjMan(0x32, 0x2000);
     lbl_1_bss_60 = 0;
     lbl_1_bss_58 = omovlevtno;
@@ -876,7 +877,7 @@ void fn_1_33B0(void)
 
 void fn_1_40E4(void)
 {
-    s16 sp14[4];
+    s16 sp14[8];
     s16 spC[4];
     s16 sp8[2];
     s16 var_r31;
@@ -1000,7 +1001,8 @@ void fn_1_4374(void)
         if (GWPlayerCfg[spC[var_r31]].character >= 8) {
             Hu3DModelKill(lbl_1_bss_36[var_r31]);
             Hu3DMotionKill(lbl_1_bss_E[var_r31][0]);
-            Hu3DMotionKill(lbl_1_bss_E[var_r31][1]);
+            Hu3DMotionKill(lbl_1_bss_E[var_r31][3]);
+            Hu3DMotionKill(lbl_1_bss_E[var_r31][4]);
         }
     }
     lbl_1_bss_58 = 0;

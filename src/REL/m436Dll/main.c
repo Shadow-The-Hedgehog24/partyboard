@@ -1,4 +1,5 @@
 #include "REL/m436Dll.h"
+#include "game/bowser_mode.h"
 #include "game/chrman.h"
 #include "game/data.h"
 #include "game/disp.h"
@@ -817,6 +818,19 @@ void fn_1_3088(void)
     for (i = 0; i < var_r31->unk00; i++) {
         var_r31->unk44[i] = rand8() % 8;
     }
+    {
+        /* Bowser Mode: the fruit Bowser refuses to eat never goes on his
+         * order, so whoever serves it loses */
+        s32 cursed = BowserModeMGPlan(1, -1);
+        if (cursed >= 0 && cursed < 8) {
+            for (i = 0; i < var_r31->unk00; i++) {
+                var_r31->unk44[i] = rand8() % 7;
+                if (var_r31->unk44[i] >= cursed) {
+                    var_r31->unk44[i]++;
+                }
+            }
+        }
+    }
     var_r31->unk80[0][0] = 0.0f;
     var_r31->unk80[0][1] = 0.0f;
     for (i = 1; i < var_r31->unk00; i++) {
@@ -1011,13 +1025,78 @@ void fn_1_3BF0(omObjData *arg0)
     arg0->func = fn_1_31FC;
 }
 
-void fn_1_420C(omObjData *arg0)
+/* Bowser Mode v17u (Kyle): a fruit taken from the stand stays gone, so
+ * players can't drag the match out by taking the same safe fruit again and
+ * again. The stands fill up again only with a new order (work[0] 1), or if
+ * every stand is empty. Nobody can pick an empty stand, and the computer
+ * players aim at a stand that still has fruit. */
+static s8 m436Gone[8];
+
+static s32 M436Gone(s32 i)
+{
+    return BowserModeIsActive() && i >= 0 && i < 8 && m436Gone[i];
+}
+
+static s32 M436Redirect(s32 want)
+{
+    s32 i, d, best = -1;
+
+    if (!M436Gone(want)) {
+        return want;
+    }
+    for (d = 1; d < 8 && best < 0; d++) { /* the nearest stand still on the order */
+        for (i = want - d; i <= want + d; i += 2 * d) {
+            if (i >= 0 && i < 8 && !M436Gone(i)) {
+                s32 j;
+                for (j = 0; j < 15; j++) {
+                    if (lbl_1_bss_234.unk44[j] == i) {
+                        best = i;
+                    }
+                }
+            }
+        }
+    }
+    for (d = 1; d < 8 && best < 0; d++) { /* else the nearest stand with fruit */
+        for (i = want - d; i <= want + d; i += 2 * d) {
+            if (best < 0 && i >= 0 && i < 8 && !M436Gone(i)) {
+                best = i;
+            }
+        }
+    }
+    return (best >= 0) ? best : want;
+}
+
+/* Bowser Mode v17u: Bowser ate a fruit from the order. Instead of going
+ * back on its stand, it stays gone. Refill only if every stand is empty
+ * (cannot happen while a cursed fruit is set, since that one never leaves). */
+static void M436TakeFruit(OMOBJ *obj, s32 stand)
+{
+    s32 i;
+
+    if (!BowserModeIsActive() || stand < 0 || stand >= 8) {
+        return;
+    }
+    m436Gone[stand] = 1;
+    Hu3DModelAttrSet(obj->mdlId[stand + 1], HU3D_ATTR_DISPOFF);
+    for (i = 0; i < 8 && m436Gone[i]; i++) { }
+    if (i < 8) {
+        return;
+    }
+    memset(m436Gone, 0, sizeof(m436Gone));
+    for (i = 0; i < 8; i++) {
+        Hu3DModelAttrReset(obj->mdlId[i + 1], HU3D_ATTR_DISPOFF);
+        fn_1_11818(obj, i + 1, i + 1, 1, 0);
+    }
+}
+
+void fn_1_420C(OMOBJ *arg0)
 {
     s32 i;
 
     switch (arg0->work[0]) {
         case 1:
             arg0->work[0] = 0;
+            memset(m436Gone, 0, sizeof(m436Gone));
             for (i = 0; i < 8; i++) {
                 Hu3DModelAttrReset(arg0->model[i + 1], HU3D_ATTR_DISPOFF);
                 Hu3DModelAttrReset(arg0->model[i + 9], HU3D_ATTR_DISPOFF);
@@ -1048,6 +1127,7 @@ void fn_1_4304(omObjData *arg0)
         Hu3DModelAttrSet(arg0->model[i + 1], HU3D_ATTR_DISPOFF);
         fn_1_11818(arg0, i + 1, i + 1, 1, 2);
     }
+    memset(m436Gone, 0, sizeof(m436Gone)); /* Bowser Mode v17u */
     for (i = 0; i < 8; i++) {
         Hu3DModelPosSet(arg0->model[i + 9], var_r30->unk04[i].x, var_r30->unk04[i].y, var_r30->unk04[i].z);
         Hu3DModelAttrSet(arg0->model[i + 9], HU3D_ATTR_DISPOFF);
@@ -2223,6 +2303,7 @@ s32 fn_1_C090(s32 arg0, s32 arg1, s32 arg2)
                 }
             }
         }
+        temp_r31->unk28 = M436Redirect(temp_r31->unk28); /* Bowser Mode v17u */
         if (temp_r31->unk24 == 1 && temp_r31->unk28 == var_r30) {
             var_r30 = 99;
         }
@@ -2241,7 +2322,7 @@ s32 fn_1_C090(s32 arg0, s32 arg1, s32 arg2)
         else if (HuPadStkX[temp_r31->unk18] < -20.0f && temp_r31->unk00->trans.x <= var_r27->unk04[var_r30].x + 7.5f && var_r30 > 0) {
             var_r30--;
         }
-        else if (HuPadBtnDown[temp_r31->unk18] & 0x100) {
+        else if ((HuPadBtnDown[temp_r31->unk18] & 0x100) && !M436Gone(var_r30)) { /* v17u: not an empty stand */
             var_r30 = 99;
         }
     }
@@ -2842,8 +2923,9 @@ s32 fn_1_E710(void)
         Hu3DModelHookReset(var_r28->unk00->model[0]);
         Hu3DModelPosSet(var_r31->unk00->model[temp_r30->unk1C + 1], var_r31->unk04[temp_r30->unk1C].x, var_r31->unk04[temp_r30->unk1C].y + 65.0f,
             var_r31->unk04[temp_r30->unk1C].z);
-        Hu3DModelRotSet(var_r31->unk00->model[temp_r30->unk1C + 1], 0.0f, 0.0f, 0.0f);
-        Hu3DModelScaleSet(var_r31->unk00->model[temp_r30->unk1C + 1], 1.0f, 1.0f, 1.0f);
+        Hu3DModelRotSet(var_r31->unk00->mdlId[temp_r30->unk1C + 1], 0.0f, 0.0f, 0.0f);
+        Hu3DModelScaleSet(var_r31->unk00->mdlId[temp_r30->unk1C + 1], 1.0f, 1.0f, 1.0f);
+        M436TakeFruit(var_r31->unk00, temp_r30->unk1C); /* Bowser Mode v17u */
     }
     if (lbl_1_bss_4 == 1) {
         lbl_1_bss_4 = 2;

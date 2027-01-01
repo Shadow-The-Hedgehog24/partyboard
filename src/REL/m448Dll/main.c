@@ -1,10 +1,12 @@
 #include "REL/executor.h"
+#include "game/bowser_mode.h"
 #include "game/audio.h"
 #include "game/chrman.h"
 #include "game/data.h"
 #include "game/disp.h"
 #include "game/esprite.h"
 #include "game/gamework_data.h"
+#include "game/hsfload.h"
 #include "game/hu3d.h"
 #include "game/memory.h"
 #include "game/minigame_seq.h"
@@ -21,6 +23,46 @@
 #include "version.h"
 
 s32 rand8(void);
+
+static HSFOBJECT *M448FindObjQuiet(s16 mdlId, char *objName)
+{
+    char targetName[0x100];
+    HSFDATA *hsf;
+    HSFOBJECT *obj;
+    s16 i;
+
+    if (mdlId < 0 || mdlId >= HU3D_MODEL_MAX || objName == NULL || objName[0] == '\0') {
+        return NULL;
+    }
+    hsf = Hu3DData[mdlId].hsf;
+    if (hsf == NULL) {
+        return NULL;
+    }
+    strcpy(targetName, MakeObjectName(objName));
+    obj = hsf->object;
+    for (i = 0; i < hsf->objectNum; i++, obj++) {
+        if (strcmp(targetName, obj->name) == 0) {
+            return obj;
+        }
+    }
+    return NULL;
+}
+
+static void M448MotionForceSetSafe(s16 mdlId, char *objName, u32 attr, float val)
+{
+    if (M448FindObjQuiet(mdlId, objName) != NULL) {
+        Hu3DMotionForceSet(mdlId, objName, attr, val);
+    }
+}
+
+static void M448MotionNoMotResetSafe(s16 mdlId, char *objName, u32 attr)
+{
+    HSFOBJECT *obj = M448FindObjQuiet(mdlId, objName);
+
+    if (obj != NULL && obj->constData != NULL) {
+        Hu3DMotionNoMotReset(mdlId, objName, attr);
+    }
+}
 
 typedef struct {
     /* 0x00 */ s32 unk00;
@@ -143,6 +185,29 @@ s32 lbl_1_data_1B4[2] = { 0 };
 float lbl_1_data_1BC[][4] = { { -90.0f, 2.0f, 525.0f, 180.0f }, { 90.0f, 2.0f, 525.0f, 180.0f } };
 
 float lbl_1_data_1DC[] = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+/* v17z96 (Kyle: "Bowser should also be added into all the story mode 1v1
+ * games he plays"): in a Bowser battle the Goomba stays, hidden, and Bowser
+ * is drawn in his place (BowserModeDuelCover). The Goomba flips a chip by
+ * landing on it, so Bowser's whole jump is his belly flop (the Suit's
+ * flatten, as in The Great Deflate): he rears up as he leaves the floor,
+ * tips over in the air, lands flat and pushes himself up again. The game's
+ * eleven moves: stand, walk, run, jump, land, pound, landed, get up, look,
+ * won, lost. */
+#define M448_BOWSER_SCALE 0.7f
+static const BowserCoverMove m448BowserMove[11] = {
+    { BOWSER_COVER_IDLE, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_WALK, BOWSER_COVER_LOOP, 0, 15 },
+    { BOWSER_COVER_RUN, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_FLAT, 0, 62, 16 },                 /* a jump is 22 to 34 frames: frame 97 to 116 of the flop */
+    { BOWSER_COVER_IDLE, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_FLAT, 0, 100, 10 },                /* a pound in the air (only with a controller) */
+    { BOWSER_COVER_FLAT, BOWSER_COVER_HOLD, 117, 0 }, /* flat on the chip */
+    { BOWSER_COVER_FLAT, 0, 117, 30 },                /* up again */
+    { BOWSER_COVER_IDLE, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_WIN, 0, 0, 0 },
+    { BOWSER_COVER_LOSE, 0, 0, 0 },
+};
 
 void fn_1_A0(void)
 {
@@ -312,7 +377,49 @@ void fn_1_4FC(HU3DMODEL *model, Mtx matrix)
 
 const Vec lbl_1_rodata_100 = { 0.0f, 0.0f, 0.0f };
 
-void fn_1_1338(omObjData *arg0)
+/* A COM picks its card (from fn_1_1338, taken out so a COM that takes over in the middle of a turn can pick too) */
+static void m448ComPick(UnkM448Struct_00 *player)
+{
+    s32 i, num = 0;
+
+    if (player->unk0C != -1) {
+        return;
+    }
+    player->unk18 = player->unk1C = -1;
+    for (i = 0; i < 20; i++) {
+        num += (lbl_1_bss_16C[i].unk18 != 9);
+    }
+    if (num != 0) {
+        num = rand8() % num;
+        for (i = 0; i < 20; i++) {
+            if (lbl_1_bss_16C[i].unk18 != 9) {
+                if (num <= 0) {
+                    player->unk18 = lbl_1_bss_16C[i].unk00;
+                    player->unk1C = lbl_1_bss_16C[i].unk04;
+                    break;
+                }
+                num--;
+            }
+        }
+    }
+}
+
+/* QA4: Bowser's controller dropped or came back */
+static void m448SeatFollow(UnkM448Struct_00 *player)
+{
+    s32 com = BowserModeDuelSeat() == BOWSER_SEAT_COM;
+
+    if (player->unk04 != 1 || BowserModeDuelSeat() == BOWSER_SEAT_NONE || com == (player->unk0C == -1)) {
+        return;
+    }
+    player->unk0C = com ? -1 : GWPlayerCfg[1].pad_idx;
+    player->unk10 = com ? GWPlayerCfg[1].diff : 0;
+    if (player->unk34 == 2) {
+        m448ComPick(player); /* in the middle of his turn */
+    }
+}
+
+void fn_1_1338(OMOBJ *arg0)
 {
     Mtx sp184;
     Vec sp178;
@@ -365,6 +472,7 @@ void fn_1_1338(omObjData *arg0)
     s32 var_r22;
 
     temp_r31 = arg0->data;
+    m448SeatFollow(temp_r31);
     sp11C = lbl_1_bss_8C[1 - arg0->work[0]]->data;
     var_f29 = 0.0f;
     var_f20 = 0.0f;
@@ -399,7 +507,7 @@ void fn_1_1338(omObjData *arg0)
             break;
         case 1:
             if (temp_r31->unk38 == 1 && temp_r31->unk08 != -1) {
-                Hu3DMotionNoMotReset(arg0->model[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80);
+                M448MotionNoMotResetSafe(arg0->mdlId[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80);
             }
             sp118 = (lbl_1_bss_1C < 90) ? 0 : 0x48;
             if (arg0->trans.z < 250.0f) {
@@ -412,26 +520,7 @@ void fn_1_1338(omObjData *arg0)
                 for (var_r17 = 0; var_r17 < 10; var_r17++) {
                     espDispOn(lbl_1_data_28[var_r17]);
                 }
-                if (temp_r31->unk0C == -1) {
-                    var_r24 = 0;
-                    temp_r31->unk18 = temp_r31->unk1C = -1;
-                    for (var_r26 = 0; var_r26 < 20; var_r26++) {
-                        var_r24 += (lbl_1_bss_16C[var_r26].unk18 != 9);
-                    }
-                    if (var_r24 != 0) {
-                        var_r24 = rand8() % var_r24;
-                        for (var_r26 = 0; var_r26 < 20; var_r26++) {
-                            if (lbl_1_bss_16C[var_r26].unk18 != 9) {
-                                if (var_r24 <= 0) {
-                                    temp_r31->unk18 = lbl_1_bss_16C[var_r26].unk00;
-                                    temp_r31->unk1C = lbl_1_bss_16C[var_r26].unk04;
-                                    break;
-                                }
-                                var_r24--;
-                            }
-                        }
-                    }
-                }
+                m448ComPick(temp_r31);
             }
             break;
         case 6:
@@ -523,7 +612,7 @@ void fn_1_1338(omObjData *arg0)
             sp108 = atan2d(sp104 - arg0->trans.x, sp100 - arg0->trans.z);
             arg0->rot.y = 0.3 * (arg0->rot.y + spFC) - spFC;
             if (temp_r31->unk08 != -1) {
-                Hu3DMotionForceSet(arg0->model[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80,
+                M448MotionForceSetSafe(arg0->mdlId[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80,
                     (lbl_1_data_178[temp_r31->unk08] != 0) ? 180.0f + -sp108 : 180.0f + sp108);
             }
             break;
@@ -537,10 +626,10 @@ void fn_1_1338(omObjData *arg0)
                     temp_r25->unk34 = 1;
                     temp_r25->unk38 = 0;
                     if (temp_r25->unk08 != -1) {
-                        Hu3DMotionForceSet(
-                            lbl_1_bss_8C[1 - temp_r31->unk00]->model[0], "ske_head", (lbl_1_data_178[temp_r25->unk08] != 0) ? 0x100 : 0x80, 180.0f);
-                        Hu3DMotionNoMotReset(
-                            lbl_1_bss_8C[1 - temp_r31->unk00]->model[0], "ske_head", (lbl_1_data_178[temp_r25->unk08] != 0) ? 0x100 : 0x80);
+                        M448MotionForceSetSafe(
+                            lbl_1_bss_8C[1 - temp_r31->unk00]->mdlId[0], "ske_head", (lbl_1_data_178[temp_r25->unk08] != 0) ? 0x100 : 0x80, 180.0f);
+                        M448MotionNoMotResetSafe(
+                            lbl_1_bss_8C[1 - temp_r31->unk00]->mdlId[0], "ske_head", (lbl_1_data_178[temp_r25->unk08] != 0) ? 0x100 : 0x80);
                     }
                 }
                 lbl_1_bss_14 = 1 - lbl_1_bss_14;
@@ -558,8 +647,8 @@ void fn_1_1338(omObjData *arg0)
             break;
         case 7:
             if (temp_r31->unk38 == 1 && temp_r31->unk08 != -1) {
-                Hu3DMotionForceSet(arg0->model[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80, 180.0f);
-                Hu3DMotionNoMotReset(arg0->model[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80);
+                M448MotionForceSetSafe(arg0->mdlId[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80, 180.0f);
+                M448MotionNoMotResetSafe(arg0->mdlId[0], "ske_head", (lbl_1_data_178[temp_r31->unk08] != 0) ? 0x100 : 0x80);
             }
             arg0->rot.y *= 0.3;
             if (lbl_1_bss_80 == 1007 && temp_r31->unk20 == 0) {
@@ -796,6 +885,7 @@ void fn_1_1338(omObjData *arg0)
             if (var_r29 == 3) {
                 Hu3DMotionShiftSet(arg0->model[0], arg0->motion[5], 15.0f, 33.0f, HU3D_MOTATTR_PAUSE);
             }
+            BowserModeDuelCoverMove(var_r29); /* v17z96 */
         }
         temp_r31->unk20 = var_r29;
     }
@@ -1306,7 +1396,7 @@ void fn_1_6DAC(void)
     if (sp8[0]->unk0C != -1 || sp8[1]->unk0C != -1) {
         HuWinMesColSet(temp_r31, 0);
         HuWinMesSet(temp_r31, MAKE_MESSID(43, 2));
-        if (sp8[0]->unk0C == -1 && sp8[1]->unk0C == -1) {
+        if ((sp8[0]->unk0C == -1 && sp8[1]->unk0C == -1) || BowserModeDuelAuto()) { /* v17z39: COM hero, skip the rules */
             HuPrcSleep(REFRESH_RATE);
             var_r29 = 1;
         }
@@ -1730,7 +1820,10 @@ void fn_1_8DD0(omObjData *arg0)
         temp_r31->unk04 = temp_r31->unk00;
     }
     temp_r31->unk08 = (var_r28 != -1 && temp_r31->unk00 == 1) ? -1 : GWPlayerCfg[temp_r31->unk04].character;
-    temp_r31->unk0C = (temp_r31->unk08 == -1 || GWPlayerCfg[temp_r31->unk04].iscom) ? -1 : GWPlayerCfg[temp_r31->unk04].pad_idx;
+    /* Bowser Mode: the Goomba (unk08 -1) was always the computer. Story
+     * mode sets him to COM anyway, so going by iscom alone changes nothing
+     * there and lets Bowser play him with his controller. */
+    temp_r31->unk0C = GWPlayerCfg[temp_r31->unk04].iscom ? -1 : GWPlayerCfg[temp_r31->unk04].pad_idx;
     temp_r31->unk10 = (temp_r31->unk0C != -1) ? 0 : GWPlayerCfg[temp_r31->unk04].diff;
     temp_r31->unk34 = 0;
     if (temp_r31->unk08 != -1) {
@@ -1759,8 +1852,11 @@ void fn_1_8DD0(omObjData *arg0)
         Hu3DModelAttrSet(arg0->model[0], HU3D_MOTATTR_LOOP);
     }
     else {
-        lbl_1_bss_20 = CharNpcDustSet(arg0->model[0], arg0->motion[2], 1, 14);
-        lbl_1_bss_24 = CharNpcDustSet(arg0->model[0], arg0->motion[6], 5, 14);
+        lbl_1_bss_20 = CharNpcDustSet(arg0->mdlId[0], arg0->mtnId[2], 1, 14);
+        lbl_1_bss_24 = CharNpcDustSet(arg0->mdlId[0], arg0->mtnId[6], 5, 14);
+        if (BowserModeDuelCover(arg0->mdlId[0], m448BowserMove, 11, M448_BOWSER_SCALE, 0.0f)) {
+            BowserModeDuelCoverMove(0); /* v17z96: Bowser stands in the Goomba's place */
+        }
     }
     arg0->trans.x = lbl_1_data_1BC[temp_r31->unk00][0];
     arg0->trans.y = lbl_1_data_1BC[temp_r31->unk00][1];

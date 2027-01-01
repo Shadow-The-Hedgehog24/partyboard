@@ -246,6 +246,12 @@ void fn_1_858C(omObjData *object)
     temp_r31->unkB2 = HuPadBtnDown[temp_r31->unk6];
     temp_r31->unkB4 = HuPadStkX[temp_r31->unk6];
     temp_r31->unkB5 = HuPadStkY[temp_r31->unk6];
+    if (m431Bowser && m431Stun[object->work[0]] > 0) {
+        /* v17z31: dazed by Bowser's Bob-omb */
+        m431Stun[object->work[0]]--;
+        temp_r31->unkB0 = temp_r31->unkB2 = 0;
+        temp_r31->unkB4 = temp_r31->unkB5 = 0;
+    }
     if (fn_1_2090(1) != 0) {
         return;
     }
@@ -278,6 +284,9 @@ void fn_1_8790(omObjData *object)
     temp_r31->unkB2 = 0;
     if (fn_1_2090(224)) {
         return;
+    }
+    if (m431Bowser && m431Stun[object->work[0]] > 0) {
+        return; /* v17z31: dazed */
     }
     sp18[8] = 999;
     for (temp_r30 = 0, temp_r28 = 0, temp_r29 = 8; temp_r30 < temp_r31->unk6E; temp_r30++) {
@@ -741,7 +750,15 @@ void fn_1_9A04(omObjData *object)
 #if VERSION_PAL
                 temp_r31->unk3C_pal = 1;
 #endif
+                m431BombHit = 0;
                 temp_r31->unk5C = fn_1_4B14(temp_r31->unkA, temp_r31->unk40, &temp_r31->unk7E);
+                if (m431BombHit) {
+                    /* v17z31: Bowser's Bob-omb: dazed for a second and a half */
+                    m431BombHit = 0;
+                    m431Stun[object->work[0]] = 1.5f * REFRESH_RATE;
+                    omVibrate(temp_r31->unk4, 12, 12, 0);
+                    CharFXPlay(temp_r31->unk8, 290);
+                }
                 if (temp_r31->unk5C != -1) {
                     if (temp_r31->unkA == 0) {
                         HuAudFXPlay(1668);
@@ -1092,6 +1109,14 @@ void fn_1_AA40(omObjData *object)
     if (temp_r30->unk7E == 0) {
         fn_1_B0E8(object, 5, 4);
         fn_1_B130(object, 0, 8);
+        if (m431Bowser) {
+            /* v17z91 (Kyle: heroes need to be stunned when they pick the
+             * wrong food): a cover with nothing from the order under it
+             * holds the hero for M431_WRONG_STUN while he sulks (this
+             * motion is the game's own wrong-food reaction). The Bob-omb
+             * (its stun is still running from the lift) holds him longer. */
+            m431Stun[object->work[0]] = (m431Stun[object->work[0]] > 0) ? M431_BOMB_STUN : M431_WRONG_STUN;
+        }
     }
     fn_1_B16C(object);
 }

@@ -158,6 +158,9 @@ void fn_1_488(void) {
                     break;
                 }
             }
+            if (i >= 4) {
+                i = 0;
+            }
             fn_1_79B8(lbl_1_bss_0, GWSystem.board, i);
             break;
         case 1:
@@ -165,6 +168,9 @@ void fn_1_488(void) {
                 if (GWPlayerCfg[i].character == GWStoryCharGet()) {
                     break;
                 }
+            }
+            if (i >= 4) {
+                i = 0;
             }
             fn_1_ACFC(lbl_1_bss_0, GWSystem.board, i);
             break;

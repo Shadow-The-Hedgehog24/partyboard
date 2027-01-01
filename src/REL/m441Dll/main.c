@@ -934,7 +934,64 @@ void fn_1_3B04(Work53E8 *arg0, omObjData *arg1)
     }
 }
 
-void fn_1_40A8(omObjData *object);
+/* QA11: speed of the net swings (A, B): 1 for heroes, for a guest what makes his stand-in as long as the hero's move */
+static float m441SwingSpeed[4][2];
+static u8 m441SwingNo[4]; /* the swing he is in: 0 A, 1 B */
+
+/* QA11: a guest (Toad, Boo, Bowser, Lancelot, Koopa Troopa...) wears a hero's number, but his skeleton has other joint names:
+ * this game's own moves (one file per hero in m441.bin) leave most of his joints in the bind pose (T-pose).
+ * He plays the closest move of his own folder instead. Heroes and their N64 bodies (same joint names) keep the
+ * game's moves, and so does a guest whose art archive brings a refit of the file. */
+static s32 M441GuestMot(s16 charNo, s32 dataNum, s16 modelId, s16 *heroLen)
+{
+    s32 file = dataNum & 0xFFFF;
+
+    if ((dataNum & 0xFFFF0000) != DATADIR_M441 || CharGuestGet(charNo) < 0 || HuDataRedirectHas(dataNum)) {
+        return dataNum;
+    }
+    if (heroLen != NULL) { /* how long the hero's move is: the game waits for its end, so the stand-in takes as long */
+        s16 motId = Hu3DJointMotionFile(modelId, dataNum);
+
+        *heroLen = Hu3DMotionMotionMaxTimeGet(motId);
+        Hu3DMotionKill(motId);
+    }
+    switch (file >> 3) { /* eight files per move, one for each hero */
+        case 0: /* stands with the net */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 0);
+        case 1: /* walks with the net */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 2);
+        case 2: /* runs with the net */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 3);
+        case 3: /* swings the net (A): right hand sweeps the front */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 74);
+        case 4: /* swings the net (B): from above the head */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 7);
+        case 5: /* puts the box down */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 91);
+        case 6: /* walks with the box */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 2);
+        default:
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 0);
+    }
+}
+
+/* QA11: the name to hang something on the body: the Bowser guest has itemhook_C there, not itemhook-body */
+static char *M441BodyHookGet(s16 modelId, s16 charNo)
+{
+    HSFDATA *hsf = Hu3DData[modelId].hsf;
+    s32 i;
+
+    if (CharGuestGet(charNo) >= 0 && hsf != NULL) {
+        for (i = 0; i < hsf->objectNum; i++) {
+            if (hsf->object[i].constData != NULL && strcmp(hsf->object[i].name, "itemhook_C") == 0) {
+                return "itemhook_C";
+            }
+        }
+    }
+    return CharModelItemHookGet(charNo, 2, 4);
+}
+
+void fn_1_40A8(OMOBJ *object);
 
 void fn_1_3C00(omObjData *object)
 {
@@ -967,25 +1024,29 @@ void fn_1_3C00(omObjData *object)
                 work->unk98 = 2005;
                 work->unk64.x = 10;
                 work->unkE4 = 0;
-                Hu3DModelAttrReset(object->model[0], HU3D_MOTATTR_LOOP);
-                Hu3DMotionShiftSet(object->model[0], object->motion[4], 0, 8, HU3D_MOTATTR_NONE);
-                Hu3DMotionSet(object->model[1], object->motion[11]);
+                m441SwingNo[work->unkB0] = 0;
+                Hu3DModelAttrReset(object->mdlId[0], HU3D_MOTATTR_LOOP);
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[4], 0, 8, HU3D_MOTATTR_NONE);
+                Hu3DMotionShiftSpeedSet(object->mdlId[0], m441SwingSpeed[work->unkB0][0]);
+                Hu3DMotionSet(object->mdlId[1], object->mtnId[11]);
                 HuAudFXEmiterPlay(1814, &work->unk4);
             }
             if (work->unkAC & PAD_BUTTON_B) {
                 work->unk98 = 2005;
                 work->unk64.x = 10;
                 work->unkE4 = 0;
-                Hu3DModelAttrReset(object->model[0], HU3D_MOTATTR_LOOP);
-                Hu3DMotionShiftSet(object->model[0], object->motion[5], 0, 8, HU3D_MOTATTR_NONE);
-                Hu3DMotionSet(object->model[1], object->motion[11]);
+                m441SwingNo[work->unkB0] = 1;
+                Hu3DModelAttrReset(object->mdlId[0], HU3D_MOTATTR_LOOP);
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[5], 0, 8, HU3D_MOTATTR_NONE);
+                Hu3DMotionShiftSpeedSet(object->mdlId[0], m441SwingSpeed[work->unkB0][1]);
+                Hu3DMotionSet(object->mdlId[1], object->mtnId[11]);
                 HuAudFXEmiterPlay(1814, &work->unk4);
             }
             break;
 
         case 2005:
             work->unk64.x--;
-            if (0.0f > work->unk64.x && 20.0f < Hu3DMotionTimeGet(object->model[0])) {
+            if (0.0f > work->unk64.x && 20.0f * m441SwingSpeed[work->unkB0][m441SwingNo[work->unkB0]] < Hu3DMotionTimeGet(object->mdlId[0])) {
                 work->unk98++;
             }
             work->unkE4++;
@@ -1039,9 +1100,10 @@ void fn_1_40A8(omObjData *object)
             if (lbl_1_bss_4C->work[0] == 1002 && 90.0f < lbl_1_bss_28) {
                 work->unk98++;
                 work->unk64.x = 10.0f;
-                Hu3DModelAttrReset(object->model[0], HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE);
-                Hu3DMotionShiftSet(object->model[0], object->motion[4], 0, 10, HU3D_MOTATTR_NONE);
-                Hu3DMotionSet(object->model[1], object->motion[11]);
+                Hu3DModelAttrReset(object->mdlId[0], HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE);
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[4], 0, 10, HU3D_MOTATTR_NONE);
+                Hu3DMotionShiftSpeedSet(object->mdlId[0], m441SwingSpeed[work->unkB0][0]);
+                Hu3DMotionSet(object->mdlId[1], object->mtnId[11]);
                 HuAudFXEmiterPlay(1814, &work->unk4);
             }
             break;
@@ -1051,8 +1113,9 @@ void fn_1_40A8(omObjData *object)
             if (0.0f > work->unk64.x && Hu3DMotionEndCheck(object->model[0])) {
                 work->unk98++;
                 work->unk64.x = 10.0f;
-                Hu3DMotionShiftSet(object->model[0], object->motion[5], 0, 10, HU3D_MOTATTR_NONE);
-                Hu3DMotionSet(object->model[1], object->motion[11]);
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[5], 0, 10, HU3D_MOTATTR_NONE);
+                Hu3DMotionShiftSpeedSet(object->mdlId[0], m441SwingSpeed[work->unkB0][1]);
+                Hu3DMotionSet(object->mdlId[1], object->mtnId[11]);
                 HuAudFXEmiterPlay(1814, &work->unk4);
             }
             break;
@@ -1186,14 +1249,17 @@ void fn_1_40A8(omObjData *object)
                 float motTime = Hu3DMotionTimeGet(object->model[0]);
                 if (18.0f == motTime) {
                     Hu3DParManAttrSet(work->unkE0, 1);
-                    Hu3DModelPosSet(object->model[2], 0, 0, 0);
-                    Hu3DModelHookObjReset(object->model[0], CharModelItemHookGet(work->unkB4, 2, 4));
-                    Hu3DModelHookSet(object->model[0], CharModelItemHookGet(work->unkB4, 2, 0), object->model[2]);
+                    Hu3DModelPosSet(object->mdlId[2], 0, 0, 0);
+                    Hu3DModelHookObjReset(object->mdlId[0], M441BodyHookGet(object->mdlId[0], work->unkB4));
+                    Hu3DModelHookSet(object->mdlId[0], CharModelItemHookGet(work->unkB4, 2, 0), object->mdlId[2]);
                 }
                 if (40.0f == motTime) {
                     work->unk64.z = 0;
-                    Hu3DModelHookObjReset(object->model[0], CharModelItemHookGet(work->unkB4, 2, 0));
-                    fn_1_1D18(object->model[0], CharModelItemHookGet(work->unkB4, 2, 0), &work->unk4C);
+                    Hu3DModelHookObjReset(object->mdlId[0], CharModelItemHookGet(work->unkB4, 2, 0));
+                    fn_1_1D18(object->mdlId[0], CharModelItemHookGet(work->unkB4, 2, 0), &work->unk4C);
+                    if (CharGuestGet(work->unkB4) >= 0 && work->unk4C.y < 0.0f) {
+                        work->unk4C.y = 0.0f; /* QA11: his stand-in move may reach below the floor */
+                    }
                     work->unk4C.z += 20.0f;
                     Hu3DModelPosSet(object->model[2], work->unk4C.x, work->unk4C.y, work->unk4C.z);
                 }
@@ -1324,17 +1390,23 @@ void fn_1_53E8(omObjData *object)
     object->model[0] = CharModelCreate(lbl_1_data_0[work->unkB4], 2);
     CharModelStepFxSet(lbl_1_data_0[work->unkB4], 0);
     for (i = 0; i < 16; i++) {
-        object->motion[i] = CharMotionCreate(lbl_1_data_0[work->unkB4], lbl_1_data_B0[work->unkB4][i]);
-        CharMotionSet(lbl_1_data_0[work->unkB4], object->motion[i]);
+        s16 heroLen = 0;
+
+        object->mtnId[i] = CharMotionCreate(lbl_1_data_0[work->unkB4],
+            M441GuestMot(lbl_1_data_0[work->unkB4], lbl_1_data_B0[work->unkB4][i], object->mdlId[0], (i == 4 || i == 5) ? &heroLen : NULL));
+        if (i == 4 || i == 5) {
+            m441SwingSpeed[work->unkB0][i - 4] = (heroLen > 0) ? Hu3DMotionMotionMaxTimeGet(object->mtnId[i]) / heroLen : 1.0f;
+        }
+        CharMotionSet(lbl_1_data_0[work->unkB4], object->mtnId[i]);
     }
-    CharMotionNoSet(work->unkB4, object->motion[2], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
-    CharMotionNoSet(work->unkB4, object->motion[7], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
-    CharMotionNoSet(work->unkB4, object->motion[3], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x03));
-    Hu3DModelAttrSet(object->model[0], HU3D_ATTR_DISPOFF);
-    Hu3DModelAttrSet(object->model[0], HU3D_MOTATTR_LOOP);
-    Hu3DModelLayerSet(object->model[0], 2);
-    Hu3DMotionSet(object->model[0], object->motion[1]);
-    object->model[1] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M441, 0x3F));
+    CharMotionNoSet(work->unkB4, object->mtnId[2], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
+    CharMotionNoSet(work->unkB4, object->mtnId[7], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x02));
+    CharMotionNoSet(work->unkB4, object->mtnId[3], DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x03));
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_MOTATTR_LOOP);
+    Hu3DModelLayerSet(object->mdlId[0], 2);
+    Hu3DMotionSet(object->mdlId[0], object->mtnId[1]);
+    object->mdlId[1] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M441, 0x3F));
     for (i = 11; i <= 12; i++) {
         object->motion[i] = Hu3DJointMotionFile(object->model[1], lbl_1_data_2B0[i - 11]);
     }
@@ -1346,10 +1418,10 @@ void fn_1_53E8(omObjData *object)
     for (i = 13; i <= 15; i++) {
         object->motion[i] = Hu3DJointMotionFile(object->model[2], lbl_1_data_2B8[i - 13]);
     }
-    Hu3DModelAttrSet(object->model[2], HU3D_ATTR_DISPOFF);
-    Hu3DModelAttrReset(object->model[2], HU3D_MOTATTR_LOOP);
-    Hu3DModelLayerSet(object->model[2], 2);
-    Hu3DModelHookSet(object->model[0], CharModelItemHookGet(work->unkB4, 2, 4), object->model[2]);
+    Hu3DModelAttrSet(object->mdlId[2], HU3D_ATTR_DISPOFF);
+    Hu3DModelAttrReset(object->mdlId[2], HU3D_MOTATTR_LOOP);
+    Hu3DModelLayerSet(object->mdlId[2], 2);
+    Hu3DModelHookSet(object->mdlId[0], M441BodyHookGet(object->mdlId[0], work->unkB4), object->mdlId[2]);
     for (i = 0; i < 4; i++) {
         work->unkD0[i] = espEntry(lbl_1_data_2C4[i], 0, 0);
         espDrawNoSet(work->unkD0[i], 0x40);

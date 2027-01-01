@@ -1,0 +1,19 @@
+/* Files of data/m1001.bin (Bad Breath). Written by tools/mp10mg/make_m10data.py: do not edit. */
+#ifndef M1001_DATA_H
+#define M1001_DATA_H
+
+#include "game/data.h"
+
+#define M1001_DATA_STAGE DATA_MAKE_NUM(DATADIR_M1001, 0) /* 499264 bytes */
+#define M1001_DATA_GROUND DATA_MAKE_NUM(DATADIR_M1001, 1) /* 165696 bytes */
+#define M1001_DATA_MAGMA DATA_MAKE_NUM(DATADIR_M1001, 2) /* 191488 bytes */
+#define M1001_DATA_SKY DATA_MAKE_NUM(DATADIR_M1001, 3) /* 40928 bytes */
+#define M1001_DATA_FIREBALL DATA_MAKE_NUM(DATADIR_M1001, 4) /* 85568 bytes */
+#define M1001_DATA_CAMERA DATA_MAKE_NUM(DATADIR_M1001, 5) /* 15052 bytes */
+#define M1001_DATA_KOOPA DATA_MAKE_NUM(DATADIR_M1001, 6) /* 9028 bytes */
+#define M1001_DATA_GLOW DATA_MAKE_NUM(DATADIR_M1001, 7) /* 8320 bytes */
+#define M1001_DATA_FIRE DATA_MAKE_NUM(DATADIR_M1001, 8) /* 8320 bytes */
+#define M1001_DATA_SMOKE DATA_MAKE_NUM(DATADIR_M1001, 9) /* 8320 bytes */
+#define M1001_DATA_DUST DATA_MAKE_NUM(DATADIR_M1001, 10) /* 4224 bytes */
+
+#endif

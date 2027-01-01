@@ -6,6 +6,7 @@
 #include "game/object.h"
 
 #include "ext_math.h"
+#include "game/bowser_mode.h"
 #include <string.h>
 
 typedef struct {
@@ -19,14 +20,21 @@ typedef struct {
     s32 unk24[12];
 } UnkBss9CData; // Size 0x54
 
-static void fn_1_678C(omObjData *arg0);
-static void fn_1_6810(omObjData *arg0);
-static void fn_1_6814(omObjData *arg0);
-static void fn_1_6980(omObjData *arg0);
-static void fn_1_6C98(omObjData *arg0);
-static void fn_1_6ED8(omObjData *arg0);
-static void fn_1_6FE8(omObjData *arg0);
-static void fn_1_73E8(omObjData *arg0);
+static void fn_1_678C(OMOBJ *arg0);
+static void fn_1_6810(OMOBJ *arg0);
+static void fn_1_6814(OMOBJ *arg0);
+static void fn_1_6980(OMOBJ *arg0);
+static void fn_1_6C98(OMOBJ *arg0);
+static void fn_1_6ED8(OMOBJ *arg0);
+/* Bowser Mode (v17z90), see M403BowserUpdate below */
+extern s32 m403Bowser;
+static s32 m403BowserPages = 30;
+static s32 m403Front;
+static s32 m403Falling;
+static s32 m403Locked;
+static void M403BowserUpdate(void);
+static void fn_1_6FE8(OMOBJ *arg0);
+static void fn_1_73E8(OMOBJ *arg0);
 static void fn_1_799C(void);
 static void fn_1_7A98(s16 arg0);
 static s32 fn_1_7B20(float arg0, float arg1);
@@ -243,7 +251,12 @@ static void fn_1_6980(omObjData *arg0)
     if (var_r29->unk00_field0 != 0) {
         lbl_1_bss_94 = (lbl_1_bss_94 + 1) % 5;
         lbl_1_bss_84 = 1;
+        if (m403Bowser) {
+            m403Front++; /* v17z90: the next page is in front now */
+            m403Falling = 0;
+        }
     }
+    M403BowserUpdate(); /* v17z90 */
     if (arg0->work[3] != 0) {
         if (--arg0->work[3] == 0) {
             HuAudFXPlay(0x521);
@@ -386,7 +399,268 @@ static void fn_1_6FE8(omObjData *arg0)
     }
 }
 
-static void fn_1_73E8(omObjData *arg0)
+/* Bowser Mode (v17): the page that flips next gets Bowser's holes. The app
+ * sends a mask of the 6 cells (bit 0-2 the far row left to right, bit 3-5
+ * the near row) where he wants the holes. The page still gets the number of
+ * holes the game wants right now: his cells first (in random order if he
+ * marked more), then random other cells if he marked fewer. Same tiles and
+ * models as fn_1_6FE8, so collisions and the COM players work unchanged. */
+
+/* v17z90 (Kyle: "even if Bowser has the page set before it's visible the
+ * page still loads a random one then immediately switches"): a page used to
+ * get Bowser's holes when it started to fall, long after it could be seen.
+ * Now a page gets them while it is still hidden behind the page in front.
+ *
+ * The book has 5 page objects going round. unk04 says where one is:
+ *   2 = the page in front (it falls next, or is falling), always in view
+ *   1 = the page behind it, in view as soon as the front page starts to fall
+ *   0 = the page behind that, hidden
+ *   3, 4 = lying flat under the heroes; laid out again (fn_1_6FE8) when
+ *          they go back to 0
+ * m403Front is the number of the page in front (the first is 1) and
+ * m403Locked the number of the last page whose holes are final: every page
+ * that can be seen, and every page Bowser has set. Bowser always sets page
+ * m403Locked + 1, at most two pages ahead of the one in front (further back
+ * there is no page object yet). A page he has not set by the time it comes
+ * into view gets random holes and is locked like any other: there is no
+ * going back to a page.
+ *
+ * The app: mg_plan[6] = m403Locked, mg_plan[5] = 1 while the next page can
+ * take holes, mg_plan[7] = the holes of the page in front. It sends, in
+ * slot 0, the 6-cell mask (bit 0-2 the far row left to right, bit 3-5 the
+ * near row) with the low 2 bits of the page number in bits 6-7, so marks
+ * that arrive late for a page that is already locked are dropped instead of
+ * landing on the next page. */
+
+/* how many holes page n gets (Kyle, v17z2): 3 on pages 1-4, 2 on 5-8, then 1 */
+s32 M403BowserHoleCount(s32 page)
+{
+    return (page <= 4) ? 3 : (page <= 8) ? 2 : 1;
+}
+
+/* how many of them are the second kind of hole, as main.c fn_1_1460 works it
+ * out for the page (its work[1] starts at 17 and drops by 1 a page to 2) */
+static s32 M403BowserHoleKind(s32 page)
+{
+    static const s8 kind[] = { 1, 0, 2, 1, 0, 3, 2, 1, 0 };
+    s32 w = 18 - page;
+    s32 n;
+
+    if (w < 2) {
+        w = 2;
+    }
+    n = kind[(w - 2) / 2];
+    if (n > M403BowserHoleCount(page)) {
+        n = M403BowserHoleCount(page);
+    }
+    return n;
+}
+
+static OMOBJ *M403BowserPageObj(s32 page)
+{
+    s32 ahead = page - m403Front;
+    OMOBJ *obj;
+    UnkBss9CData *data;
+
+    if (ahead < 0 || ahead > 2) {
+        return NULL;
+    }
+    obj = lbl_1_bss_9C[(lbl_1_bss_94 + ahead) % 5];
+    if (obj == NULL || obj->data == NULL) {
+        return NULL;
+    }
+    data = obj->data;
+    if (data->unk04 != 2 - ahead) {
+        return NULL; /* still on its way round (it is laid out again when it gets there) */
+    }
+    return obj;
+}
+
+static s32 M403BowserPageMask(OMOBJ *obj)
+{
+    UnkBss9CData *data = obj->data;
+    s32 i, placed = 0;
+
+    for (i = 0; i < 6; i++) {
+        if (data->unk0C[i] >= 6) {
+            placed |= 1 << i;
+        }
+    }
+    return placed;
+}
+
+/* Lay page 'page' out: Bowser's cells first (in random order if he marked
+ * more than the page gets), then random other cells if he marked fewer.
+ * mask 0 = all random. Same tiles and models as fn_1_6FE8, so collisions
+ * and the COM players work unchanged. */
+static void M403BowserLayout(OMOBJ *arg0, s32 mask, s32 page)
+{
+    UnkBss9CData *data = arg0->data;
+    s32 want[6], other[6], pick[6];
+    s32 wantN = 0, otherN = 0, n = 0;
+    s32 holes = M403BowserHoleCount(page);
+    s32 kind = M403BowserHoleKind(page);
+    s32 i, j, k, t;
+
+    for (i = 0; i < 6; i++) {
+        if (mask & (1 << i)) {
+            want[wantN++] = i;
+        }
+        else {
+            other[otherN++] = i;
+        }
+    }
+    for (i = 0; i < 20; i++) {
+        j = (3 * frand8()) >> 8;
+        k = (3 * frand8()) >> 8;
+        t = lbl_1_data_AD0[j]; lbl_1_data_AD0[j] = lbl_1_data_AD0[k]; lbl_1_data_AD0[k] = t;
+        j = (3 * frand8()) >> 8;
+        k = (3 * frand8()) >> 8;
+        t = lbl_1_data_ADC[j]; lbl_1_data_ADC[j] = lbl_1_data_ADC[k]; lbl_1_data_ADC[k] = t;
+        j = (5 * frand8()) >> 8;
+        k = (5 * frand8()) >> 8;
+        t = lbl_1_data_AE8[j]; lbl_1_data_AE8[j] = lbl_1_data_AE8[k]; lbl_1_data_AE8[k] = t;
+        if (wantN > 1) {
+            j = (wantN * frand8()) >> 8;
+            k = (wantN * frand8()) >> 8;
+            t = want[j]; want[j] = want[k]; want[k] = t;
+        }
+        if (otherN > 1) {
+            j = (otherN * frand8()) >> 8;
+            k = (otherN * frand8()) >> 8;
+            t = other[j]; other[j] = other[k]; other[k] = t;
+        }
+    }
+    for (i = 0; i < wantN && n < holes; i++) {
+        pick[n++] = want[i];
+    }
+    for (i = 0; i < otherN && n < holes; i++) {
+        pick[n++] = other[i];
+    }
+    for (i = 0; i < 6; i++) {
+        data->unk0C[i] = 0;
+    }
+    for (i = 0; i < n; i++) {
+        data->unk0C[pick[i]] = (i < kind) ? lbl_1_data_ADC[i] : lbl_1_data_AD0[i];
+    }
+    for (i = 0, j = 0; i < 6; i++) {
+        if (data->unk0C[i] == 0) {
+            data->unk0C[i] = lbl_1_data_AE8[j++];
+        }
+    }
+    for (i = 0; i < 6; i++) {
+        if (arg0->mdlId[i + 1] >= 0) {
+            if (data->unk04 == 2) {
+                Hu3DModelShadowReset(arg0->mdlId[i + 1]); /* a tile that leaves the front page casts no shadow */
+            }
+            Hu3DModelAttrSet(arg0->mdlId[i + 1], HU3D_ATTR_DISPOFF);
+        }
+    }
+    for (i = 0; i < 6; i++) {
+        arg0->mdlId[i + 1] = data->unk24[data->unk0C[i]];
+        Hu3DModelAttrReset(arg0->mdlId[i + 1], HU3D_ATTR_DISPOFF);
+        if (data->unk04 == 2) {
+            Hu3DModelShadowSet(arg0->mdlId[i + 1]); /* the front page's tiles cast one (fn_1_6C98, fn_1_73E8) */
+        }
+    }
+    fn_1_6ED8(arg0); /* put the new tiles where the page is */
+}
+
+static void M403BowserPublish(void)
+{
+    OMOBJ *front = M403BowserPageObj(m403Front);
+    s32 next = m403Locked + 1;
+
+    bowserModeWork.mg_plan[6] = (m403Locked > 0xFE) ? 0xFE : m403Locked;
+    bowserModeWork.mg_plan[5] = (next <= m403BowserPages && M403BowserPageObj(next) != NULL) ? 1 : 0;
+    if (front != NULL) {
+        bowserModeWork.mg_plan[7] = M403BowserPageMask(front);
+    }
+}
+
+/* Every frame (from the book's own object): take Bowser's holes for the next
+ * page as soon as the app sends them, if that page is still out of sight. */
+static void M403BowserUpdate(void)
+{
+    s32 v, mask, page;
+    OMOBJ *obj;
+
+    if (!m403Bowser) {
+        return;
+    }
+    if (m403Front < 1) {
+        m403Front = 1;
+    }
+    if (m403Locked < m403Front - 1) {
+        m403Locked = m403Front - 1; /* a page that came into view is final, set or not */
+    }
+    v = BowserModeLive(0, -1);
+    if (v >= 0) {
+        mask = v & 0x3F;
+        page = m403Locked + 1;
+        if (mask == 0 || ((v >> 6) & 3) != (page & 3) || page > m403BowserPages
+            || (page == m403Front && m403Falling)) {
+            bowserModeWork.mg_plan[0] = 0xFF; /* nothing, or too late for its page: dropped */
+        }
+        else {
+            obj = M403BowserPageObj(page);
+            if (obj != NULL) {
+                M403BowserLayout(obj, mask, page);
+                m403Locked = page;
+                bowserModeWork.mg_plan[0] = 0xFF;
+            }
+            /* else: its page object is not in place yet; the marks wait */
+        }
+    }
+    M403BowserPublish();
+    BowserModeLiveInfo(0, M403BowserHoleCount(m403Front));
+}
+
+/* main.c calls this right before the page in front starts to fall (and
+ * before the computer heroes look for its holes). The page behind it comes
+ * into view now: if Bowser has not set it, it gets its random holes here,
+ * while nobody can see it yet. */
+void M403BowserPageStart(void)
+{
+    OMOBJ *obj;
+
+    if (!m403Bowser) {
+        return;
+    }
+    if (m403Front < 1) {
+        m403Front = 1;
+    }
+    if (m403Locked < m403Front) {
+        m403Locked = m403Front; /* the first page: Bowser did not set it in time */
+    }
+    if (m403Locked < m403Front + 1) {
+        obj = M403BowserPageObj(m403Front + 1);
+        if (obj != NULL) {
+            M403BowserLayout(obj, 0, m403Front + 1);
+        }
+        m403Locked = m403Front + 1;
+    }
+    m403Falling = 1;
+    obj = M403BowserPageObj(m403Front);
+    if (obj != NULL) {
+        memcpy(lbl_1_bss_58, &((UnkBss9CData *)obj->data)->unk0C, sizeof(lbl_1_bss_58));
+    }
+    M403BowserPublish();
+}
+
+void M403BowserReset(s32 pages)
+{
+    m403BowserPages = pages;
+    m403Front = 1;
+    m403Falling = 0;
+    m403Locked = 0;
+    bowserModeWork.mg_plan[0] = 0xFF;
+    bowserModeWork.mg_plan[5] = 0;
+    bowserModeWork.mg_plan[6] = 0;
+    bowserModeWork.mg_plan[7] = 0;
+}
+
+static void fn_1_73E8(OMOBJ *arg0)
 {
     UnkBss9CData *temp_r30;
     HU3DMODEL *var_r27;

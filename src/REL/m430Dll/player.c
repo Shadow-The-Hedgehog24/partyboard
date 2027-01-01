@@ -22,7 +22,7 @@
 #include "game/frand.h"
 #endif
 
-inline double fabs2(double x)
+static inline double fabs2(double x)
 {
     return (double)fabs(x);
 }

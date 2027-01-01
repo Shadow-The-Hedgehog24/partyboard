@@ -3,6 +3,7 @@
 #ifndef PORT_CONFIG_HPP
 #define PORT_CONFIG_HPP
 
+#include <cassert>
 #include <stdexcept>
 #include "nlohmann/json.hpp"
 #include "config_var.hpp"

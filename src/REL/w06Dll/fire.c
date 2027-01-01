@@ -10,6 +10,8 @@
 #include "game/board/player.h"
 #include "game/board/space.h"
 #include "game/board/window.h"
+#include "game/board/orb.h"
+#include "game/board/item3.h"
 
 #include "dolphin.h"
 #include "ext_math.h"
@@ -238,7 +240,16 @@ static void fn_1_7574(void) {
             temp_r28 = BoardPlayerGetCharMess(i);
             BoardWinCreate(0, MAKE_MESSID(48, 16), -1);
             BoardWinInsertMesSet(temp_r28, 0);
-            BoardWinInsertMesSet(lbl_1_data_230[temp_r29], 1);
+            if (ORB_ITEM_IS_ORB(temp_r29)) {
+                /* MP7 orbs (Items: MP7): the fire takes an orb; MP4's item-name table has no orbs */
+                BoardWinInsertMesSet(PPC_MES_PTR(OrbNameText(ORB_OF_ITEM(temp_r29))), 1);
+            }
+            else if (ITEM3_ITEM_IS(temp_r29)) {
+                BoardWinInsertMesSet(PPC_MES_PTR(Item3NameText(ITEM3_OF_ITEM(temp_r29))), 1); /* MP3 items */
+            }
+            else if (temp_r29 >= 0 && temp_r29 < (s32)ARRAY_COUNT(lbl_1_data_230)) {
+                BoardWinInsertMesSet(lbl_1_data_230[temp_r29], 1);
+            }
             #if VERSION_PAL
             GWSystem.player_curr = i;
             #endif
@@ -313,6 +324,9 @@ static s8 lbl_1_data_26D[] = {
     2, 2, 2, 2
 };
 
+/* how much the fire wants an item (MP4's table); an MP7 orb counts as a middle one */
+#define FireItemWant(item) ((ORB_ITEM_IS_ORB(item) || ITEM3_ITEM_IS(item)) ? 1 : ((item) >= 0 && (item) < (s32)sizeof(lbl_1_data_26D) ? lbl_1_data_26D[(item)] : 0))
+
 static s8 lbl_1_data_27B[] = { 40, 30, 20, 10 };
 
 static s8 lbl_1_data_27F[4][2] = {
@@ -346,10 +360,10 @@ static s32 fn_1_7944(s32 arg0) {
         return -1;
     }
     if (itemCount == 1) {
-        return 0;
+        return sp8[0];
     }
     temp_r27 = BoardRandMod(100);
-    if (lbl_1_data_26D[spB[0]] > lbl_1_data_26D[spB[1]]) {
+    if (FireItemWant(spB[0]) > FireItemWant(spB[1])) {
         if (lbl_1_data_27B[GWPlayer[arg0].rank] > temp_r27) {
             var_r31 = 1;
         } else {
@@ -361,7 +375,7 @@ static s32 fn_1_7944(s32 arg0) {
         var_r31 = 1;
     }
     if (itemCount == ARRAY_COUNT(GWPlayer->items)) {
-        if (lbl_1_data_26D[spB[var_r31]] > lbl_1_data_26D[spB[2]]) { //TODO: spB[ARRAY_COUNT(GWPlayer->items)-1] ?
+        if (FireItemWant(spB[var_r31]) > FireItemWant(spB[2])) { //TODO: spB[ARRAY_COUNT(GWPlayer->items)-1] ?
             if (lbl_1_data_27F[GWPlayer[arg0].rank][1] > temp_r27) {
                 var_r31 = 2; //TODO: var_r31 = ARRAY_COUNT(GWPlayer->items)-1 ?
             }

@@ -1,5 +1,7 @@
+#include "game/bowser_mode.h"
 #include "types.h"
 #include "game/board/item.h"
+#include "game/board/itemdx.h"
 #include "game/audio.h"
 #include "game/board/audio.h"
 #include "game/board/boo.h"
@@ -133,6 +135,18 @@ static s32 itemMdlTbl[] = { DATA_MAKE_NUM(DATADIR_BOARD, 109), DATA_MAKE_NUM(DAT
     DATA_MAKE_NUM(DATADIR_BOARD, 116), DATA_MAKE_NUM(DATADIR_BOARD, 118), DATA_MAKE_NUM(DATADIR_BOARD, 119), DATA_MAKE_NUM(DATADIR_BOARD, 120),
     DATA_MAKE_NUM(DATADIR_BOARD, 121), DATA_MAKE_NUM(DATADIR_BOARD, 122), DATA_MAKE_NUM(DATADIR_BOARD, 123) };
 
+/* the 3D model of an item; Mario Party 4 Deluxe's new items (itemdx.c) bring their own */
+static s32 ItemMdlNum(s32 item)
+{
+    if (ItemDxOn() && ITEMDX_NEW_IS(item)) {
+        return ItemDxModelNum(item) >= 0 ? ItemDxModelNum(item) : itemMdlTbl[13];
+    }
+    if (item < 0 || item >= 14) {
+        return itemMdlTbl[13];
+    }
+    return itemMdlTbl[item];
+}
+
 static s32 forceMoveSfxTbl[] = { 0x38, 0x45, 0x42, 0x4D, 0x48, 0x3F };
 
 static s32 callMotTbl[] = { DATA_MAKE_NUM(DATADIR_MARIOMOT, 82), DATA_MAKE_NUM(DATADIR_LUIGIMOT, 82), DATA_MAKE_NUM(DATADIR_PEACHMOT, 82),
@@ -186,7 +200,20 @@ void BoardItemPlayerRestore(s32 arg0, s32 arg1)
 
 static void ItemProcess(void)
 {
-    void (*temp_r31)(void) = itemFuncTbl[currItem];
+    void (*temp_r31)(void);
+
+    if (ItemDxOn()) {
+        /* Mario Party 4 Deluxe (itemdx.h, ItemProcess hook #084): its new items run in itemdxuse.c, some through
+           MP4's own item code (Barter Box / Gaddbrush = Swap Card, Super Warp Pipe = Warp Pipe, Plunder Chest =
+           Item Bag) */
+        temp_r31 = ItemDxProcessStart(currItemRestore, currItem);
+        if (temp_r31 == NULL) {
+            temp_r31 = itemFuncTbl[ItemDxRunAs(currItem)]; /* currItem stays: the scene shows the Deluxe item's model */
+        }
+    }
+    else {
+        temp_r31 = (currItem >= 0 && currItem < 14) ? itemFuncTbl[currItem] : ExecItemBag;
+    }
 
     HuPrcChildCreate(temp_r31, 0x2003, 0x1000, 0, HuPrcCurrentGet());
     HuPrcChildWatch();
@@ -195,7 +222,7 @@ static void ItemProcess(void)
 
 static void RestoreProcess(void)
 {
-    void (*temp_r31)(void) = itemRestoreFuncTbl[currItem];
+    void (*temp_r31)(void) = (currItem >= 0 && currItem < 14) ? itemRestoreFuncTbl[currItem] : RestoreItemNull;
 
     HuPrcChildCreate(temp_r31, 0x2003, 0x1000, 0, HuPrcCurrentGet());
     HuPrcChildWatch();
@@ -499,7 +526,7 @@ static s16 ItemGetTarget(void)
         var_r26 = 0;
         for (var_r31 = 0; var_r31 < 4; var_r31++) {
             if (var_r31 != currItemRestore) {
-                var_r26 = (1 << GWPlayer[var_r31].port);
+                var_r26 |= (1 << GWPlayer[var_r31].port);
             }
         }
     }
@@ -573,7 +600,7 @@ static void ItemSizeSet(s32 arg0)
 
 static void ExecItemMini(void)
 {
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 0);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 0);
     BoardModelLayerSet(suitMdl, 2);
     HuAudFXPlay(0x350);
     ItemShowProc(NULL, NULL);
@@ -591,7 +618,7 @@ static void ExecItemMini(void)
 
 static void ExecItemMega(void)
 {
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 0);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 0);
     BoardModelLayerSet(suitMdl, 2);
     HuAudFXPlay(0x350);
     ItemShowProc(NULL, NULL);
@@ -609,7 +636,7 @@ static void ExecItemMega(void)
 
 static void ExecItemMiniSuper(void)
 {
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 0);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 0);
     BoardModelLayerSet(suitMdl, 2);
     HuAudFXPlay(0x350);
     ItemShowProc(NULL, NULL);
@@ -627,7 +654,7 @@ static void ExecItemMiniSuper(void)
 
 static void ExecItemMegaSuper(void)
 {
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 0);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 0);
     BoardModelLayerSet(suitMdl, 2);
     HuAudFXPlay(0x350);
     ItemShowProc(NULL, NULL);
@@ -657,7 +684,7 @@ static void ExecItemHammer(void)
     HuAudFXPlay(0x350);
     ItemShowProc(NULL, NULL);
     temp_r27 = ItemGetTarget();
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 0);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 0);
     BoardModelLayerSet(suitMdl, 2);
     var_r30 = frandBool();
     if (var_r30 != 0) {
@@ -712,6 +739,9 @@ static void ExecItemHammer(void)
     }
     else {
         BoardPlayerAutoSizeSet(temp_r27, 1);
+        if (ItemDxOn()) {
+            ItemDxSt(temp_r27, ITEMDX_ST_POISON) = 1; /* Deluxe: made Mini by the Hammer, the next roll is 1-3 (#065) */
+        }
     }
     HuPrcSleep(30);
     BoardUiInlineFunc02();
@@ -756,16 +786,21 @@ static void ExecItemPipe(void)
     HuAudFXPlay(0x350);
     ItemShowProc(NULL, NULL);
     for (var_r31 = 0; var_r31 < 2; var_r31++) {
-        sp30[var_r31] = BoardModelCreate(itemMdlTbl[currItem], NULL, 1);
+        sp30[var_r31] = BoardModelCreate(ItemMdlNum(currItem), NULL, 1);
         BoardModelLayerSet(sp30[var_r31], 2);
         sp9C.x = sp9C.z = 2.0f;
         sp9C.y = 0.0f;
         BoardModelScaleSetV(sp30[var_r31], &sp9C);
         BoardModelVisibilitySet(sp30[var_r31], 0);
     }
+    if (ItemDxOn()) {
+        temp_r26 = ItemDxWheelTarget(currItemRestore); /* Deluxe: no roulette, a random rival or the one picked (#060) */
+    }
+    else {
     BoardCharWheelInit(currItemRestore, 3);
     BoardCharWheelWait();
     temp_r26 = BoardCharWheelResultGet();
+    }
     sp2C[0] = currItemRestore;
     sp2C[1] = temp_r26;
     for (var_r31 = 0; var_r31 < 2; var_r31++) {
@@ -982,10 +1017,15 @@ static void ExecItemSwap(void)
 
     HuAudFXPlay(0x350);
     ItemShowProc(NULL, NULL);
+    if (ItemDxOn()) {
+        temp_r24 = ItemDxWheelTarget(currItemRestore); /* Deluxe: no roulette (#060) */
+    }
+    else {
     BoardCharWheelInit(currItemRestore, 3);
     BoardCharWheelWait();
     temp_r24 = BoardCharWheelResultGet();
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 0);
+    }
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 0);
     BoardModelLayerSet(suitMdl, 7);
     BoardModelAttrSet(suitMdl, 0x400000);
     sp9C.x = sp9C.y = sp9C.z = 0.0f;
@@ -1046,13 +1086,13 @@ static void ExecItemSwap(void)
     Hu3DMtxRotGet(spD8, &sp48);
     sp3C.x = sp48.x;
     for (var_r31 = 0; var_r31 < var_r28 / 2; var_r31++) {
-        temp_r29 = sp54[var_r31] = BoardModelCreate(itemMdlTbl[currItem], NULL, 1);
+        temp_r29 = sp54[var_r31] = BoardModelCreate(ItemMdlNum(currItem), NULL, 1);
         BoardModelLayerSet(temp_r29, 6);
         BoardModelPassSet(temp_r29, 0);
         BoardModelRotSetV(temp_r29, &sp3C);
         BoardModelVisibilitySet(temp_r29, 0);
         BoardModelAttrSet(temp_r29, 0x400000);
-        temp_r29 = sp54[var_r31 + 3] = BoardModelCreate(itemMdlTbl[currItem], NULL, 1);
+        temp_r29 = sp54[var_r31 + 3] = BoardModelCreate(ItemMdlNum(currItem), NULL, 1);
         BoardModelLayerSet(temp_r29, 6);
         BoardModelPassSet(temp_r29, 0);
         BoardModelRotSetV(temp_r29, &sp3C);
@@ -1110,6 +1150,7 @@ static void ExecItemSwap(void)
         BoardModelPosSetV(sp54[var_r31], &sp1A4[var_r31]);
         BoardModelPosSetV(sp54[var_r31 + 3], &sp180[var_r31]);
     }
+    if (!ItemDxSwapExchange(currItemRestore, temp_r24)) { /* Deluxe Gaddbrush copies instead (#133) */
     for (var_r31 = 0; var_r31 < 3; var_r31++) {
         spC0[var_r31] = BoardPlayerItemRemove(currItemRestore, 0);
         spC0[var_r31 + 3] = BoardPlayerItemRemove(temp_r24, 0);
@@ -1121,6 +1162,7 @@ static void ExecItemSwap(void)
         if (spC0[var_r31] != -1) {
             BoardPlayerItemAdd(temp_r24, spC0[var_r31]);
         }
+    }
     }
     for (var_r31 = (var_r28 / 2) - 1; var_r31 >= 0; var_r31--) {
         HuAudFXPlay(0x32C);
@@ -1190,7 +1232,7 @@ static void ExecItemSpark(void)
     BoardModelLayerSet(temp_r30, 3);
     BoardModelVisibilitySet(temp_r30, 0);
     HuAudFXPlay(0x350);
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], itemMotTbl, 0);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), itemMotTbl, 0);
     BoardModelLayerSet(suitMdl, 2);
     ItemShowProc(NULL, NULL);
     temp_r28 = GWPlayer[currItemRestore].space_curr;
@@ -1334,8 +1376,14 @@ static void ExecItemWhistle(void)
     BoardModelPosGet(temp_r28, &spB4);
     sp9C = spB4;
     temp_r19 = GWBoardGet();
-    temp_r21 = BoardModelMotionCreate(temp_r28, callAttackMotTbl[temp_r19]);
-    temp_r20 = BoardModelMotionCreate(temp_r28, callAttackMotTbl2[temp_r19]);
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_NONE && temp_r19 >= 0 && temp_r19 < 6) {
+        temp_r21 = BoardModelMotionCreate(temp_r28, callAttackMotTbl[temp_r19]);
+        temp_r20 = BoardModelMotionCreate(temp_r28, callAttackMotTbl2[temp_r19]);
+    }
+    else {
+        temp_r21 = -1;
+        temp_r20 = -1;
+    }
     var_f31 = 0.003921569f * frand8() * 360.0f;
     spA8.x = spA8.y = spA8.z = 0.5f;
     for (var_r31 = 0; var_r31 < 4; var_r31++) {
@@ -1363,7 +1411,7 @@ static void ExecItemWhistle(void)
         BoardModelVisibilitySet(sp20[var_r31], 0);
     }
     HuAudFXPlay(0x350);
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 0);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 0);
     BoardModelLayerSet(suitMdl, 2);
     ItemShowProc(NULL, NULL);
     BoardModelPosGet(suitMdl, &sp90);
@@ -1452,7 +1500,9 @@ static void ExecItemWhistle(void)
         }
         HuPrcVSleep();
     }
-    BoardModelMotionShiftSet(temp_r28, temp_r20, 0.0f, 5.0f, HU3D_MOTATTR_LOOP);
+    if (temp_r20 >= 0) {
+        BoardModelMotionShiftSet(temp_r28, temp_r20, 0.0f, 5.0f, HU3D_MOTATTR_LOOP);
+    }
     HuAudFXPlay(0x322);
     for (var_r29 = 0; var_r29 < 180; var_r29++) {
         for (var_r31 = 0; var_r31 < 4; var_r31++) {
@@ -1505,8 +1555,10 @@ static void ExecItemWhistle(void)
         if (sp28[0] < 100.0f) {
             if (var_r27 == 0) {
                 var_r27 = 1;
-                BoardModelMotionShiftSet(temp_r28, temp_r21, 0.0f, 3.0f, HU3D_MOTATTR_LOOP);
-                HuAudFXPlay(forceMoveSfxTbl[GWBoardGet()]);
+                if (temp_r21 >= 0) {
+                    BoardModelMotionShiftSet(temp_r28, temp_r21, 0.0f, 3.0f, HU3D_MOTATTR_LOOP);
+                }
+                HuAudFXPlay(forceMoveSfxTbl[(temp_r19 >= 0 && temp_r19 < 6) ? temp_r19 : 0]);
             }
             sp9C.y += var_f30;
             BoardModelPosSetV(temp_r28, &sp9C);
@@ -1526,8 +1578,12 @@ static void ExecItemWhistle(void)
     for (var_r31 = 0; var_r31 < 4; var_r31++) {
         BoardModelKill(sp20[var_r31]);
     }
-    BoardModelMotionKill(temp_r28, temp_r21);
-    BoardModelMotionKill(temp_r28, temp_r20);
+    if (temp_r21 >= 0) {
+        BoardModelMotionKill(temp_r28, temp_r21);
+    }
+    if (temp_r20 >= 0) {
+        BoardModelMotionKill(temp_r28, temp_r20);
+    }
     BoardStarShowNext(currItemRestore);
     HuPrcKill(NULL);
     while (1) {
@@ -1546,7 +1602,11 @@ static void ExecItemBowser(void)
     s32 var_r29;
     s32 i;
 
+#ifdef TARGET_PC
+    BowserHook_SuitInit(currItemRestore);
+#else
     BoardBowserSuitInit(currItemRestore);
+#endif
     suitMdl = BoardBowserSuitModelGet();
     temp_r31 = BoardBowserSuitPlayerModelGet();
     suitMot[0] = BoardModelMotionCreate(suitMdl, DATA_MAKE_NUM(DATADIR_BKOOPASUIT, 28));
@@ -1731,7 +1791,11 @@ static void ExecItemBooBall(void)
         var_r28 = 0;
         for (var_r31 = 0; var_r31 < 4; var_r31++) {
             if (var_r31 != currItemRestore) {
+#ifdef TARGET_PC
+                var_r28 += BowserHook_BooStars(var_r31);
+#else
                 var_r28 += GWStarsGet(var_r31);
+#endif
             }
         }
         var_r26 = 0;
@@ -2368,7 +2432,7 @@ static void ExecItemGenie(void)
     s32 temp_r25;
     s32 var_r30;
 
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 1);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 1);
     BoardModelLayerSet(suitMdl, 2);
     genieParticleAnim = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_BOARD, 105));
     HuSprAnimLock(genieParticleAnim);
@@ -2427,6 +2491,9 @@ static void ExecItemGenie(void)
     BoardCameraMoveSet(0);
     BoardCameraViewSet(2);
     temp_r28 = BoardSpaceStarGetCurr();
+    if (temp_r28 <= 0) {
+        temp_r28 = GWPlayer[currItemRestore].space_curr;
+    }
     BoardCameraTargetSpaceSet(temp_r28);
     GWPlayer[currItemRestore].space_curr = temp_r28;
     BoardSpacePosGet(0, temp_r28, &spC);
@@ -2592,17 +2659,20 @@ static void ExecItemBag(void)
 
     for (i = 0; i < 3; i++) {
         if (itemBagItems[i] == -1) {
-            itemBagItems[i] = rand8() % 13;
+            itemBagItems[i] = ItemDxOn() ? ItemDxBagRandom() : rand8() % 13;
         }
     }
     temp_r23 = GWPlayer[currItemRestore].port;
-    suitMdl = BoardModelCreate(itemMdlTbl[currItem], NULL, 1);
+    suitMdl = BoardModelCreate(ItemMdlNum(currItem), NULL, 1);
     BoardModelLayerSet(suitMdl, 2);
     BoardCameraRotGet(&sp18);
     BoardModelRotYSet(suitMdl, sp18.y);
     temp_r27 = var_r30 = 3 - BoardPlayerItemCount(currItemRestore);
+    if (ItemDxOn()) {
+        temp_r27 = var_r30 = ItemDxBagCount(currItemRestore, temp_r27); /* Plunder Chest: the one item taken (#131) */
+    }
     for (i = 0; i < temp_r27; i++) {
-        sp8[i] = BoardModelCreate(itemMdlTbl[itemBagItems[i]], NULL, 1);
+        sp8[i] = BoardModelCreate(ItemMdlNum(itemBagItems[i]), NULL, 1);
         if (itemBagItems[i] == 0xB) {
             BoardModelAttrSet(sp8[i], 0x40000001);
         }
@@ -2630,6 +2700,7 @@ static void ExecItemBag(void)
     var_r30 = 0;
     sp24.x = sp24.y = sp24.z = 0.0f;
     while (var_r30 < temp_r27) {
+        var_r25 = 0;
         if (GWPlayerCfg[currItemRestore].iscom == 1) {
             if (--var_r26 == 0) {
                 var_r25 = 0x100;
@@ -2660,6 +2731,7 @@ static void ExecItemBag(void)
                 HuPrcVSleep();
             }
             HuPrcChildWatch();
+            ItemDxBagGive(currItemRestore, itemBagItems[var_r30]); /* Plunder Chest: from the rival (#131) */
             BoardPlayerItemAdd(currItemRestore, itemBagItems[var_r30]);
             BoardPlayerMotionShiftSet(currItemRestore, 1, 0.0f, 10.0f, HU3D_MOTATTR_LOOP);
             HuPrcSleep(10);
@@ -2741,7 +2813,7 @@ static void RestoreItemBowser(void)
     s16 temp_r29;
     s16 i;
 
-    temp_r31 = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BOARD, 99), NULL, 0);
+    temp_r31 = BowserHook_SuitRestoreModel(DATA_MAKE_NUM(DATADIR_BOARD, 99), NULL, 0);
     BoardModelVisibilitySet(temp_r31, 0);
     BoardModelLayerSet(temp_r31, 3);
     BoardPlayerPosGet(currItemRestore, &sp14);

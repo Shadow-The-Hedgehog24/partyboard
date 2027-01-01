@@ -1,3 +1,10 @@
+#include "game/bowser_mode.h"
+#include "game/board/ally.h"
+#include "game/board/itemdx.h"
+#include "game/board/orb.h"
+#include "game/board/item3.h"
+#include "game/board/item2.h"
+#include "game/board/mp3board.h"
 #include "types.h"
 #include "game/board/player.h"
 
@@ -24,6 +31,8 @@
 #include "ext_math.h"
 #include <stdlib.h>
 #include <string.h>
+
+void BoardItemPlayerRestore(s32 player, s32 item); /* item.h hides it from MWCC */
 
 static void InitJunction(s32, s32, f32);
 static void UpdateJunctionGfx(omObjData *);
@@ -187,7 +196,9 @@ static s32 boardSparkSfxTblAlt[] = {
     0x2E3,
 };
 
-static omObjData *megaSquishObj[4] = {NULL, NULL, NULL, NULL};
+static OMOBJ *megaSquishObj[4] = { NULL, NULL, NULL, NULL };
+static float playerRideLift[4];
+static s16 playerRideMot[4] = { -1, -1, -1, -1 };
 
 static s32 megaSquishSfxTbl[] = {
     0x128,
@@ -213,14 +224,36 @@ void BoardItemPrevSet(s32 type)
 s32 BoardPlayerGetCharMess(s32 player)
 {
     s32 charMess[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    s32 charNo;
 
-    return charMess[GWPlayer[player].character];
+    if (player < 0 || player >= 4) {
+        return 0;
+    }
+    charNo = GWPlayer[player].character;
+    if (charNo < 0 || charNo >= 8) {
+        return 0;
+    }
+    return charMess[charNo];
 }
 
 char *BoardPlayerGetCharName(s32 player)
 {
     char *charNames[8] = { "Mario", "Luigi", "Peach", "Yoshi", "Wario", "Donky", "Daisy", "Waluigi" };
-    return charNames[GWPlayer[player].character];
+    s32 charNo;
+    char *guestName;
+
+    if (player < 0 || player >= 4) {
+        return charNames[0];
+    }
+    charNo = GWPlayer[player].character;
+    if (charNo < 0 || charNo >= 8) {
+        return charNames[0];
+    }
+    guestName = CharGuestNameGet((s16)charNo);
+    if (guestName != NULL) {
+        return guestName;
+    }
+    return charNames[charNo];
 }
 
 s32 BoardPlayerIsAllCom(void)
@@ -295,6 +328,8 @@ void BoardPlayerModelInit(void)
         postTurnHook[var_r31] = 0;
         motDoneF[var_r31] = 0;
         diceJumpObj[var_r31] = 0;
+        playerRideLift[var_r31] = 0.0f;
+        playerRideMot[var_r31] = -1;
         temp_r27 = BoardPlayerGet(var_r31);
         temp_r29 = GWPlayerCfg[var_r31].character;
         temp_r27->player_idx = var_r31;
@@ -350,6 +385,8 @@ void BoardPlayerModelKill(void)
             HuMemDirectFree(playerMatCopy[i]);
             playerMatCopy[i] = 0;
         }
+        playerRideLift[i] = 0.0f;
+        playerRideMot[i] = -1;
         BoardBowserSuitKill(i);
     }
 }
@@ -387,7 +424,9 @@ s32 BoardPlayerItemAdd(s32 arg0, s32 arg1)
 
     var_r29 = -1;
     var_r30 = BoardPlayerGet(arg0);
-    for (var_r31 = 0; var_r31 < ARRAY_COUNT(GWPlayer[arg0].items); var_r31++) {
+    arg1 = OrbItemConvert(arg1); /* MP7 items: every MP4 item handed out becomes an orb, the Bowser Suit stays (orb.c) */
+    /* MP2 items: one item at a time; MP1 items: none (item2.c) */
+    for (var_r31 = 0; var_r31 < BoardItemSlotMax(); var_r31++) {
         if (GWPlayer[arg0].items[var_r31] == BOARD_ITEM_NONE) {
             HuAudFXPlay(0x360);
             var_r30->items[var_r31] = arg1;
@@ -503,27 +542,58 @@ void BoardPlayerMtxSet(s32 arg0, Mtx *arg1)
     BoardModelMtxSet(BoardPlayerModelGet(arg0), arg1);
 }
 
+/* v17z267 (Kyle 12-13, Pyramid Park: heroes sit on the Chain Chomp they pay to ride, as MP7 w03Dll
+ * fn_01004900): while a hero rides something, his model is drawn 'lift' above the place the board code
+ * moves him to, and his walk keeps the ride's motion instead of the run and idle. Every position the board
+ * code sets or reads stays the one on the ground, so steps, events and the camera need no change. */
+
+static float PlayerRideLiftGet(s32 player)
+{
+    return (player >= 0 && player < 4) ? playerRideLift[player] : 0.0f;
+}
+
+static s32 PlayerRideMotGet(s32 player)
+{
+    return (player >= 0 && player < 4) ? playerRideMot[player] : -1;
+}
+
 void BoardPlayerPosSetV(s32 arg0, Vec *arg1)
 {
-    BoardModelPosSetV(BoardPlayerModelGet(arg0), arg1);
+    BoardModelPosSet(BoardPlayerModelGet(arg0), arg1->x, arg1->y + PlayerRideLiftGet(arg0), arg1->z);
 
     if (GWPlayer[arg0].bowser_suit != 0) {
-        BoardModelPosSetV(suitMdl, arg1);
+        BoardModelPosSet(suitMdl, arg1->x, arg1->y + PlayerRideLiftGet(arg0), arg1->z);
     }
 }
 
 void BoardPlayerPosSet(s32 arg0, f32 arg8, f32 arg9, f32 argA)
 {
-    BoardModelPosSet(BoardPlayerModelGet(arg0), arg8, arg9, argA);
+    BoardModelPosSet(BoardPlayerModelGet(arg0), arg8, arg9 + PlayerRideLiftGet(arg0), argA);
 
     if (GWPlayer[arg0].bowser_suit != 0) {
-        BoardModelPosSet(suitMdl, arg8, arg9, argA);
+        BoardModelPosSet(suitMdl, arg8, arg9 + PlayerRideLiftGet(arg0), argA);
     }
 }
 
 void BoardPlayerPosGet(s32 arg0, Vec *arg1)
 {
     BoardModelPosGet(BoardPlayerModelGet(arg0), arg1);
+    arg1->y -= PlayerRideLiftGet(arg0);
+}
+
+/* v17z267: mot = the hero's motion while he rides (from BoardPlayerMotionCreate), -1 when he gets off;
+   lift = how far above the ground he is drawn. Call it every frame to move him up and down. */
+void BoardPlayerRideSet(s32 player, s32 mot, float lift)
+{
+    Vec pos;
+
+    if (player < 0 || player >= 4) {
+        return;
+    }
+    BoardPlayerPosGet(player, &pos);
+    playerRideLift[player] = (mot < 0) ? 0.0f : lift;
+    playerRideMot[player] = mot;
+    BoardPlayerPosSetV(player, &pos);
 }
 
 void BoardPlayerRotSetV(s32 arg0, Vec *arg1)
@@ -828,6 +898,9 @@ void BoardPlayerTurnExec(s32 arg0)
         BoardCameraViewSet(2);
         omVibrate((s16)arg0, 0xC, 4, 2);
         BoardItemPrevSet(-1);
+        if (ItemDxOn()) {
+            ItemDxTurnStart(arg0); /* Mario Party 4 Deluxe: the key and Double Dip counts of a new turn */
+        }
         BoardYourTurnExec(arg0);
         megaDoubleDiceF = 0;
         SetPlayerSizeAuto(arg0);
@@ -839,13 +912,59 @@ void BoardPlayerTurnExec(s32 arg0)
         if (_CheckFlag(FLAG_ID_MAKE(1, 11)) != 0) {
             BoardTutorialHookExec(5, 0);
         }
+        if (Item1TurnSkipExec(arg0)) {
+            return; /* MP1 items: still sick from a Poisonous Mushroom, this turn is lost (item2.c) */
+        }
         BoardPlayerTurnRollExec(arg0);
     }
     else {
         BoardCameraViewSet(1);
         BoardCameraMotionWait();
     }
-    BoardPlayerTurnMoveExec(arg0);
+    /* MP3 items (item3use.c / item3gate.c): a Reverse Mushroom's move goes backwards; Skeleton Key gates */
+    Item3GateMoveStart(arg0);
+    if (Mp3MoveStartExec(arg0)) {
+        Mp3MoveSkipExec(arg0); /* Mario Party 3 board: the walk was stopped before the first step (Chilly Waters' ice) */
+    }
+    else if (Item3ReverseIs(arg0)) {
+        Item3ReverseMoveExec(arg0);
+    }
+    else if (ItemDxReverseIs(arg0)) {
+        /* Mario Party 4 Deluxe's Reverse Mushroom (itemdxuse.c, #158) */
+        if (!ItemDxReverseMoveExec(arg0)) {
+            BoardPlayerTurnMoveExec(arg0);
+        }
+    }
+    else {
+        BoardPlayerTurnMoveExec(arg0);
+    }
+    Item3GateMoveEnd();
+    while (Item1AgainTake(arg0)) {
+        /* MP1 items: a Mushroom from the Mushroom Space's block, hit the Dice Block again and move on (item2.c) */
+        BoardCameraViewSet(2);
+        BoardCameraMotionWait();
+        BoardItemPrevSet(-1);
+        BoardPlayerTurnRollExec(arg0);
+        Item3GateMoveStart(arg0);
+        BoardPlayerTurnMoveExec(arg0);
+        Item3GateMoveEnd();
+    }
+    while (Mp3AgainTake(arg0)) {
+        /* Mario Party 3 (Woody Woods' move fruit, overlay w04 / 10C230.c label654): roll the Dice Block again right
+           away, no items this time (GwSystem+0x50), then the board's move start and the walk */
+        BoardCameraViewSet(2);
+        BoardCameraMotionWait();
+        _SetFlag(FLAG_ID_MAKE(1, 9));
+        BoardPlayerTurnRollExec(arg0);
+        Item3GateMoveStart(arg0);
+        if (Mp3MoveStartExec(arg0)) {
+            Mp3MoveSkipExec(arg0);
+        }
+        else {
+            BoardPlayerTurnMoveExec(arg0);
+        }
+        Item3GateMoveEnd();
+    }
 }
 
 void BoardPlayerTurnRollExec(s32 arg0)
@@ -864,9 +983,16 @@ void BoardPlayerTurnRollExec(s32 arg0)
                 BoardCameraTargetPlayerSet(arg0);
                 BoardCameraMotionWait();
                 BoardItemPrevSet(BoardItemUseExec(arg0));
+                if (GWBoardCustomIsSMP() && BoardItemPrevGet() != -1 && (u8)GWPlayer[arg0].unk_2E[1] < 255) {
+                    GWPlayer[arg0].unk_2E[1]++; /* Super Mario Party boards: items used, for the Item Bonus */
+                }
                 if (BoardItemPrevGet() == 0xC) {
                     _SetFlag(0x10016);
+#ifdef TARGET_PC
+                    BowserHook_SpaceLand(arg0, GWPlayer[arg0].space_curr);
+#else
                     BoardSpaceLandExec(arg0, GWPlayer[arg0].space_curr);
+#endif
                     BoardCameraMoveSet(1);
                     BoardCameraViewSet(2);
                     _ClearFlag(0x10016);
@@ -884,6 +1010,8 @@ void BoardPlayerTurnRollExec(s32 arg0)
         }
     } while (temp_r30 <= 0);
 }
+
+void (*boardMoveStartHook)(s32 player) = NULL; /* game/board/mp6hook.h (Super Mario Party boards) */
 
 void BoardPlayerTurnMoveExec(s32 arg0)
 {
@@ -906,6 +1034,9 @@ void BoardPlayerTurnMoveExec(s32 arg0)
             BoardCameraTargetModelSet(suitMdl);
             BoardCameraOffsetSet(0.0f, 100.0f, 0.0f);
         }
+        if (boardMoveStartHook != NULL) {
+            boardMoveStartHook(arg0);
+        }
     }
     else {
         var_r29 = 0;
@@ -926,10 +1057,25 @@ void BoardPlayerTurnMoveExec(s32 arg0)
         else if (DoDebugMove(arg0, &sp8) != 0) {
             break;
         }
+        sp8 = Mp3PickExec(arg0, sp8); /* MP1 thread 12-20: a picture board may change the way taken (mp3board.c) */
+        if (sp8 <= 0 || BoardSpaceGet(0, sp8) == NULL) {
+            /* v17z391: the space has no way on (Castaway Bay crash 12-17, BoardSpaceWalkExec on space 0): stop here */
+            BoardSpace *cur = BoardSpaceGet(0, GWPlayer[arg0].space_curr);
+
+            OSReport("player %d: space %d has no way on (%d links, flag %08x), the walk ends here\n", arg0,
+                GWPlayer[arg0].space_curr, cur ? cur->link_cnt : -1, cur ? cur->flag : 0);
+            sp8 = GWPlayer[arg0].space_curr;
+            break;
+        }
 
         GWPlayer[arg0].space_next = sp8;
         StopJunctionPlayer(0);
-        if (MegaPlayerPassFunc(arg0, sp8) == 0) {
+#ifdef TARGET_PC
+        bowserMegaPassOrig = MegaPlayerPassFunc;
+        if (!Mp3StepExec(arg0, sp8) && BowserHook_MegaPass(arg0, sp8) == 0) {
+#else
+        if (!Mp3StepExec(arg0, sp8) && MegaPlayerPassFunc(arg0, sp8) == 0) {
+#endif
             BoardPauseDisableSet(0);
             BoardPlayerMoveTo(arg0, sp8);
             BoardPauseDisableSet(1);
@@ -941,8 +1087,17 @@ void BoardPlayerTurnMoveExec(s32 arg0)
             var_r29 = 0;
         }
         DoSparkSpace(arg0, 0);
+#ifdef TARGET_PC
+        if (BowserHook_WalkEvent() != 0) {
+#else
         if (BoardSpaceWalkEventExec() != 0) {
+#endif
             continue;
+        }
+        if (GWBoardCustomIsMP5()) {
+            /* MP5 boards (Sweet / Future Dream threads 12-21): a walk-post hook may move the player on; MP5 then
+               runs the space events and counts the step on the space the player ended up on */
+            sp8 = GWPlayer[arg0].space_curr;
         }
         if (BoardSpaceWalkExec(arg0, sp8) != 0) {
             continue;
@@ -981,7 +1136,11 @@ void BoardPlayerTurnMoveExec(s32 arg0)
         BoardTutorialHookExec(8, 0);
     }
     BoardSpaceBlockExec(arg0, sp8);
+#ifdef TARGET_PC
+    BowserHook_SpaceLand(arg0, sp8);
+#else
     BoardSpaceLandExec(arg0, sp8);
+#endif
     _SetFlag(FLAG_ID_MAKE(1, 14));
     if (GWSystem.bowser_event != 1) {
         BoardCameraViewSet(2);
@@ -1090,7 +1249,7 @@ static inline s32 GetLinkCount(s32 playerIdx, s32 boardIdx)
     linkCount = boardSpaceLink->link_cnt;
     for (i = 0; i < boardSpaceLink->link_cnt; i++) {
         boardSpaceFlag = BoardSpaceGet(0, boardSpaceLink->link[i]);
-        if (((boardSpaceFlag->flag & 0x20000000) != 0 && (BoardPlayerSizeGet(playerIdx) != 1)) || ((boardSpaceFlag->flag & 0x02000000) != 0)
+        if (((boardSpaceFlag->flag & 0x20000000) != 0 && (BoardPlayerSizeGet(playerIdx) != 1) && !ItemDxPipeOpen(playerIdx)) || ((boardSpaceFlag->flag & 0x02000000) != 0)
             || ((boardSpaceFlag->flag & 0x04000000) != 0) || ((boardSpaceFlag->flag & BoardJunctionMaskGet()) != 0)) {
 
             linkCount--;
@@ -1130,7 +1289,7 @@ static void InitJunction(s32 arg0, s32 arg1, f32 arg8)
         if (sp38 > 1) {
             var_r28 = omAddObjEx(boardObjMan, 0x100, 0, 0, -1, UpdateJunctionGfx);
             junctionObj = var_r28;
-            temp_r29 = OM_GET_WORK_PTR(var_r28, bitcopy);
+            temp_r29 = omObjGetWork(var_r28, bitcopy);
             temp_r29->field00_bit0 = 0;
             temp_r29->field00_bit7 = 0;
             temp_r29->field00_bit1 = arg0;
@@ -1208,7 +1367,7 @@ static void UpdateJunctionGfx(omObjData *arg0)
     s32 var_r28;
     bitcopy *temp_r30;
 
-    temp_r30 = OM_GET_WORK_PTR(arg0, bitcopy);
+    temp_r30 = omObjGetWork(arg0, bitcopy);
     if ((temp_r30->field00_bit0 != 0) || (BoardIsKill() != 0)) {
         for (var_r28 = 0; var_r28 < temp_r30->field00_bit3; var_r28++) {
             BoardModelKill(temp_r30->unk_06[var_r28]);
@@ -1240,7 +1399,7 @@ static void StopJunctionPlayer(s32 arg0)
     bitcopy *temp_r31;
 
     if (junctionObj != 0) {
-        temp_r31 = OM_GET_WORK_PTR(junctionObj, bitcopy);
+        temp_r31 = omObjGetWork(junctionObj, bitcopy);
         temp_r31->field00_bit7 = 1;
         temp_r31->unk_01 = 0;
         if (arg0 != 0) {
@@ -1259,7 +1418,7 @@ static void RestoreJunction(f32 arg8, s32 arg0)
     bitcopy *temp_r31;
 
     if (junctionObj != 0) {
-        temp_r31 = OM_GET_WORK_PTR(junctionObj, bitcopy);
+        temp_r31 = omObjGetWork(junctionObj, bitcopy);
         if (temp_r31->unk_01 == 0) {
             arg8 = 90.0f * (((90.0f + arg8) - 1.0f) / 90.0f);
 
@@ -1350,7 +1509,7 @@ static s32 DoDebugMove(s32 arg0, s16 *arg1)
 
         for (var_r22 = 0, var_r29 = var_r22; var_r29 < var_r23->link_cnt; var_r29++) {
             if ((BoardSpaceFlagGet(0, var_r23->link[var_r29]) & 0x06000000) == 0) {
-                if ((BoardSpaceFlagGet(0, var_r23->link[var_r29]) & 0x20000000) == 0 || (BoardPlayerSizeGet(arg0) == 1)) {
+                if ((BoardSpaceFlagGet(0, var_r23->link[var_r29]) & 0x20000000) == 0 || (BoardPlayerSizeGet(arg0) == 1) || ItemDxPipeOpen(arg0)) {
                     spAC[var_r22++] = var_r23->link[var_r29];
                 }
             }
@@ -1463,7 +1622,7 @@ static inline f32 JunctionArrowRotGetCurr(void)
         return 0.0f;
     }
     else {
-        juncObj = OM_GET_WORK_PTR(junctionObj, bitcopy);
+        juncObj = omObjGetWork(junctionObj, bitcopy);
         OSs16tof32(&(junctionArrowRot[juncObj->field00_bit5]), &ret);
         return ret;
     }
@@ -1478,7 +1637,7 @@ static inline s32 CheckArrowRot(float value)
         return 0;
     }
     else {
-        sp5C = OM_GET_WORK_PTR(junctionObj, bitcopy);
+        sp5C = omObjGetWork(junctionObj, bitcopy);
         OSf32tos16(&value, &spE);
         if (spE > 0x15E) {
             spE = 0;
@@ -1490,6 +1649,19 @@ static inline s32 CheckArrowRot(float value)
         }
         return 0;
     }
+}
+
+/* Deep Bloober Sea (MP3 board, w01Dll mp3dbs.c): a walk event asks for the way on itself, with the fork's own
+   arrows and CPU choice, before its event goes on (MP3 func_80115FEC inside func_80118480); -1 = none picked */
+s32 BoardPlayerJunctionPick(s32 player)
+{
+    s16 next = -1;
+
+    if (ExecJunction(player, &next) != 0) {
+        return -1;
+    }
+    StopJunctionPlayer(0);
+    return next;
 }
 
 static s32 ExecJunction(s32 arg0, s16 *arg1)
@@ -1512,6 +1684,7 @@ static s32 ExecJunction(s32 arg0, s16 *arg1)
     f32 var_f29;
     f32 var_f28;
 
+    ItemDxJunctionKey(arg0); /* Deluxe items: a Skeleton Key opens the Mini-Pipe beside this space */
     sp8C = -1;
     memset(spE4, 0, 40);
     memset(spD0, 0, 20);
@@ -1523,7 +1696,7 @@ static s32 ExecJunction(s32 arg0, s16 *arg1)
 
     for (var_r28 = var_r21 = 0; var_r28 < var_r22->link_cnt; var_r28++) {
         if ((BoardSpaceFlagGet(0, var_r22->link[var_r28]) & 0x06000000) == 0) {
-            if ((BoardSpaceFlagGet(0, var_r22->link[var_r28]) & 0x20000000) == 0 || (BoardPlayerSizeGet(arg0) == 1)) {
+            if ((BoardSpaceFlagGet(0, var_r22->link[var_r28]) & 0x20000000) == 0 || (BoardPlayerSizeGet(arg0) == 1) || ItemDxPipeOpen(arg0)) {
                 spD0[var_r21++] = var_r22->link[var_r28];
             }
         }
@@ -1663,7 +1836,7 @@ void BoardPlayerMoveTo(s32 arg0, s32 arg1)
     Vec sp18;
     Vec spC;
 
-    BoardModelPosGet(BoardPlayerModelGet(arg0), &sp18);
+    BoardPlayerPosGet(arg0, &sp18); /* v17z267: the ground position, also while riding */
     BoardSpacePosGet(0, arg1, &spC);
     BoardPlayerPosLerpStart(arg0, &sp18, &spC, 0x19);
     while (GWPlayer[arg0].moving != 0) {
@@ -1689,7 +1862,7 @@ void BoardPlayerMoveToAsync(s32 arg0, s32 arg1)
     Vec sp18;
     Vec spC;
 
-    BoardModelPosGet(BoardPlayerModelGet(arg0), &sp18);
+    BoardPlayerPosGet(arg0, &sp18); /* v17z267: the ground position, also while riding */
     BoardSpacePosGet(0, arg1, &spC);
     BoardPlayerPosLerpStart(arg0, &sp18, &spC, 0x19);
 }
@@ -1722,7 +1895,10 @@ void BoardPlayerPosLerpStart(s32 arg0, Vec *arg1, Vec *arg2, s16 arg3)
         }
         temp_r21 = BoardPlayerGet(arg0);
 
-        if (playerMot[temp_r21->player_idx] != 3) {
+        if (PlayerRideMotGet(arg0) >= 0) {
+            /* v17z267: a rider keeps sitting */
+        }
+        else if (playerMot[temp_r21->player_idx] != 3) {
             var_r25 = BoardModelMotionShiftSet(BoardPlayerModelGet(arg0), 3, 0.0f, 4.0f, HU3D_MOTATTR_LOOP);
             if (var_r25 == 0) {
                 playerMot[temp_r21->player_idx] = 3;
@@ -1764,6 +1940,7 @@ void BoardPlayerPosLerpStart(s32 arg0, Vec *arg1, Vec *arg2, s16 arg3)
         temp_r3->work[0] = arg0;
         *(f32 *)(&temp_r3->work[1]) = var_f27;
         temp_r3->work[2] = arg3;
+        BoardPlayerPosSetV(arg0, arg1); /* v17z267: with a rider's lift */
         GWPlayer[arg0].moving = 1;
     }
 }
@@ -1847,8 +2024,8 @@ void BoardPlayerDiceJumpStart(s32 arg0)
         }
     }
     diceJumpObj[arg0] = omAddObjEx(boardObjMan, 0x100, 0, 0, -1, DiceJumpFunc);
-    BoardModelPosGet(BoardPlayerModelGet(arg0), &sp8);
-    temp_r31 = OM_GET_WORK_PTR(diceJumpObj[arg0], bitcopy2);
+    BoardPlayerPosGet(arg0, &sp8); /* v17z267: the ground, also while riding */
+    temp_r31 = omObjGetWork(diceJumpObj[arg0], bitcopy2);
     temp_r31->field00_bit0 = 0;
     temp_r31->field00_bit1 = arg0;
     temp_r31->unk_04 = 0;
@@ -1863,7 +2040,7 @@ s32 BoardPlayerDiceJumpCheck(s32 arg0)
     if (!diceJumpObj[arg0]) {
         return 0;
     }
-    if (OM_GET_WORK_PTR(diceJumpObj[arg0], bitcopy2)->unk_04 == 0) {
+    if (omObjGetWork(diceJumpObj[arg0], bitcopy2)->unk_04 == 0) {
         return 0;
     }
     return 1;
@@ -1876,7 +2053,7 @@ static void DiceJumpFunc(omObjData *arg0)
     bitcopy2 *temp_r31;
     s16 var_r28;
 
-    temp_r31 = OM_GET_WORK_PTR(arg0, bitcopy2);
+    temp_r31 = omObjGetWork(arg0, bitcopy2);
     if ((temp_r31->field00_bit0 != 0) || (BoardIsKill() != 0)) {
         GWPlayer[temp_r31->field00_bit1].jump = 0;
         BoardPlayerIdleSet(temp_r31->field00_bit1);
@@ -1886,6 +2063,12 @@ static void DiceJumpFunc(omObjData *arg0)
     }
 
     if (BoardPlayerMotionEndCheck(temp_r31->field00_bit1)) {
+        if (temp_r31->field00_bit3 == 0) {
+            /* Guarantee BoardPlayerDiceJumpCheck sees the hit signal once even if the motion ended early. */
+            temp_r31->unk_04 = 1;
+            temp_r31->field00_bit3 = 1;
+            return;
+        }
         temp_r31->field00_bit0 = 1;
         return;
     }
@@ -1922,6 +2105,13 @@ static void DiceJumpFunc(omObjData *arg0)
 
 void BoardPlayerIdleSet(s32 arg0)
 {
+    if (PlayerRideMotGet(arg0) >= 0) {
+        /* v17z267: a rider stays seated until BoardPlayerRideSet(player, -1, 0). v17z325: back to the seated
+           move, so playerMot is no longer the dice jump (11) and BoardPlayerDiceJumpStart starts the jump
+           again for the 2nd and 3rd Dice Block of a Chain Chomp ride (it stood still = soft lock) */
+        BoardPlayerMotionShiftSet(arg0, PlayerRideMotGet(arg0), 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+        return;
+    }
     if (GWPlayer[arg0].bowser_suit) {
         BoardBowserSuitMotionSetWait();
         BoardBowserSuitPlayerModelKill();
@@ -1950,7 +2140,7 @@ void BoardPlayerMotBlendSet(s32 arg0, s16 arg1, s16 arg2)
     var_r20 = 0;
     if (motDoneF[arg0] != 0) {
         temp_r3 = motDoneF[arg0];
-        temp_r26 = OM_GET_WORK_PTR(temp_r3, bitcopy2);
+        temp_r26 = omObjGetWork(temp_r3, bitcopy2);
         temp_r26->field00_bit0 = 1;
 
         for (var_r19 = 0; var_r19 < 180U; var_r19++) {
@@ -1962,7 +2152,7 @@ void BoardPlayerMotBlendSet(s32 arg0, s16 arg1, s16 arg2)
     if (arg2 > 0) {
         var_r18 = GWPlayer[arg0].character;
         temp_r3 = omAddObjEx(boardObjMan, 0x100, 0, 0, -1, ExecMotBlend);
-        temp_r26 = OM_GET_WORK_PTR(temp_r3, bitcopy2);
+        temp_r26 = omObjGetWork(temp_r3, bitcopy2);
         temp_r26->field00_bit0 = 0;
         temp_r26->unk_02 = arg2;
         temp_r26->unk_01 = arg0;
@@ -2023,7 +2213,7 @@ static void ExecMotBlend(omObjData *arg0)
     f32 var_f27;
     bitcopy2 *temp_r30;
 
-    temp_r30 = OM_GET_WORK_PTR(arg0, bitcopy2);
+    temp_r30 = omObjGetWork(arg0, bitcopy2);
     if ((temp_r30->field00_bit0 != 0) || (BoardIsKill() != 0)) {
         if (temp_r30->unk_04h > 0) {
             BoardPlayerMotionKill(temp_r30->unk_01, temp_r30->unk_04h);
@@ -2084,7 +2274,7 @@ void BoardRollCreate(s32 arg0, s32 arg1)
     bitcopy3 *temp_r31;
 
     temp_r3 = omAddObjEx(boardObjMan, 0x105, 0, 0, -1, &UpdateRoll);
-    temp_r31 = OM_GET_WORK_PTR(temp_r3, bitcopy3);
+    temp_r31 = omObjGetWork(temp_r3, bitcopy3);
     temp_r31->field00_bit0 = 0;
     temp_r31->field00_bit1 = 1;
     temp_r31->unk_01 = 0;
@@ -2111,7 +2301,7 @@ void BoardRollUpdateSet(s32 arg0)
     bitcopy3 *temp_r31;
 
     if (rollObj != 0) {
-        temp_r31 = OM_GET_WORK_PTR(rollObj, bitcopy3);
+        temp_r31 = omObjGetWork(rollObj, bitcopy3);
         temp_r31->field00_bit0 = 1;
     }
 }
@@ -2122,7 +2312,7 @@ void BoardRollDispSet(s32 arg0)
     bitcopy3 *temp_r31;
 
     if (rollObj != 0) {
-        temp_r31 = OM_GET_WORK_PTR(rollObj, bitcopy3);
+        temp_r31 = omObjGetWork(rollObj, bitcopy3);
 
         for (var_r30 = 0; var_r30 < 2; var_r30++) {
             if (arg0 != 0) {
@@ -2152,7 +2342,7 @@ static void UpdateRollSprite(omObjData *arg0)
     s32 temp_r29;
     bitcopy3 *temp_r31;
 
-    temp_r31 = OM_GET_WORK_PTR(arg0, bitcopy3);
+    temp_r31 = omObjGetWork(arg0, bitcopy3);
     temp_r29 = GWPlayer[temp_r31->unk_02].roll;
     if (temp_r29 != 0) {
         sp14[0] = temp_r29 % 10;
@@ -2186,7 +2376,7 @@ static void UpdateRoll(omObjData *arg0)
     f32 var_f30;
     bitcopy3 *temp_r30;
 
-    temp_r30 = OM_GET_WORK_PTR(rollObj, bitcopy3);
+    temp_r30 = omObjGetWork(rollObj, bitcopy3);
     if ((temp_r30->field00_bit0 != 0) || (BoardIsKill() != 0)) {
         if (temp_r30->unk_04 != -1) {
             HuSprGrpKill(temp_r30->unk_04);
@@ -2296,7 +2486,7 @@ void BoardPlayerMoveAwayStart(s32 arg0, s32 arg1, s32 arg2)
     }
     if (arg2 == 0) {
         moveAwayObj = omAddObjEx(boardObjMan, 0x100, 0U, 0U, -1, &MoveAwayObjFunc);
-        temp_r25 = OM_GET_WORK_PTR(moveAwayObj, bitcopy3);
+        temp_r25 = omObjGetWork(moveAwayObj, bitcopy3);
         temp_r25->field00_bit0 = 0;
     }
 }
@@ -2311,7 +2501,7 @@ static void MoveAwayObjFunc(omObjData *arg0)
     s32 var_r31;
     bitcopy3 *temp_r30;
 
-    temp_r30 = OM_GET_WORK_PTR(arg0, bitcopy3);
+    temp_r30 = omObjGetWork(arg0, bitcopy3);
     if ((temp_r30->field00_bit0 != 0) || (BoardIsKill() != 0)) {
         moveAwayObj = NULL;
         omDelObjEx(HuPrcCurrentGet(), arg0);
@@ -2341,13 +2531,32 @@ void BoardBowserSuitInit(s32 arg0)
     temp_r27 = GWPlayer[arg0].character;
     temp = BoardDataDirReadAsync(0x40000);
     BoardDataAsyncWait(temp);
-    suitMdl = BoardModelCreate(0x40018, NULL, 0);
+    /* v17z425 (Kyle 2026-12-20: "n64 models when using the bowser suit should use the n64 bowser suit with the
+     * correct head model for the character"): a character in an N64 body wears MP3's Bowser on the Suit's own
+     * skeleton. It is BKOOPASUIT number 0x40 + character, which only that body's art archive answers
+     * (n64-skins tools/mkn64suit.py); without it the Suit is MP4's. The N64 head comes the same way as a
+     * guest's (files 3n..3n+2 answered from the art archive) and is held in its pose like a guest's. */
+    if (CharSkinGet(temp_r27) != 0 && HuDataRedirectHas(DATA_MAKE_NUM(DATADIR_BKOOPASUIT, 0x40) + temp_r27)) {
+        suitMdl = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BKOOPASUIT, 0x40) + temp_r27, NULL, 0);
+        OSReport("n64 skin: character %d wears the N64 Bowser Suit\n", temp_r27);
+    } else {
+        suitMdl = BoardModelCreate(0x40018, NULL, 0);
+    }
     BoardModelScaleSet(suitMdl, 1.2f, 1.2f, 1.2f);
     suitPlayerMdl = BoardModelCreate(bowserSuitCharMdlTbl[temp_r27], NULL, 0);
+    if (suitPlayerMdl != -1 && (CharGuestGet(temp_r27) != CHAR_GUEST_NONE
+        || (CharSkinGet(temp_r27) != 0 && HuDataRedirectHas(bowserSuitCharMdlTbl[temp_r27])))) {
+        /* v17z210: a guest's head is its whole model with only the head drawn; it must be held in
+         * its pose (the motion after the head model, same file item.c makes first) or it sits in
+         * the bind pose. BoardBowserSuitPlayerModelKill holds this same motion 1. */
+        BoardModelMotionCreate(suitPlayerMdl, bowserSuitCharMdlTbl[temp_r27] + 1);
+        BoardModelMotionStart(suitPlayerMdl, 1, 0);
+        BoardModelMotionSpeedSet(suitPlayerMdl, 0.0f);
+    }
     GWPlayer[arg0].bowser_suit = 1;
     temp_r3 = omAddObjEx(boardObjMan, 0x100, 0U, 0U, -1, &UpdateBowserSuit);
     bowserSuitObj = temp_r3;
-    temp_r31 = OM_GET_WORK_PTR(temp_r3, bitcopy3);
+    temp_r31 = omObjGetWork(temp_r3, bitcopy3);
     temp_r31->field00_bit0 = 0;
     temp_r31->unk_01 = arg0;
     temp_r31->unk_02 = 0;
@@ -2358,7 +2567,7 @@ void BoardBowserSuitInit(s32 arg0)
 void BoardBowserSuitKill(s32 arg0)
 {
     if (bowserSuitObj != 0) {
-        OM_GET_WORK_PTR(bowserSuitObj, bitcopy3)->field00_bit0 = 1;
+        omObjGetWork(bowserSuitObj, bitcopy3)->field00_bit0 = 1;
     }
     GWPlayer[arg0].bowser_suit = 0;
     BoardModelVoiceEnableSet(BoardPlayerModelGet(arg0), 3, 1);
@@ -2435,7 +2644,7 @@ static void UpdateBowserSuit(omObjData *arg0)
     s16 temp_r30;
     bitcopy3 *temp_r31;
 
-    temp_r31 = OM_GET_WORK_PTR(arg0, bitcopy3);
+    temp_r31 = omObjGetWork(arg0, bitcopy3);
     if ((temp_r31->field00_bit0 != 0) || (BoardIsKill() != 0)) {
         bowserSuitObj = NULL;
         omDelObjEx(HuPrcCurrentGet(), arg0);
@@ -2619,6 +2828,10 @@ static s32 DoSparkSpace(s32 player, s32 pause_cam)
     BoardCameraTargetPlayerSet(sp30);
     BoardCameraMotionWait();
     BoardCameraMoveSet(1);
+    if (ItemDxOn() && GWPlayer[player].roll > 1) {
+        GWPlayer[player].roll = 1; /* Mario Party 4 Deluxe: whoever steps on a Sparky Sticker stops there */
+        BoardRollUpdateSet(player);
+    }
     BoardRollDispSet(1);
     return 1;
 }
@@ -2723,7 +2936,7 @@ typedef struct mega_squish_work {
 
 static void MegaSquishFunc(omObjData *object)
 {
-    MegaSquishWork *work = OM_GET_WORK_PTR(object, MegaSquishWork);
+    MegaSquishWork *work = omObjGetWork(object, MegaSquishWork);
     Vec pos;
     if (work->kill || BoardIsKill()) {
         if (work->coinchg != -1) {
@@ -2849,7 +3062,7 @@ static s32 MegaPlayerPassFunc(s32 player, s32 space)
             BoardPlayerPosGet(temp_r29, &spA0);
             temp_r23 = omAddObjEx(boardObjMan, 256, 0, 0, -1, MegaSquishFunc);
             megaSquishObj[temp_r29] = temp_r23;
-            temp_r31 = OM_GET_WORK_PTR(temp_r23, MegaSquishWork);
+            temp_r31 = omObjGetWork(temp_r23, MegaSquishWork);
             temp_r31->kill = 0;
             temp_r31->player = temp_r29;
             temp_r31->gain_player = player;
@@ -2907,7 +3120,7 @@ static s32 MegaPlayerPassFunc(s32 player, s32 space)
         if (spB8.y <= 200.0f + spC4.y && temp_r24) {
             for (temp_r27 = 0; temp_r27 < 4; temp_r27++) {
                 if (megaSquishObj[temp_r27]) {
-                    temp_r28 = OM_GET_WORK_PTR(megaSquishObj[temp_r27], MegaSquishWork);
+                    temp_r28 = omObjGetWork(megaSquishObj[temp_r27], MegaSquishWork);
                     if ((s16)space == GWPlayer[temp_r28->player].space_curr && temp_r28->state != 1) {
                         temp_r28->state = 1;
                     }
@@ -2958,7 +3171,7 @@ static s32 MegaExecJump(s32 player, s32 space)
             BoardPlayerPosGet(temp_r29, &spA0);
             temp_r23 = omAddObjEx(boardObjMan, 256, 0, 0, -1, MegaSquishFunc);
             megaSquishObj[temp_r29] = temp_r23;
-            temp_r31 = OM_GET_WORK_PTR(temp_r23, MegaSquishWork);
+            temp_r31 = omObjGetWork(temp_r23, MegaSquishWork);
             temp_r31->kill = 0;
             temp_r31->player = temp_r29;
             temp_r31->gain_player = player;
@@ -3017,7 +3230,7 @@ static s32 MegaExecJump(s32 player, s32 space)
         if (spB8.y <= 200.0f + spC4.y && temp_r25) {
             for (temp_r27 = 0; temp_r27 < 4; temp_r27++) {
                 if (megaSquishObj[temp_r27]) {
-                    temp_r28 = OM_GET_WORK_PTR(megaSquishObj[temp_r27], MegaSquishWork);
+                    temp_r28 = omObjGetWork(megaSquishObj[temp_r27], MegaSquishWork);
                     if ((s16)space == GWPlayer[temp_r28->player].space_curr && temp_r28->state != 1) {
                         temp_r28->state = 1;
                     }
@@ -3058,20 +3271,35 @@ void BoardPlayerCopyEyeMat(s32 arg0, s32 arg1)
     HSFDATA *hsfData;
     HSFMATERIAL *material;
     HU3DMODEL *model;
-    s16 modelId = BoardModelIDGet(BoardPlayerModelGet(arg0));
+    s16 modelId;
+    if (arg0 < 0 || arg0 >= 4) {
+        return;
+    }
+    modelId = BoardModelIDGet(BoardPlayerModelGet(arg0));
+    if (modelId < 0) {
+        return;
+    }
     model = &Hu3DData[modelId];
     hsfData = model->hsf;
+    if (hsfData == NULL || hsfData->material == NULL || hsfData->materialNum == 0 || playerMatCopy[arg0] == NULL) {
+        return;
+    }
     material = hsfData->material;
     var_r29 = playerMatCopy[arg0];
     if (arg1 != 0) {
-        temp_r28 = &eyeMatTbl[GWPlayer[arg0].character][0];
+        s32 charNo = GWPlayer[arg0].character;
+        if (charNo < 0 || charNo >= 8) {
+            charNo = 0;
+        }
+        temp_r28 = &eyeMatTbl[charNo][0];
         (void)temp_r28;
         for (var_r25 = 0; var_r25 < hsfData->materialNum; var_r25++, material++, var_r29++) {
             var_r24 = 1;
 
             for (var_r27 = 0; var_r27 < material->attrNum; var_r27++) {
                 temp_r26 = &hsfData->attribute[(s32)material->attr[var_r27]];
-                if ((strcmp(temp_r28[0], temp_r26->bitmap->name) == 0) || (strcmp(temp_r28[1], temp_r26->bitmap->name) == 0)) {
+                if (temp_r26->bitmap != NULL && temp_r26->bitmap->name != NULL
+                    && ((strcmp(temp_r28[0], temp_r26->bitmap->name) == 0) || (strcmp(temp_r28[1], temp_r26->bitmap->name) == 0))) {
                     var_r24 = 0;
                 }
             }
@@ -3102,10 +3330,22 @@ void BoardPlayerCopyMat(s32 arg0)
     void *temp_r3;
     HSFDATA *temp_r31;
 
+    if (arg0 < 0 || arg0 >= 4) {
+        return;
+    }
     modelID = BoardModelIDGet(BoardPlayerModelGet(arg0));
+    if (modelID < 0) {
+        return;
+    }
     model = &Hu3DData[modelID];
     temp_r31 = model->hsf;
-    temp_r3 = HuMemDirectMallocNum(HEAP_SYSTEM, temp_r31->materialNum * sizeof(HSFMATERIAL), MEMORY_DEFAULT_NUM);
-    memcpy(temp_r3, temp_r31->material, temp_r31->materialNum * sizeof(HSFMATERIAL));
+    if (temp_r31 == NULL || temp_r31->material == NULL || temp_r31->materialNum == 0) {
+        playerMatCopy[arg0] = NULL;
+        return;
+    }
+    temp_r3 = HuMemDirectMallocNum(HEAP_HEAP, temp_r31->materialNum * sizeof(HSFMATERIAL), HU_MEMNUM_OVL);
+    if (temp_r3 != NULL) {
+        memcpy(temp_r3, temp_r31->material, temp_r31->materialNum * sizeof(HSFMATERIAL));
+    }
     playerMatCopy[arg0] = temp_r3;
 }

@@ -5,8 +5,14 @@
 #include "game/board/item.h"
 #include "game/board/main.h"
 #include "game/board/model.h"
+#include "game/board/orb.h"
+#include "game/board/item5.h"
+#include "game/board/item3.h"
+#include "game/board/item2.h"
+#include "game/board/orbmp7.h"
 #include "game/board/player.h"
 #include "game/board/tutorial.h"
+#include "game/board/view.h"
 #include "game/chrman.h"
 #include "game/data.h"
 #include "game/disp.h"
@@ -19,6 +25,7 @@
 #include "game/process.h"
 #include "game/sprite.h"
 #include "game/window.h"
+#include "game/board/itemdx.h"
 
 #include "ext_math.h"
 #include <string.h>
@@ -83,7 +90,7 @@ typedef struct {
     s8 unk01;
     s8 unk02;
     s8 unk03;
-    Vec *unk04;
+    Vec* unk04;
 } UnkUiWork03;
 
 typedef struct {
@@ -93,52 +100,90 @@ typedef struct {
     s8 unk01;
     s8 unk02;
     s8 unk03;
-    UnkUiWindowStruct *unk04;
+    UnkUiWindowStruct* unk04;
 } UnkUiWork04;
 
 void BoardPlayerSparkSet(s32);
-void BoardBowserSuitMotionCreate(void);
-s16 BoardBowserSuitPlayerModelGet(void);
+void
+BoardBowserSuitMotionCreate(void);
+s16
+BoardBowserSuitPlayerModelGet(void);
 
-static void KillAllBoardStatus(void);
-static void CreateBoardStatusSprite(s32 arg0, UnkUiStatusStruct *arg1);
-static s32 UpdateBoardStatus(void);
-static void BoardStatusProc(void);
-static void MoveBoardStatus(s32 arg0);
-static void UpdateStatusItem(UnkUiStatusStruct *arg0, s32 arg1, s32 arg2);
-static void UpdatePicker(omObjData *arg0);
-static void UpdatePickerInput(UnkUiWork01 *arg0, omObjData *arg1);
-static void MovePicker(UnkUiWork01 *arg0, omObjData *arg1);
-static void UpdateComPickerButton(UnkUiWork01 *arg0, omObjData *arg1, s32 *arg2);
-static BOOL CheckPickerButton(UnkUiWork01 *arg0, omObjData *arg1, u32 arg2);
-static void UpdateYourTurn(omObjData *arg0);
-static void GrowYourTurn(UnkUiWork02 *arg0, omObjData *arg1);
-static void WaitYourTurn(UnkUiWork02 *arg0, omObjData *arg1);
-static void ShrinkYourTurn(UnkUiWork02 *arg0, omObjData *arg1);
-static void ItemUseTeamProc(s32 arg0);
-static void ItemUseProc(void);
-static void FinishItemUse(s16 arg0, s32 arg1);
-static void DestroyItemUse(void);
-static void TeamItemPosSet(s32 arg0, s32 arg1, Vec *arg2);
-static void ExecItemPick(void);
-static void UpdateItemPick(omObjData *arg0);
-static void MakeItemPickSpace(UnkUiWork03 *arg0);
-static void SetItemUIStatus(s32 arg0);
-static void ItemGetPos(s32 arg0, Vec *arg1);
-static void UpdateItemPickGfx(omObjData *arg0);
-static void UpdateItemPickup(omObjData *arg0);
-static BOOL CheckItemWindow(void);
-static void HideItemWindow(void);
-static void CreateItemWindow(s32 arg0, s32 arg1);
-static BOOL CheckItemWindowSlide(void);
-static void KillItemWindow(void);
-static void SetItemWindowCurr(s32 arg0);
-static void UpdateItemWindow(omObjData *arg0);
-static void CreatePickerWindow(UnkUiWork01 *arg0, s32 arg1);
-static void KillPickerWindow(UnkUiWork01 *arg0);
+static void
+KillAllBoardStatus(void);
+static void
+CreateBoardStatusSprite(s32 arg0, UnkUiStatusStruct* arg1);
+static s32
+UpdateBoardStatus(void);
+static void
+BoardStatusProc(void);
+static void
+MoveBoardStatus(s32 arg0);
+static void
+UpdateStatusItem(UnkUiStatusStruct* arg0, s32 arg1, s32 arg2);
+static void
+UpdatePicker(OMOBJ* arg0);
+static void
+UpdatePickerInput(UnkUiWork01* arg0, OMOBJ* arg1);
+static void
+MovePicker(UnkUiWork01* arg0, OMOBJ* arg1);
+static void
+UpdateComPickerButton(UnkUiWork01* arg0, OMOBJ* arg1, s32* arg2);
+static BOOL
+CheckPickerButton(UnkUiWork01* arg0, OMOBJ* arg1, u32 arg2);
+static void
+UpdateYourTurn(OMOBJ* arg0);
+static void
+GrowYourTurn(UnkUiWork02* arg0, OMOBJ* arg1);
+static void
+WaitYourTurn(UnkUiWork02* arg0, OMOBJ* arg1);
+static void
+ShrinkYourTurn(UnkUiWork02* arg0, OMOBJ* arg1);
+static void
+ItemUseTeamProc(s32 arg0);
+static void
+ItemUseProc(void);
+static void
+FinishItemUse(s16 arg0, s32 arg1);
+static void
+DestroyItemUse(void);
+static void
+TeamItemPosSet(s32 arg0, s32 arg1, Vec* arg2);
+static void
+ExecItemPick(void);
+static void
+UpdateItemPick(OMOBJ* arg0);
+static void
+MakeItemPickSpace(UnkUiWork03* arg0);
+static void
+SetItemUIStatus(s32 arg0);
+static void
+ItemGetPos(s32 arg0, Vec* arg1);
+static void
+UpdateItemPickGfx(OMOBJ* arg0);
+static void
+UpdateItemPickup(OMOBJ* arg0);
+static BOOL
+CheckItemWindow(void);
+static void
+HideItemWindow(void);
+static void
+CreateItemWindow(s32 arg0, s32 arg1);
+static BOOL
+CheckItemWindowSlide(void);
+static void
+KillItemWindow(void);
+static void
+SetItemWindowCurr(s32 arg0);
+static void
+UpdateItemWindow(OMOBJ* arg0);
+static void
+CreatePickerWindow(UnkUiWork01* arg0, s32 arg1);
+static void
+KillPickerWindow(UnkUiWork01* arg0);
 
 static s16 itemMdlId[4][ARRAY_COUNT(GWPlayer->items)];
-static Vec pickerPos[4];
+static Vec pickerPos[6];
 static Vec itemPosTemp[6];
 
 static s8 itemTeam;
@@ -154,84 +199,148 @@ static s8 itemUsed;
 static s8 teamItemPlayer;
 static s16 itemRandTbl[ARRAY_COUNT(GWPlayer->items)];
 static float itemPickupPos;
-static omObjData *itemPickObj;
-static Process *itemUseProc;
-static omObjData *yourTurnObj;
-static omObjData *pickerObj;
-static omObjData *itemWindowObj;
-static Process *statusProc;
+static OMOBJ* itemPickObj;
+static HUPROCESS* itemUseProc;
+static OMOBJ* yourTurnObj;
+static OMOBJ* pickerObj;
+static OMOBJ* itemWindowObj;
+static HUPROCESS* statusProc;
 
 static s16 itemPickupMdlId = -1;
 static s16 yourTurnSprGrp = -1;
 
 static UnkUiStatusStruct uiStatus[4] = { 0 };
 
-static s32 statusSprTbl[11] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x27), DATA_MAKE_NUM(DATADIR_BOARD, 0x26), DATA_MAKE_NUM(DATADIR_BOARD, 0x29),
-    DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x2D),
-    DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x2C) };
+static s32 statusSprTbl[11] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x27), DATA_MAKE_NUM(DATADIR_BOARD, 0x26), DATA_MAKE_NUM(DATADIR_BOARD, 0x29), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x2D), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x28), DATA_MAKE_NUM(DATADIR_BOARD, 0x2C) };
 
 static s16 statusSprPrioTbl[12] = { 0x05F0, 0x05E6, 0x05DC, 0x05D2, 0x05DC, 0x05DC, 0x05DC, 0x05DC, 0x05DC, 0x05DC, 0x05DC, 0x05DC };
 
 static float statusHideOfsTbl[4] = { -230.0f, 230.0f, -230.0f, 230.0f };
 
-static float statusPosTbl[4][2]
-    = { { 114.0f, 84.0f }, { HU_DISP_WIDTH - 114, 84.0f }, { 114.0f, HU_DISP_HEIGHT - 84 }, { HU_DISP_WIDTH - 114, HU_DISP_HEIGHT - 84 } };
+static float statusPosTbl[4][2] = { { 114.0f, 84.0f }, { HU_DISP_WIDTH - 114, 84.0f }, { 114.0f, HU_DISP_HEIGHT - 84 }, { HU_DISP_WIDTH - 114, HU_DISP_HEIGHT - 84 } };
 
 static u8 statusColTbl[4][4] = { { 0x80, 0x80, 0x80, 0x00 }, { 0x1A, 0x84, 0xFF, 0x00 }, { 0xFF, 0x1A, 0x2D, 0x00 }, { 0x0A, 0xB4, 0x3C, 0x00 } };
 
-static float statusSprPosTbl[17][2] = { { 0.0f, 0.0f }, { 0.0f, 0.0f }, { -68.0f, 0.0f }, { 80.0f, 14.0f }, { 64.0f, 14.0f }, { 48.0f, 14.0f },
-    { 26.0f, 14.0f }, { 80.0f, -12.0f }, { 64.0f, -12.0f }, { 48.0f, -12.0f }, { 26.0f, -12.0f }, { -16.0f, 0.0f }, { -18.0f, 32.0f },
-    { 24.0f, -34.0f }, { 48.0f, -34.0f }, { 72.0f, -34.0f }, { -32.0f, -16.0f } };
+static float statusSprPosTbl[17][2] = { { 0.0f, 0.0f }, { 0.0f, 0.0f }, { -68.0f, 0.0f }, { 80.0f, 14.0f }, { 64.0f, 14.0f }, { 48.0f, 14.0f }, { 26.0f, 14.0f }, { 80.0f, -12.0f }, { 64.0f, -12.0f }, { 48.0f, -12.0f }, { 26.0f, -12.0f }, { -16.0f, 0.0f }, { -18.0f, 32.0f }, { 24.0f, -34.0f }, { 48.0f, -34.0f }, { 72.0f, -34.0f }, { -32.0f, -16.0f } };
 
 static float statusItemPosTbl[6][2] = {
-    { -56.0f,   0.0f },
-    { -58.0f,  32.0f },
-    {  -2.0f,   4.0f }, //item 0 pos
-    {  34.0f,  -8.0f }, //item 1 pos
-    {  70.0f,   4.0f }, //item 2 pos
+    { -56.0f, 0.0f },
+    { -58.0f, 32.0f },
+    { -2.0f, 4.0f },  // item 0 pos
+    { 34.0f, -8.0f }, // item 1 pos
+    { 70.0f, 4.0f },  // item 2 pos
     { -56.0f, -16.0f }
 };
 
-static s32 itemMdlTbl[14] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x83), DATA_MAKE_NUM(DATADIR_BOARD, 0x84), DATA_MAKE_NUM(DATADIR_BOARD, 0x85),
-    DATA_MAKE_NUM(DATADIR_BOARD, 0x86), DATA_MAKE_NUM(DATADIR_BOARD, 0x87), DATA_MAKE_NUM(DATADIR_BOARD, 0x88), DATA_MAKE_NUM(DATADIR_BOARD, 0x89),
-    DATA_MAKE_NUM(DATADIR_BOARD, 0x8A), DATA_MAKE_NUM(DATADIR_BOARD, 0x8B), DATA_MAKE_NUM(DATADIR_BOARD, 0x8C), DATA_MAKE_NUM(DATADIR_BOARD, 0x8D),
-    DATA_MAKE_NUM(DATADIR_BOARD, 0x8E), DATA_MAKE_NUM(DATADIR_BOARD, 0x8F), DATA_MAKE_NUM(DATADIR_BOARD, 0x90) };
+static s32 itemMdlTbl[14] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x83), DATA_MAKE_NUM(DATADIR_BOARD, 0x84), DATA_MAKE_NUM(DATADIR_BOARD, 0x85), DATA_MAKE_NUM(DATADIR_BOARD, 0x86), DATA_MAKE_NUM(DATADIR_BOARD, 0x87), DATA_MAKE_NUM(DATADIR_BOARD, 0x88), DATA_MAKE_NUM(DATADIR_BOARD, 0x89), DATA_MAKE_NUM(DATADIR_BOARD, 0x8A), DATA_MAKE_NUM(DATADIR_BOARD, 0x8B), DATA_MAKE_NUM(DATADIR_BOARD, 0x8C), DATA_MAKE_NUM(DATADIR_BOARD, 0x8D), DATA_MAKE_NUM(DATADIR_BOARD, 0x8E), DATA_MAKE_NUM(DATADIR_BOARD, 0x8F), DATA_MAKE_NUM(DATADIR_BOARD, 0x90) };
 
 static Vec teamItemStatusPosTbl[2] = { { HU_DISP_CENTERX - 98, 116.0f, 0.0f }, { HU_DISP_CENTERX + 98, 116.0f, 0.0f } };
 
-s32 BoardItemModelGet(s32 arg0)
+/* MP7 orbs (Kyle 2026-12-11): items[] can hold ORB_ITEM_BASE + an orb id (orb.h), so every table here
+   indexed by an item number first asks whether it is an orb. An orb shows as its MP7 shell, and its
+   name and description are board-font text (orb.c), not message numbers. */
+/* MP6 mbCapColorGet (capsuleData +0x14) = the orb's kind; MP6 kind 3 (kept) is ORB_KIND_PASSIVE here */
+static s32
+UiOrb6ColorGet(s32 orb)
 {
-    s32 sp8[14] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x6D), DATA_MAKE_NUM(DATADIR_BOARD, 0x6E), DATA_MAKE_NUM(DATADIR_BOARD, 0x6F),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x70), DATA_MAKE_NUM(DATADIR_BOARD, 0x71), DATA_MAKE_NUM(DATADIR_BOARD, 0x72),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x73), DATA_MAKE_NUM(DATADIR_BOARD, 0x74), DATA_MAKE_NUM(DATADIR_BOARD, 0x76),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x77), DATA_MAKE_NUM(DATADIR_BOARD, 0x78), DATA_MAKE_NUM(DATADIR_BOARD, 0x79),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x7A), DATA_MAKE_NUM(DATADIR_BOARD, 0x7B) };
+    s32 kind = OrbKindGet(orb);
 
+    return (kind == ORB_KIND_PASSIVE) ? 3 : (kind >= 0 && kind <= 2) ? kind
+                                                                     : 0;
+}
+
+static BOOL uiOrbIconF[4]; /* the status of this player has the three orb icon sprites (members 0x11-0x13) */
+static BOOL uiOrbEffF[4];  /* ... and MP7's effect icon (0x14) + turns left (0x15) */
+/* MP7 status.c StatusEffBankTbl: effect -> bank of board.bin 0x47 */
+static const u8 uiOrbEffBankTbl[16] = { 0, 0, 1, 2, 3, 0, 4, 5, 6, 7, 8, 9, 0, 0, 0, 0 };
+
+/* MP3 items (Kyle 2026-12-16, item3.h): MP3 shows them as 2D icons only. Where MP4 code asks for an item
+   model (MP4's own item window, givers), an MP3 item answers with MP4's Mushroom so nothing reads past
+   MP4's 14-entry tables; MP3's own menus (item3use.c) never ask. */
+#define UI_ITEM3_MDL(item) (ITEM3_ITEM_IS(item) ? 0 : (item))
+
+static s32
+UiItemSmallModelGet(s32 item)
+{
+    if (ItemDxOn() && ITEMDX_NEW_IS(item)) {
+        /* Mario Party 4 Deluxe items 14-38 (itemdx.c): Deluxe's own cards, else the Item Bag's */
+        return ItemDxPanelNum(item) >= 0 ? ItemDxPanelNum(item) : itemMdlTbl[13];
+    }
+    if (ORB_ITEM_IS_ORB(item)) {
+        return OrbDataNum(OrbShellFile(ORB_OF_ITEM(item)));
+    }
+    item = UI_ITEM3_MDL(item);
+    if (item < 0 || item >= 14) {
+        item = 0;
+    }
+    return itemMdlTbl[item];
+}
+
+static u32
+UiItemDescGet(s32 item)
+{
+    if (ItemDxOn() && ITEMDX_NEW_IS(item)) {
+        return ItemDxNameMes(item);
+    }
+    if (ORB_ITEM_IS_ORB(item)) {
+        return PPC_MES_PTR(OrbDescText(ORB_OF_ITEM(item)));
+    }
+    if (ITEM3_ITEM_IS(item)) {
+        return PPC_MES_PTR(Item3DescText(ITEM3_OF_ITEM(item)));
+    }
+    return item + MAKE_MESSID(0x08, 0x0E);
+}
+
+s32
+BoardItemModelGet(s32 arg0)
+{
+    s32 sp8[14] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x6D), DATA_MAKE_NUM(DATADIR_BOARD, 0x6E), DATA_MAKE_NUM(DATADIR_BOARD, 0x6F), DATA_MAKE_NUM(DATADIR_BOARD, 0x70), DATA_MAKE_NUM(DATADIR_BOARD, 0x71), DATA_MAKE_NUM(DATADIR_BOARD, 0x72), DATA_MAKE_NUM(DATADIR_BOARD, 0x73), DATA_MAKE_NUM(DATADIR_BOARD, 0x74), DATA_MAKE_NUM(DATADIR_BOARD, 0x76), DATA_MAKE_NUM(DATADIR_BOARD, 0x77), DATA_MAKE_NUM(DATADIR_BOARD, 0x78), DATA_MAKE_NUM(DATADIR_BOARD, 0x79), DATA_MAKE_NUM(DATADIR_BOARD, 0x7A), DATA_MAKE_NUM(DATADIR_BOARD, 0x7B) };
+
+    if (ORB_ITEM_IS_ORB(arg0)) {
+        return OrbDataNum(OrbShellFile(ORB_OF_ITEM(arg0)));
+    }
+    if (ItemDxOn() && ITEMDX_NEW_IS(arg0)) {
+        return ItemDxModelNum(arg0) >= 0 ? ItemDxModelNum(arg0) : sp8[13];
+    }
+    arg0 = UI_ITEM3_MDL(arg0);
+    if (arg0 < 0 || arg0 >= 14) {
+        arg0 = 0;
+    }
     return sp8[arg0];
 }
 
-s32 BoardItemNameGet(s32 arg0)
+s32
+BoardItemNameGet(s32 arg0)
 {
-    s32 sp8[15] = { DATA_MAKE_NUM(DATADIR_EFFECT, 0x00), DATA_MAKE_NUM(DATADIR_EFFECT, 0x01), DATA_MAKE_NUM(DATADIR_EFFECT, 0x02),
-        DATA_MAKE_NUM(DATADIR_EFFECT, 0x03), DATA_MAKE_NUM(DATADIR_EFFECT, 0x04), DATA_MAKE_NUM(DATADIR_EFFECT, 0x05),
-        DATA_MAKE_NUM(DATADIR_EFFECT, 0x06), DATA_MAKE_NUM(DATADIR_EFFECT, 0x07), DATA_MAKE_NUM(DATADIR_EFFECT, 0x08),
-        DATA_MAKE_NUM(DATADIR_EFFECT, 0x09), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0A), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0B),
-        DATA_MAKE_NUM(DATADIR_EFFECT, 0x0C), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0D), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0E) };
+    s32 sp8[15] = { DATA_MAKE_NUM(DATADIR_EFFECT, 0x00), DATA_MAKE_NUM(DATADIR_EFFECT, 0x01), DATA_MAKE_NUM(DATADIR_EFFECT, 0x02), DATA_MAKE_NUM(DATADIR_EFFECT, 0x03), DATA_MAKE_NUM(DATADIR_EFFECT, 0x04), DATA_MAKE_NUM(DATADIR_EFFECT, 0x05), DATA_MAKE_NUM(DATADIR_EFFECT, 0x06), DATA_MAKE_NUM(DATADIR_EFFECT, 0x07), DATA_MAKE_NUM(DATADIR_EFFECT, 0x08), DATA_MAKE_NUM(DATADIR_EFFECT, 0x09), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0A), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0B), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0C), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0D), DATA_MAKE_NUM(DATADIR_EFFECT, 0x0E) };
 
+    if (ORB_ITEM_IS_ORB(arg0)) {
+        return (s32)PPC_MES_PTR(OrbNameText(ORB_OF_ITEM(arg0)));
+    }
+    if (ItemDxOn() && ITEMDX_NEW_IS(arg0)) {
+        return (s32)ItemDxDescMes(arg0);
+    }
+    arg0 = UI_ITEM3_MDL(arg0);
+    if (arg0 < 0 || arg0 >= 15) {
+        arg0 = 0;
+    }
     return sp8[arg0];
 }
 
-BOOL BoardStatusStopCheck(s32 arg0)
+BOOL
+BoardStatusStopCheck(s32 arg0)
 {
     return (uiStatus[arg0].unk00_bit2) ? FALSE : TRUE;
 }
 
-s32 BoardStatusVisibleGet(s32 arg0)
+s32
+BoardStatusVisibleGet(s32 arg0)
 {
     return uiStatus[arg0].unk00_bit1;
 }
 
-void BoardStatusShowSetAll(s32 arg0)
+void
+BoardStatusShowSetAll(s32 arg0)
 {
     s32 i;
 
@@ -240,9 +349,10 @@ void BoardStatusShowSetAll(s32 arg0)
     }
 }
 
-void BoardStatusItemSet(s32 arg0)
+void
+BoardStatusItemSet(s32 arg0)
 {
-    UnkUiStatusStruct *temp_r31;
+    UnkUiStatusStruct* temp_r31;
     s32 i;
     s32 j;
 
@@ -261,14 +371,16 @@ void BoardStatusItemSet(s32 arg0)
     }
 }
 
-void BoardStatusShowSetForce(s32 arg0)
+void
+BoardStatusShowSetForce(s32 arg0)
 {
     uiStatus[arg0].unk00_bit3 = 1;
 }
 
-void BoardStatusGraySet(s32 arg0, s32 arg1)
+void
+BoardStatusGraySet(s32 arg0, s32 arg1)
 {
-    UnkUiStatusStruct *temp_r31;
+    UnkUiStatusStruct* temp_r31;
     s16 sp10[9] = { 3, 4, 5, 7, 8, 9, 2, 6, 10 };
     s16 var_r28;
     u8 var_r29;
@@ -291,9 +403,10 @@ void BoardStatusGraySet(s32 arg0, s32 arg1)
     }
 }
 
-void BoardStatusShowSet(s32 arg0, s32 arg1)
+void
+BoardStatusShowSet(s32 arg0, s32 arg1)
 {
-    UnkUiStatusStruct *temp_r31 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r31 = &uiStatus[arg0];
 
     if (temp_r31->unk00_bit3) {
         arg0 = 0;
@@ -317,9 +430,10 @@ void BoardStatusShowSet(s32 arg0, s32 arg1)
     }
 }
 
-void BoardStatusItemHideSet(s32 arg0, s32 arg1)
+void
+BoardStatusItemHideSet(s32 arg0, s32 arg1)
 {
-    UnkUiStatusStruct *temp_r31 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r31 = &uiStatus[arg0];
 
     if (arg1 != 0) {
         temp_r31->unk00_bit5 = 1;
@@ -329,35 +443,39 @@ void BoardStatusItemHideSet(s32 arg0, s32 arg1)
     }
 }
 
-void BoardStatusTargetPosSet(s32 arg0, Vec *arg1)
+void
+BoardStatusTargetPosSet(s32 arg0, Vec* arg1)
 {
-    UnkUiStatusStruct *temp_r31 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r31 = &uiStatus[arg0];
 
     temp_r31->unk10.x = arg1->x;
     temp_r31->unk10.y = arg1->y;
     temp_r31->unk00_bit2 = 1;
 }
 
-void BoardStatusPosGet(s32 arg0, Vec *arg1)
+void
+BoardStatusPosGet(s32 arg0, Vec* arg1)
 {
-    UnkUiStatusStruct *temp_r31 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r31 = &uiStatus[arg0];
 
     arg1->x = temp_r31->unk04.x;
     arg1->y = temp_r31->unk04.y;
 }
 
-void BoardStatusPosSet(s32 arg0, Vec *arg1)
+void
+BoardStatusPosSet(s32 arg0, Vec* arg1)
 {
-    UnkUiStatusStruct *temp_r30 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r30 = &uiStatus[arg0];
 
     temp_r30->unk04.x = arg1->x;
     temp_r30->unk04.y = arg1->y;
     BoardStatusTargetPosSet(arg0, arg1);
 }
 
-void BoardStatusHammerCreate(s32 arg0)
+void
+BoardStatusHammerCreate(s32 arg0)
 {
-    UnkUiStatusStruct *temp_r31 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r31 = &uiStatus[arg0];
     float spC[2];
     s32 var_r30;
     s32 temp_r29;
@@ -388,9 +506,10 @@ void BoardStatusHammerCreate(s32 arg0)
     }
 }
 
-void BoardStatusHammerShowSet(s32 arg0, s32 arg1)
+void
+BoardStatusHammerShowSet(s32 arg0, s32 arg1)
 {
-    UnkUiStatusStruct *temp_r31 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r31 = &uiStatus[arg0];
 
     if (temp_r31->unk00_bit6) {
         if (arg1 != 0) {
@@ -403,9 +522,10 @@ void BoardStatusHammerShowSet(s32 arg0, s32 arg1)
     }
 }
 
-void BoardStatusHammerKill(s32 arg0)
+void
+BoardStatusHammerKill(s32 arg0)
 {
-    UnkUiStatusStruct *temp_r31 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r31 = &uiStatus[arg0];
 
     if (temp_r31->unk00_bit6) {
         HuSprGrpMemberKill(temp_r31->unk02, 0x10);
@@ -413,9 +533,10 @@ void BoardStatusHammerKill(s32 arg0)
     }
 }
 
-void BoardStatusKill(void)
+void
+BoardStatusKill(void)
 {
-    UnkUiStatusStruct *temp_r31;
+    UnkUiStatusStruct* temp_r31;
     s32 i;
 
     for (i = 0; i < 4; i++) {
@@ -430,7 +551,8 @@ void BoardStatusKill(void)
     }
 }
 
-void BoardStatusCreate(void)
+void
+BoardStatusCreate(void)
 {
     s32 i;
 
@@ -457,13 +579,15 @@ void BoardStatusCreate(void)
     }
 }
 
-static void KillAllBoardStatus(void)
+static void
+KillAllBoardStatus(void)
 {
     BoardStatusKill();
     statusProc = NULL;
 }
 
-static void CreateBoardStatusSprite(s32 arg0, UnkUiStatusStruct *arg1)
+static void
+CreateBoardStatusSprite(s32 arg0, UnkUiStatusStruct* arg1)
 {
     float var_f31;
     float var_f30;
@@ -471,13 +595,11 @@ static void CreateBoardStatusSprite(s32 arg0, UnkUiStatusStruct *arg1)
     s32 temp_r28;
     s32 temp_r27;
     s16 temp_r26;
-    s32 spC[] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x2E), DATA_MAKE_NUM(DATADIR_BOARD, 0x2F), DATA_MAKE_NUM(DATADIR_BOARD, 0x30),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x31), DATA_MAKE_NUM(DATADIR_BOARD, 0x32), DATA_MAKE_NUM(DATADIR_BOARD, 0x33),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x34), DATA_MAKE_NUM(DATADIR_BOARD, 0x35) };
+    s32 spC[] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x2E), DATA_MAKE_NUM(DATADIR_BOARD, 0x2F), DATA_MAKE_NUM(DATADIR_BOARD, 0x30), DATA_MAKE_NUM(DATADIR_BOARD, 0x31), DATA_MAKE_NUM(DATADIR_BOARD, 0x32), DATA_MAKE_NUM(DATADIR_BOARD, 0x33), DATA_MAKE_NUM(DATADIR_BOARD, 0x34), DATA_MAKE_NUM(DATADIR_BOARD, 0x35) };
     s32 i;
 
     temp_r28 = GWPlayerCfg[arg0].character;
-    arg1->unk02 = HuSprGrpCreate(0x11);
+    arg1->unk02 = HuSprGrpCreate((OrbItemsOn() || Item3On() || Item2On()) ? 0x16 : 0x11);
     for (i = 0; i < 11; i++) {
         temp_r27 = statusSprTbl[i];
         temp_r26 = statusSprPrioTbl[i];
@@ -508,10 +630,51 @@ static void CreateBoardStatusSprite(s32 arg0, UnkUiStatusStruct *arg1)
     HuSprPosSet(arg1->unk02, 12, var_f31, var_f30);
     HuSprAttrSet(arg1->unk02, 0xC, 8);
     for (i = 0; i < 3; i++) {
-        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_BOARD, 0x91), 0x5DC, NULL, &sp8);
+        /* Deluxe items: Deluxe's icon sprite, one bank per Deluxe id 0-38 (its board.bin 0x91) */
+        BoardSpriteCreate((ItemDxOn() && ItemDxFileHas(ITEMDX_FILE_ICONS)) ? ItemDxDataNum(ITEMDX_FILE_ICONS) : DATA_MAKE_NUM(DATADIR_BOARD, 0x91),
+                          0x5DC,
+                          NULL,
+                          &sp8);
         HuSprGrpMemberSet(arg1->unk02, i + 0xD, sp8);
         HuSprAttrSet(arg1->unk02, i + 0xD, 1);
         HuSprAttrSet(arg1->unk02, i + 0xD, 8);
+    }
+    /* orb icons beside MP4's item icons: one bank per orb id (data/orb.bin ORB_FILE_ICONS) */
+    uiOrbIconF[arg0] = OrbItemsOn() || (Item3On() && Item3FileHas(ITEM3_FILE_ICONS)) || (Item2On() && Item2FileHas(ITEM2_FILE_ICONS)); /* MP3/MP2 icons: same members */
+    if (uiOrbIconF[arg0]) {
+        for (i = 0; i < 3; i++) {
+            /* MP5 capsules: MP5's status capsule picture, one bank per capsule colour (board.bin 54) */
+            /* MP6 StatusSprCreate: three board.bin 0x2E sprites (status members 0x12-0x14), bank = mbCapColorGet
+               (capsuleData +0x14: 0 self 1 space 2 roadblock 3 kept), not one picture per orb */
+            BoardSpriteCreate(Item5On() ? Item5DataNum(ITEM5_FILE_STATUS) : Orb6On()     ? DATA_MAKE_NUM(DATADIR_MP6RT, 0x2E)
+                                                                          : OrbItemsOn() ? OrbDataNum(ORB_FILE_ICONS)
+                                                                                         : Item3DataNum(ITEM3_FILE_ICONS),
+                              0x5DC,
+                              NULL,
+                              &sp8);
+            HuSprGrpMemberSet(arg1->unk02, i + 0x11, sp8);
+            HuSprAttrSet(arg1->unk02, i + 0x11, 1);
+            HuSprAttrSet(arg1->unk02, i + 0x11, 8);
+            HuSprAttrSet(arg1->unk02, i + 0x11, HUSPR_ATTR_DISPOFF);
+        }
+    }
+    /* MP7's effect icon and turns left (MP7 status sprites 0x13/0x14), left of the orb row */
+    /* v17z380: only with orbs. With MP3/MP2 items data/w10 is their item archive, which has no file 0x7C:
+     * reading it took garbage offsets and crashed in HuDataSelHeapReadNum (all-in-one build, Creepy Cavern) */
+    uiOrbEffF[arg0] = uiOrbIconF[arg0] && OrbItemsOn() && Orb7FileHas(ORB_FILE_STATUS_EFF);
+    if (uiOrbEffF[arg0]) {
+        BoardSpriteCreate(OrbDataNum(ORB_FILE_STATUS_EFF), 0x5DC, NULL, &sp8);
+        HuSprGrpMemberSet(arg1->unk02, 0x14, sp8);
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_BOARD, 0x28), 0x5D2, NULL, &sp8);
+        HuSprGrpMemberSet(arg1->unk02, 0x15, sp8);
+        for (i = 0x14; i <= 0x15; i++) {
+            HuSprAttrSet(arg1->unk02, i, 1);
+            HuSprAttrSet(arg1->unk02, i, 8);
+            HuSprAttrSet(arg1->unk02, i, HUSPR_ATTR_DISPOFF);
+        }
+        HuSprPosSet(arg1->unk02, 0x14, 0.0f, -34.0f);
+        HuSprPosSet(arg1->unk02, 0x15, 10.0f, -26.0f);
+        HuSprScaleSet(arg1->unk02, 0x15, 0.6f, 0.6f);
     }
     arg1->unk00_bit6 = 0;
     HuSprTPLvlSet(arg1->unk02, 0, 0.7f);
@@ -523,13 +686,14 @@ static void CreateBoardStatusSprite(s32 arg0, UnkUiStatusStruct *arg1)
     }
 }
 
-void BoardSpriteCreate(s32 file, s32 prio, ANIMDATA **anim, s16 *sprite)
+void
+BoardSpriteCreate(s32 file, s32 prio, ANIMDATA** anim, s16* sprite)
 {
     s16 temp_r28;
-    void *temp_r27;
-    ANIMDATA *temp_r31;
+    void* temp_r27;
+    ANIMDATA* temp_r31;
 
-    temp_r27 = HuDataSelHeapReadNum(file, MEMORY_DEFAULT_NUM, HEAP_DATA);
+    temp_r27 = HuDataSelHeapReadNum(file, HU_MEMNUM_OVL, HEAP_MODEL);
     temp_r31 = HuSprAnimRead(temp_r27);
     temp_r28 = HuSprCreate(temp_r31, prio, 0);
     if (anim) {
@@ -540,14 +704,19 @@ void BoardSpriteCreate(s32 file, s32 prio, ANIMDATA **anim, s16 *sprite)
     }
 }
 
-static s32 UpdateBoardStatus(void)
+static s32
+UpdateBoardStatus(void)
 {
-    UnkUiStatusStruct *temp_r31;
-    u8 *temp_r28;
+    UnkUiStatusStruct* temp_r31;
+    u8* temp_r28;
     s32 temp_r27;
     s32 i;
     s32 j;
 
+    OrbBoardSpacesFix(); /* once per board: MP7 Bowser / Orb Space spots (orb.c) */
+    if (OrbItemsOn()) {
+        OrbMasuDispUpdate(); /* MP7 orbs lying on spaces, Orb Space stands (orbuse.c) */
+    }
     for (i = 0; i < 4; i++) {
         temp_r31 = &uiStatus[i];
         if (temp_r31->unk02 == -1) {
@@ -557,9 +726,41 @@ static s32 UpdateBoardStatus(void)
         HuSprBankSet(temp_r31->unk02, 2, GWPlayer[i].rank);
         BoardSpriteDigitUpdate(temp_r31->unk02, 3, BoardPlayerCoinsGet(i));
         BoardSpriteDigitUpdate(temp_r31->unk02, 7, GWStarsGet(i));
+        if (uiOrbEffF[i]) {
+            s32 eff = OrbStatusEffGet(i);
+            s32 cnt = OrbEffectTurnsGet(i);
+
+            if (eff > 0 && eff < 16 && temp_r31->unk00_bit5) {
+                HuSprBankSet(temp_r31->unk02, 0x14, uiOrbEffBankTbl[eff]);
+                HuSprAttrReset(temp_r31->unk02, 0x14, HUSPR_ATTR_DISPOFF);
+                if (cnt > 1 && eff != 6) { /* MP7: turns left when more than one, not for the curse */
+                    HuSprBankSet(temp_r31->unk02, 0x15, (cnt > 9) ? 9 : cnt);
+                    HuSprAttrReset(temp_r31->unk02, 0x15, HUSPR_ATTR_DISPOFF);
+                }
+                else {
+                    HuSprAttrSet(temp_r31->unk02, 0x15, HUSPR_ATTR_DISPOFF);
+                }
+            }
+            else {
+                HuSprAttrSet(temp_r31->unk02, 0x14, HUSPR_ATTR_DISPOFF);
+                HuSprAttrSet(temp_r31->unk02, 0x15, HUSPR_ATTR_DISPOFF);
+            }
+        }
         for (j = 0; j < ARRAY_COUNT(GWPlayer->items); j++) {
             temp_r27 = GWPlayer[i].items[j];
-            if (temp_r27 != -1 && temp_r31->unk00_bit5) {
+            if (uiOrbIconF[i]) {
+                if ((ORB_ITEM_IS_ORB(temp_r27) || ITEM3_ITEM_IS(temp_r27)) && temp_r31->unk00_bit5) {
+                    HuSprBankSet(temp_r31->unk02, j + 0x11, ITEM3_ITEM_IS(temp_r27) ? ITEM3_ICON_BANK(temp_r27) : Item5On() ? Item5IconBank(ORB_OF_ITEM(temp_r27))
+                                                                                                                : Orb6On()  ? UiOrb6ColorGet(ORB_OF_ITEM(temp_r27))
+                                                                                                                            : ORB_OF_ITEM(temp_r27));
+                    HuSprPosSet(temp_r31->unk02, j + 0x11, statusSprPosTbl[j + 0xD][0], statusSprPosTbl[j + 0xD][1]);
+                    HuSprAttrReset(temp_r31->unk02, j + 0x11, HUSPR_ATTR_DISPOFF);
+                    HuSprAttrSet(temp_r31->unk02, j + 0xD, HUSPR_ATTR_DISPOFF);
+                    continue;
+                }
+                HuSprAttrSet(temp_r31->unk02, j + 0x11, HUSPR_ATTR_DISPOFF);
+            }
+            if (temp_r27 != -1 && temp_r31->unk00_bit5 && !ITEM3_ITEM_IS(temp_r27)) {
                 UpdateStatusItem(temp_r31, j, temp_r27);
                 HuSprAttrReset(temp_r31->unk02, j + 0xD, HUSPR_ATTR_DISPOFF);
             }
@@ -581,7 +782,8 @@ static s32 UpdateBoardStatus(void)
     return 0;
 }
 
-static void BoardStatusProc(void)
+static void
+BoardStatusProc(void)
 {
     while (1) {
         if (omSysExitReq != 0 || UpdateBoardStatus() != 0) {
@@ -592,9 +794,10 @@ static void BoardStatusProc(void)
     HuPrcEnd();
 }
 
-static void MoveBoardStatus(s32 arg0)
+static void
+MoveBoardStatus(s32 arg0)
 {
-    UnkUiStatusStruct *temp_r30 = &uiStatus[arg0];
+    UnkUiStatusStruct* temp_r30 = &uiStatus[arg0];
     float var_f30;
     Vec spC;
 
@@ -614,12 +817,19 @@ static void MoveBoardStatus(s32 arg0)
     temp_r30->unk04.y = spC.y;
 }
 
-void BoardSpriteDigitUpdate(s16 arg0, s16 arg1, s32 arg2)
+void
+BoardSpriteDigitUpdate(s16 arg0, s16 arg1, s32 arg2)
 {
     s32 temp_r29;
     s32 temp_r28;
     s32 temp_r27;
 
+    if (arg2 < 0) {
+        arg2 = 0;
+    }
+    else if (arg2 > 999) {
+        arg2 = 999;
+    }
     temp_r29 = arg2 / 100;
     temp_r28 = (arg2 - temp_r29 * 100) / 10;
     temp_r27 = (arg2 - (temp_r29 * 100 + temp_r28 * 10)) % 10;
@@ -640,31 +850,34 @@ void BoardSpriteDigitUpdate(s16 arg0, s16 arg1, s32 arg2)
     }
 }
 
-static void UpdateStatusItem(UnkUiStatusStruct *arg0, s32 arg1, s32 arg2)
+static void
+UpdateStatusItem(UnkUiStatusStruct* arg0, s32 arg1, s32 arg2)
 {
     float temp_f31;
     float temp_f30;
 
     temp_f31 = statusSprPosTbl[arg1 + 0xD][0];
     temp_f30 = statusSprPosTbl[arg1 + 0xD][1];
+    if (ItemDxOn() && ITEMDX_NEW_IS(arg2)) {
+        arg2 = ItemDxFileHas(ITEMDX_FILE_ICONS) ? ITEMDX_OF_ITEM(arg2) : ITEMDX_BAG; /* Deluxe: bank = Deluxe id */
+    }
     HuSprBankSet(arg0->unk02, arg1 + 0xD, arg2);
     HuSprPosSet(arg0->unk02, arg1 + 0xD, temp_f31, temp_f30);
 }
 
-void BoardPickerCreate(s32 arg0, s8 arg1, void *arg2, s8 arg3)
+void
+BoardPickerCreate(s32 arg0, s8 arg1, void* arg2, s8 arg3)
 {
-    UnkUiWork01 *temp_r31;
-    omObjData *temp_r30;
+    UnkUiWork01* temp_r31;
+    OMOBJ* temp_r30;
     s32 temp_r28;
     s16 sp12;
-    s32 sp14[] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x1E), DATA_MAKE_NUM(DATADIR_BOARD, 0x1F), DATA_MAKE_NUM(DATADIR_BOARD, 0x20),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x21), DATA_MAKE_NUM(DATADIR_BOARD, 0x22), DATA_MAKE_NUM(DATADIR_BOARD, 0x23),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x24), DATA_MAKE_NUM(DATADIR_BOARD, 0x25) };
+    s32 sp14[] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x1E), DATA_MAKE_NUM(DATADIR_BOARD, 0x1F), DATA_MAKE_NUM(DATADIR_BOARD, 0x20), DATA_MAKE_NUM(DATADIR_BOARD, 0x21), DATA_MAKE_NUM(DATADIR_BOARD, 0x22), DATA_MAKE_NUM(DATADIR_BOARD, 0x23), DATA_MAKE_NUM(DATADIR_BOARD, 0x24), DATA_MAKE_NUM(DATADIR_BOARD, 0x25) };
 
     temp_r28 = GWPlayer[arg0].character;
     temp_r30 = omAddObjEx(boardObjMan, 0x107, 0, 0, -1, &UpdatePicker);
     pickerObj = temp_r30;
-    temp_r31 = OM_GET_WORK_PTR(temp_r30, UnkUiWork01);
+    temp_r31 = omObjGetWork(temp_r30, UnkUiWork01);
     temp_r31->unk00_bit0 = 0;
     temp_r31->unk00_bit6 = 0;
     temp_r31->unk00_bit5 = arg0;
@@ -674,6 +887,12 @@ void BoardPickerCreate(s32 arg0, s8 arg1, void *arg2, s8 arg3)
     temp_r31->unk00_bit3 = 0;
     temp_r31->unk03 = 0xA;
     pickerBackF = 0;
+    if (arg1 < 0) {
+        arg1 = 0;
+    }
+    else if (arg1 > 6) {
+        arg1 = 6;
+    }
     pickerChoiceDefault = arg1;
     memset(&pickerPos, 0, sizeof(pickerPos));
     memcpy(&pickerPos, arg2, pickerChoiceDefault * sizeof(Vec));
@@ -692,7 +911,8 @@ void BoardPickerCreate(s32 arg0, s8 arg1, void *arg2, s8 arg3)
     CreatePickerWindow(temp_r31, 1);
 }
 
-void BoardPickerBackFlagSet(s32 arg0)
+void
+BoardPickerBackFlagSet(s32 arg0)
 {
     if (pickerObj) {
         if (arg0 != 0) {
@@ -702,13 +922,14 @@ void BoardPickerBackFlagSet(s32 arg0)
             pickerBackF = 1;
         }
         if (arg0 == 0) {
-            KillPickerWindow(OM_GET_WORK_PTR(pickerObj, UnkUiWork01));
-            CreatePickerWindow(OM_GET_WORK_PTR(pickerObj, UnkUiWork01), 0);
+            KillPickerWindow(omObjGetWork(pickerObj, UnkUiWork01));
+            CreatePickerWindow(omObjGetWork(pickerObj, UnkUiWork01), 0);
         }
     }
 }
 
-BOOL BoardPickerDoneCheck(void)
+BOOL
+BoardPickerDoneCheck(void)
 {
     if (pickerObj) {
         return FALSE;
@@ -718,7 +939,8 @@ BOOL BoardPickerDoneCheck(void)
     }
 }
 
-s32 BoardPickerPosGet(Vec *arg0)
+s32
+BoardPickerPosGet(Vec* arg0)
 {
     if (pickerObj == 0 || arg0 == 0) {
         return -1;
@@ -729,14 +951,16 @@ s32 BoardPickerPosGet(Vec *arg0)
     return 0;
 }
 
-s32 BoardPickerChoiceGet(void)
+s32
+BoardPickerChoiceGet(void)
 {
     return pickerChoice;
 }
 
-static void UpdatePicker(omObjData *arg0)
+static void
+UpdatePicker(OMOBJ* arg0)
 {
-    UnkUiWork01 *temp_r31 = OM_GET_WORK_PTR(arg0, UnkUiWork01);
+    UnkUiWork01* temp_r31 = omObjGetWork(arg0, UnkUiWork01);
 
     if (temp_r31->unk00_bit0 || BoardIsKill()) {
         HuWinKill(temp_r31->unk06);
@@ -759,7 +983,8 @@ static void UpdatePicker(omObjData *arg0)
     }
 }
 
-static void UpdatePickerInput(UnkUiWork01 *arg0, omObjData *arg1)
+static void
+UpdatePickerInput(UnkUiWork01* arg0, OMOBJ* arg1)
 {
     s32 sp8;
     s32 temp_r29;
@@ -781,7 +1006,8 @@ static void UpdatePickerInput(UnkUiWork01 *arg0, omObjData *arg1)
     }
 }
 
-static void MovePicker(UnkUiWork01 *arg0, omObjData *arg1)
+static void
+MovePicker(UnkUiWork01* arg0, OMOBJ* arg1)
 {
     float temp_f31 = 0.5f;
     Vec sp14;
@@ -810,7 +1036,8 @@ static void MovePicker(UnkUiWork01 *arg0, omObjData *arg1)
     }
 }
 
-static void UpdateComPickerButton(UnkUiWork01 *arg0, omObjData *arg1, s32 *arg2)
+static void
+UpdateComPickerButton(UnkUiWork01* arg0, OMOBJ* arg1, s32* arg2)
 {
     if (arg0->unk02 == arg0->unk01) {
         *arg2 = 0x100;
@@ -820,7 +1047,8 @@ static void UpdateComPickerButton(UnkUiWork01 *arg0, omObjData *arg1, s32 *arg2)
     }
 }
 
-static BOOL CheckPickerButton(UnkUiWork01 *arg0, omObjData *arg1, u32 arg2)
+static BOOL
+CheckPickerButton(UnkUiWork01* arg0, OMOBJ* arg1, u32 arg2)
 {
     BOOL var_r30 = FALSE;
 
@@ -862,17 +1090,16 @@ static BOOL CheckPickerButton(UnkUiWork01 *arg0, omObjData *arg1, u32 arg2)
     return var_r30;
 }
 
-void BoardYourTurnExec(s32 arg0)
+void
+BoardYourTurnExec(s32 arg0)
 {
     s32 temp_r29;
-    UnkUiWork02 *temp_r31;
-    s32 sp8[] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x43), DATA_MAKE_NUM(DATADIR_BOARD, 0x44), DATA_MAKE_NUM(DATADIR_BOARD, 0x45),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x46), DATA_MAKE_NUM(DATADIR_BOARD, 0x47), DATA_MAKE_NUM(DATADIR_BOARD, 0x48),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x49), DATA_MAKE_NUM(DATADIR_BOARD, 0x4A) };
+    UnkUiWork02* temp_r31;
+    s32 sp8[] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x43), DATA_MAKE_NUM(DATADIR_BOARD, 0x44), DATA_MAKE_NUM(DATADIR_BOARD, 0x45), DATA_MAKE_NUM(DATADIR_BOARD, 0x46), DATA_MAKE_NUM(DATADIR_BOARD, 0x47), DATA_MAKE_NUM(DATADIR_BOARD, 0x48), DATA_MAKE_NUM(DATADIR_BOARD, 0x49), DATA_MAKE_NUM(DATADIR_BOARD, 0x4A) };
 
     temp_r29 = GWPlayer[arg0].character;
     yourTurnObj = omAddObjEx(boardObjMan, 0x10B, 0, 0, -1, &UpdateYourTurn);
-    temp_r31 = OM_GET_WORK_PTR(yourTurnObj, UnkUiWork02);
+    temp_r31 = omObjGetWork(yourTurnObj, UnkUiWork02);
     temp_r31->unk00_bit0 = 0;
     temp_r31->unk00_bit5 = arg0;
     temp_r31->unk00_bit3 = 0;
@@ -891,9 +1118,10 @@ void BoardYourTurnExec(s32 arg0)
     }
 }
 
-static void UpdateYourTurn(omObjData *arg0)
+static void
+UpdateYourTurn(OMOBJ* arg0)
 {
-    UnkUiWork02 *temp_r31 = OM_GET_WORK_PTR(arg0, UnkUiWork02);
+    UnkUiWork02* temp_r31 = omObjGetWork(arg0, UnkUiWork02);
 
     if (temp_r31->unk00_bit0 || BoardIsKill()) {
         HuSprGrpKill(yourTurnSprGrp);
@@ -916,7 +1144,8 @@ static void UpdateYourTurn(omObjData *arg0)
     }
 }
 
-static void GrowYourTurn(UnkUiWork02 *arg0, omObjData *arg1)
+static void
+GrowYourTurn(UnkUiWork02* arg0, OMOBJ* arg1)
 {
     float temp_f30;
 
@@ -930,7 +1159,8 @@ static void GrowYourTurn(UnkUiWork02 *arg0, omObjData *arg1)
     HuSprScaleSet(yourTurnSprGrp, 0, temp_f30, temp_f30);
 }
 
-static void WaitYourTurn(UnkUiWork02 *arg0, omObjData *arg1)
+static void
+WaitYourTurn(UnkUiWork02* arg0, OMOBJ* arg1)
 {
     float temp_f30;
 
@@ -945,7 +1175,8 @@ static void WaitYourTurn(UnkUiWork02 *arg0, omObjData *arg1)
     HuSprTPLvlSet(yourTurnSprGrp, 0, 1.0f - temp_f30);
 }
 
-static void ShrinkYourTurn(UnkUiWork02 *arg0, omObjData *arg1)
+static void
+ShrinkYourTurn(UnkUiWork02* arg0, OMOBJ* arg1)
 {
     s32 temp_r30 = GWPlayer[arg0->unk00_bit5].port;
 
@@ -956,7 +1187,8 @@ static void ShrinkYourTurn(UnkUiWork02 *arg0, omObjData *arg1)
     }
 }
 
-s32 BoardItemUseExec(s32 arg0)
+s32
+BoardItemUseExec(s32 arg0)
 {
     BoardPauseDisableSet(1);
     itemPlayer = arg0;
@@ -968,9 +1200,10 @@ s32 BoardItemUseExec(s32 arg0)
     return itemUsed;
 }
 
-static void ItemUseTeamProc(s32 arg0)
+static void
+ItemUseTeamProc(s32 arg0)
 {
-    UnkUiStatusStruct *temp_r22;
+    UnkUiStatusStruct* temp_r22;
     Vec sp40;
     Vec sp34;
     s32 sp2C[2];
@@ -985,8 +1218,8 @@ static void ItemUseTeamProc(s32 arg0)
                 BoardStatusTargetPosSet(teamItemPlayer, &teamItemStatusPosTbl[1]);
             }
             else {
-                BoardStatusTargetPosSet(itemPlayer, (Vec *)statusPosTbl[0]);
-                BoardStatusTargetPosSet(teamItemPlayer, (Vec *)statusPosTbl[1]);
+                BoardStatusTargetPosSet(itemPlayer, (Vec*)statusPosTbl[0]);
+                BoardStatusTargetPosSet(teamItemPlayer, (Vec*)statusPosTbl[1]);
             }
             sp2C[0] = BoardPlayerTeamFind(itemPlayer);
             sp2C[1] = BoardPlayerSameTeamFind(sp2C[0]);
@@ -1023,8 +1256,90 @@ static void ItemUseTeamProc(s32 arg0)
     }
 }
 
-static void ItemUseProc(void)
+/* MP7 orb select loop (MP7 CapsuleSelectEvent + MBCapsuleUseWin): pick in the ring, a self or
+   character orb asks "Use the X Orb?", Not now / B in the target picker / a refused orb reopen the
+   ring on that orb. Returns TRUE when an orb was used (itemUsed = it); FALSE with itemUsed = NONE
+   when nothing was used, or with itemUsed = an MP4 item (Bowser Suit) for the MP4 flow. */
+static BOOL
+OrbSelectExec(void)
 {
+    s32 pre = 0;
+    s32 slot;
+    s32 item;
+    s32 orb;
+    s32 i;
+    s32 tries = 0;
+
+    itemUsed = BOARD_ITEM_NONE;
+    while (TRUE) {
+        slot = Orb7Select(itemPlayer, pre, BoardComUseItemSlotGet(itemPlayer));
+        if (slot == ORB7_SEL_MAP || slot == ORB7_SEL_VIEW) {
+            /* MP7: the map / board view from the orb ring, then the ring again */
+            Orb7SelDrop(itemPlayer);
+            if (slot == ORB7_SEL_MAP) {
+                BoardViewMapExec(itemPlayer);
+            }
+            else {
+                BoardViewOverheadExec(itemPlayer);
+            }
+            BoardCameraTargetPlayerSet(itemPlayer);
+            BoardCameraMotionWait();
+            continue;
+        }
+        if (slot < 0 || slot >= ARRAY_COUNT(GWPlayer->items) || GWPlayer[itemPlayer].items[slot] == -1) {
+            Orb7SelDrop(itemPlayer);
+            itemUsed = BOARD_ITEM_NONE;
+            return FALSE;
+        }
+        item = GWPlayer[itemPlayer].items[slot];
+        boardItemUser = itemPlayer;
+        if (!ORB_ITEM_IS_ORB(item)) {
+            Orb7SelDrop(itemPlayer);
+            BoardPlayerItemRemove(itemPlayer, slot);
+            itemUsed = item;
+            return FALSE;
+        }
+        orb = ORB_OF_ITEM(item);
+        if (OrbUseRefused(itemPlayer, orb)) { /* MP7 MBCapsuleUse: refused, the ring again */
+            Orb7SelDrop(itemPlayer);
+            pre = slot;
+            if (GWPlayer[itemPlayer].com && ++tries >= 2) {
+                return FALSE;
+            }
+            continue;
+        }
+        if ((OrbKindGet(orb) == ORB_KIND_SELF || OrbKindGet(orb) == ORB_KIND_CHAR) && !Orb7UseWin(itemPlayer, orb)) {
+            if (!Orb6On()) { /* MP6 CapUseSelect "No": the pick stays (mbCapSelectResultSet) and flies back into the ring */
+                Orb7SelDrop(itemPlayer);
+            }
+            pre = slot;
+            continue;
+        }
+        BoardPlayerItemRemove(itemPlayer, slot);
+        if (OrbUseExec(itemPlayer, orb)) {
+            Orb7SelDrop(itemPlayer);
+            itemUsed = item;
+            return TRUE;
+        }
+        /* refused or backed out: OrbUseExec gave the orb back, reopen the ring on it */
+        Orb7SelDrop(itemPlayer);
+        pre = 0;
+        for (i = 0; i < ARRAY_COUNT(GWPlayer->items); i++) {
+            if (GWPlayer[itemPlayer].items[i] == item) {
+                pre = i;
+            }
+        }
+        if (GWPlayer[itemPlayer].com && ++tries >= 2) {
+            itemUsed = BOARD_ITEM_NONE; /* a CPU never loops on a refused orb */
+            return FALSE;
+        }
+    }
+}
+
+static void
+ItemUseProc(void)
+{
+    BOOL orbDone;
     s32 var_r24;
     s16 temp_r23;
     s32 var_r25;
@@ -1048,12 +1363,33 @@ static void ItemUseProc(void)
         }
     }
     temp_r23 = GWPlayer[itemPlayer].space_curr;
-    ItemUseTeamProc(1);
-    BoardFilterFadeInit(30, 0xA0);
-    ExecItemPick();
-    ItemUseTeamProc(0);
-    itemTeamF = 0;
-    BoardFilterFadeOut(30);
+    orbDone = FALSE;
+    if (OrbItemsOn()) {
+        /* MP7 MBCapsuleSelect: the orb ring over the player's head, no item window, no screen dim */
+        orbDone = OrbSelectExec();
+    }
+    else if (Item3On()) {
+        /* MP3 MBItemSel: MP3's item menu; the item works inside it (item3use.c) */
+        s32 item3Used = BOARD_ITEM_NONE;
+
+        orbDone = Item3SelectExec(itemPlayer, &item3Used);
+        itemUsed = item3Used;
+    }
+    else if (Item2On()) {
+        /* MP2: the one item held, MP2's lines (item2use.c) */
+        s32 item2Used = BOARD_ITEM_NONE;
+
+        orbDone = Item2SelectExec(itemPlayer, &item2Used);
+        itemUsed = item2Used;
+    }
+    else {
+        ItemUseTeamProc(1);
+        BoardFilterFadeInit(30, 0xA0);
+        ExecItemPick();
+        ItemUseTeamProc(0);
+        itemTeamF = 0;
+        BoardFilterFadeOut(30);
+    }
     if (itemUsed == BOARD_ITEM_BOWSER_SUIT) {
         dataDir = DATADIR_BKOOPASUIT;
     }
@@ -1065,8 +1401,32 @@ static void ItemUseProc(void)
         BoardDataAsyncWait(var_r24);
     }
     HideItemWindow();
-    BoardItemPrevSet(itemUsed);
-    if (itemUsed != BOARD_ITEM_NONE) {
+    if (orbDone) {
+        BoardItemPrevSet(itemUsed); /* used inside the ring loop (OrbSelectExec) */
+    }
+    else if (ORB_ITEM_IS_ORB(itemUsed)) {
+        /* an MP7 orb: orbuse.c, never item.c (its tables stop at item 13) */
+        if (!OrbUseExec(itemPlayer, ORB_OF_ITEM(itemUsed))) {
+            itemUsed = BOARD_ITEM_NONE;
+        }
+        BoardItemPrevSet(itemUsed);
+    }
+    else {
+        BoardItemPrevSet(itemUsed);
+    }
+    if (itemUsed != BOARD_ITEM_NONE && !ORB_ITEM_IS_ORB(itemUsed) && !ITEM3_ITEM_IS(itemUsed)) {
+        if (ItemDxOn()) {
+            switch (ITEMDX_OF_ITEM(itemUsed)) {
+                case ITEMDX_BOWSER_PHONE:
+                case ITEMDX_BLOCK_CARD:
+                case ITEMDX_CHANCE_CHARM:
+                case ITEMDX_FLY_GUY:
+                case ITEMDX_SWORDS:
+                case ITEMDX_CELL_SHOPPER:
+                    SetItemUIStatus(3); /* Deluxe #084: these scenes run with the item menu gone */
+                    break;
+            }
+        }
         switch (itemUsed) {
             case 13:
                 BoardMakeRandomItem();
@@ -1103,7 +1463,8 @@ static void ItemUseProc(void)
     HuPrcEnd();
 }
 
-static void FinishItemUse(s16 arg0, s32 arg1)
+static void
+FinishItemUse(s16 arg0, s32 arg1)
 {
     s32 var_r30;
     s32 i;
@@ -1140,7 +1501,8 @@ static void FinishItemUse(s16 arg0, s32 arg1)
     }
 }
 
-static void DestroyItemUse(void)
+static void
+DestroyItemUse(void)
 {
     s32 i;
 
@@ -1153,11 +1515,19 @@ static void DestroyItemUse(void)
     itemUseProc = NULL;
 }
 
-void BoardMakeRandomItem(void)
+void
+BoardMakeRandomItem(void)
 {
     s32 chosenItemIndex;
     s32 i;
 
+    if (ItemDxOn()) {
+        for (i = 0; i < ARRAY_COUNT(itemRandTbl); i++) {
+            itemRandTbl[i] = ITEMDX_ITEM(ItemDxBagItemGet(TRUE)); /* Deluxe #096 */
+        }
+        BoardItemBagItemSet(itemRandTbl);
+        return;
+    }
     for (i = 0; i < ARRAY_COUNT(itemRandTbl); i++) {
         chosenItemIndex = BoardRandMod(BOARD_ITEMS_END);
         if (chosenItemIndex != BOARD_ITEM_BOWSER_SUIT && chosenItemIndex != BOARD_ITEM_ITEM_BAG) {
@@ -1167,33 +1537,37 @@ void BoardMakeRandomItem(void)
     BoardItemBagItemSet(itemRandTbl);
 }
 
-static inline void TeamItemPosSetInlineFunc01(s32 arg0, s32 arg1, Vec *arg2)
+static inline void
+TeamItemPosSetInlineFunc01(s32 arg0, s32 arg1, Vec* arg2)
 {
-    UnkUiWork03 *temp_r29 = OM_GET_WORK_PTR(itemPickObj, UnkUiWork03);
-    Vec(*temp_r31)[6] = (void *)temp_r29->unk04;
+    UnkUiWork03* temp_r29 = omObjGetWork(itemPickObj, UnkUiWork03);
+    Vec(*temp_r31)[6] = (void*)temp_r29->unk04;
 
     temp_r31[arg0][arg1 + 2].x = arg2->x;
     temp_r31[arg0][arg1 + 2].y = arg2->y;
     temp_r31[arg0][arg1 + 2].z = arg2->z;
 }
 
-static inline void TeamItemPosSetInlineFunc02(s32 arg0, s32 arg1, Vec *arg2)
+static inline void
+TeamItemPosSetInlineFunc02(s32 arg0, s32 arg1, Vec* arg2)
 {
-    UnkUiWork03 *temp_r29 = OM_GET_WORK_PTR(itemPickObj, UnkUiWork03);
-    Vec(*temp_r31)[6] = (void *)temp_r29->unk04;
+    UnkUiWork03* temp_r29 = omObjGetWork(itemPickObj, UnkUiWork03);
+    Vec(*temp_r31)[6] = (void*)temp_r29->unk04;
 
     (temp_r31 + 4)[arg0][arg1 + 2].x = arg2->x;
     (temp_r31 + 4)[arg0][arg1 + 2].y = arg2->y;
     (temp_r31 + 4)[arg0][arg1 + 2].z = arg2->z;
 }
 
-static void TeamItemPosSet(s32 arg0, s32 arg1, Vec *arg2)
+static void
+TeamItemPosSet(s32 arg0, s32 arg1, Vec* arg2)
 {
     TeamItemPosSetInlineFunc01(arg0, arg1, arg2);
     TeamItemPosSetInlineFunc02(arg0, arg1, arg2);
 }
 
-static inline void ExecItemPickInlineFunc01(Vec (*arg0)[6])
+static inline void
+ExecItemPickInlineFunc01(Vec (*arg0)[6])
 {
     Vec sp1C;
     Vec sp28;
@@ -1211,7 +1585,7 @@ static inline void ExecItemPickInlineFunc01(Vec (*arg0)[6])
             }
             else {
                 BoardCameraRotGet(&sp1C);
-                temp_r24 = BoardModelCreate(itemMdlTbl[sp14], 0, 0);
+                temp_r24 = BoardModelCreate(UiItemSmallModelGet(sp14), 0, 0);
                 itemMdlId[i][j] = temp_r24;
                 sp28.x = arg0[i][j + 2].x;
                 sp28.y = arg0[i][j + 2].y;
@@ -1229,14 +1603,15 @@ static inline void ExecItemPickInlineFunc01(Vec (*arg0)[6])
     }
 }
 
-static inline void ExecItemPickInlineFunc02(s32 arg0, s8 arg1, s32 arg2)
+static inline void
+ExecItemPickInlineFunc02(s32 arg0, s8 arg1, s32 arg2)
 {
-    UnkUiWork03 *sp10;
+    UnkUiWork03* sp10;
 
     BoardPickerCreate(arg0, arg1, itemPosTemp, arg2);
     CreateItemWindow(arg0, arg1);
-    sp10 = OM_GET_WORK_PTR(pickerObj, UnkUiWork03);
-    pickerObj->func = UpdateItemPickGfx;
+    sp10 = omObjGetWork(pickerObj, UnkUiWork03);
+    pickerObj->objFunc = UpdateItemPickGfx;
     while (!CheckItemWindow()) {
         HuPrcVSleep();
     }
@@ -1245,7 +1620,8 @@ static inline void ExecItemPickInlineFunc02(s32 arg0, s8 arg1, s32 arg2)
     }
 }
 
-static void ExecItemPick(void)
+static void
+ExecItemPick(void)
 {
     Vec sp40;
     s32 sp18;
@@ -1253,15 +1629,15 @@ static void ExecItemPick(void)
     s32 var_r23;
     s32 i;
     s32 j;
-    UnkUiWork03 *temp_r27;
+    UnkUiWork03* temp_r27;
     Vec(*temp_r28)[6];
 
     if (_CheckFlag(FLAG_ID_MAKE(1, 11))) {
         BoardTutorialHostHide(0);
     }
     itemPickObj = omAddObjEx(boardObjMan, 0x7E03, 0, 0, -1, &UpdateItemPick);
-    temp_r27 = OM_GET_WORK_PTR(itemPickObj, UnkUiWork03);
-    temp_r27->unk04 = HuMemDirectMallocNum(HEAP_SYSTEM, 8 * sizeof(Vec[6]), MEMORY_DEFAULT_NUM);
+    temp_r27 = omObjGetWork(itemPickObj, UnkUiWork03);
+    temp_r27->unk04 = HuMemDirectMallocNum(HEAP_HEAP, 8 * sizeof(Vec[6]), HU_MEMNUM_OVL);
     temp_r27->unk00_bit0 = 0;
     temp_r27->unk01 = 0;
     temp_r27->unk02 = 0;
@@ -1271,7 +1647,7 @@ static void ExecItemPick(void)
     BoardStatusItemHideSet(1, 0);
     BoardStatusItemHideSet(2, 0);
     BoardStatusItemHideSet(3, 0);
-    temp_r28 = (void *)temp_r27->unk04;
+    temp_r28 = (void*)temp_r27->unk04;
     for (var_r22 = i = 0; i < 4; i++) {
         if (itemTeamF != 0) {
             if (itemTeam == GWPlayerTeamGet(i)) {
@@ -1307,7 +1683,7 @@ static void ExecItemPick(void)
             (temp_r28 + 4)[i][j].z = temp_r28[i][j].z = 0.0f;
         }
     }
-    ExecItemPickInlineFunc01((void *)temp_r27->unk04);
+    ExecItemPickInlineFunc01((void*)temp_r27->unk04);
     memset(itemPosTemp, 0, 0x48);
     var_r23 = BoardPlayerItemCount(itemPlayer);
     ItemGetPos(itemPlayer, &itemPosTemp[0]);
@@ -1323,10 +1699,11 @@ static void ExecItemPick(void)
     ExecItemPickInlineFunc02(itemPlayer, var_r23, sp18);
 }
 
-static void UpdateItemPick(omObjData *arg0)
+static void
+UpdateItemPick(OMOBJ* arg0)
 {
-    UnkUiWork03 *temp_r28 = OM_GET_WORK_PTR(arg0, UnkUiWork03);
-    UnkUiStatusStruct *temp_r26;
+    UnkUiWork03* temp_r28 = omObjGetWork(arg0, UnkUiWork03);
+    UnkUiStatusStruct* temp_r26;
     Vec(*temp_r27)[6];
     Vec sp14;
     Vec sp8;
@@ -1370,7 +1747,7 @@ static void UpdateItemPick(omObjData *arg0)
             }
         }
         MakeItemPickSpace(temp_r28);
-        temp_r27 = (void *)temp_r28->unk04;
+        temp_r27 = (void*)temp_r28->unk04;
         for (i = 0; i < 4; i++) {
             temp_r26 = &uiStatus[i];
             for (j = 0; j < 6; j++) {
@@ -1394,7 +1771,8 @@ static void UpdateItemPick(omObjData *arg0)
     }
 }
 
-static void MakeItemPickSpace(UnkUiWork03 *arg0)
+static void
+MakeItemPickSpace(UnkUiWork03* arg0)
 {
     Vec sp8;
     float var_f29;
@@ -1402,7 +1780,7 @@ static void MakeItemPickSpace(UnkUiWork03 *arg0)
     s32 j;
     Vec(*temp_r28)[6];
 
-    temp_r28 = (void *)arg0->unk04;
+    temp_r28 = (void*)arg0->unk04;
     if (!arg0->unk00_bit1) {
         if (arg0->unk03 < 90) {
             if (arg0->unk03 == 0) {
@@ -1449,15 +1827,25 @@ static void MakeItemPickSpace(UnkUiWork03 *arg0)
     }
 }
 
-static void SetItemUIStatus(s32 arg0)
+static void
+SetItemUIStatus(s32 arg0)
 {
-    UnkUiWork03 *temp_r27 = OM_GET_WORK_PTR(itemPickObj, UnkUiWork03);
-    Vec(*temp_r28)[6] = (void *)temp_r27->unk04;
+    UnkUiWork03* temp_r27;
+    Vec(*temp_r28)[6];
     float var_f31;
     float var_f30;
     s32 i;
     s32 j;
 
+    /* v17z248: the item picker object closes and deletes itself (MakeItemPickSpace sets unk00_bit0 once the
+       slide-out ends). After a long orb scene (Kyle 12-11: the Tweester Orb throw takes 7 s) it was already
+       gone when ExecItemUse closed it again: omObjGetWork(NULL) read address 0x50 = crash after the throw.
+       Nothing to close then (BoardItemGetDestPos checks itemPickObj the same way). */
+    if (itemPickObj == NULL) {
+        return;
+    }
+    temp_r27 = omObjGetWork(itemPickObj, UnkUiWork03);
+    temp_r28 = (void*)temp_r27->unk04;
     switch (arg0) {
         case 3:
         case 0:
@@ -1494,7 +1882,8 @@ static void SetItemUIStatus(s32 arg0)
     temp_r27->unk01 = arg0;
 }
 
-void BoardItemGetDestPos(s32 arg0, Vec *arg1)
+void
+BoardItemGetDestPos(s32 arg0, Vec* arg1)
 {
     Vec spC;
     s32 i;
@@ -1503,11 +1892,12 @@ void BoardItemGetDestPos(s32 arg0, Vec *arg1)
     spC.y = statusPosTbl[arg0][1];
     spC.z = 0.0f;
     for (i = 0; i < 3; i++) {
-        VECAdd((Vec *)&statusItemPosTbl[i + 2], &spC, &arg1[i]);
+        VECAdd((Vec*)&statusItemPosTbl[i + 2], &spC, &arg1[i]);
     }
 }
 
-static void ItemGetPos(s32 arg0, Vec *arg1)
+static void
+ItemGetPos(s32 arg0, Vec* arg1)
 {
     Vec spC;
     s32 var_r29;
@@ -1529,11 +1919,12 @@ static void ItemGetPos(s32 arg0, Vec *arg1)
     }
     spC.z = 0.0f;
     for (i = 0; i < 3; i++) {
-        VECAdd((Vec *)statusItemPosTbl[i + 2], &spC, &arg1[i]);
+        VECAdd((Vec*)statusItemPosTbl[i + 2], &spC, &arg1[i]);
     }
 }
 
-void BoardItemStatusKill(s32 arg0)
+void
+BoardItemStatusKill(s32 arg0)
 {
     Vec sp68[3];
     Vec sp44[3];
@@ -1561,7 +1952,8 @@ void BoardItemStatusKill(s32 arg0)
         }
         sp8.z = 0.0f;
         for (i = 0; i < ARRAY_COUNT(GWPlayer->items); i++) {
-            VECAdd((Vec*) statusItemPosTbl[i + 2], &sp8, &sp68[i]);
+            VECAdd((Vec*)statusItemPosTbl[i + 2], &sp8, &sp68[i]);
+            sp20[i].x = sp20[i].y = sp20[i].z = 1.0f;
             if (itemMdlId[arg0][i] != -1) {
                 BoardModelRotGet(itemMdlId[arg0][i], &sp44[i]);
                 BoardModelScaleGet(itemMdlId[arg0][i], &sp20[i]);
@@ -1572,7 +1964,7 @@ void BoardItemStatusKill(s32 arg0)
         for (i = 0; i < ARRAY_COUNT(GWPlayer->items); i++) {
             temp_r25 = GWPlayer[arg0].items[i];
             if (temp_r25 != BOARD_ITEM_NONE) {
-                temp_r28 = BoardModelCreate(itemMdlTbl[temp_r25], 0, 0);
+                temp_r28 = BoardModelCreate(UiItemSmallModelGet(temp_r25), 0, 0);
                 itemMdlId[arg0][i] = temp_r28;
                 BoardCameraRotGet(&sp14);
                 BoardModelPosSetV(temp_r28, &sp68[i]);
@@ -1587,9 +1979,10 @@ void BoardItemStatusKill(s32 arg0)
     }
 }
 
-static void UpdateItemPickGfx(omObjData *arg0)
+static void
+UpdateItemPickGfx(OMOBJ* arg0)
 {
-    UnkUiWork01 *temp_r30 = OM_GET_WORK_PTR(arg0, UnkUiWork01);
+    UnkUiWork01* temp_r30 = omObjGetWork(arg0, UnkUiWork01);
 
     if (temp_r30->unk00_bit0 || BoardIsKill()) {
         HuWinKill(temp_r30->unk06);
@@ -1616,7 +2009,7 @@ static void UpdateItemPickGfx(omObjData *arg0)
                 HuSprBankSet(temp_r30->unk04, 0, 1);
                 HuSprAttrSet(temp_r30->unk04, 0, HUSPR_ATTR_LOOP);
                 HuSprAttrReset(temp_r30->unk04, 0, HUSPR_ATTR_NOANIM);
-                arg0->func = UpdateItemPickup;
+                arg0->objFunc = UpdateItemPickup;
                 HuWinDispOff(temp_r30->unk06);
             }
             else {
@@ -1627,9 +2020,10 @@ static void UpdateItemPickGfx(omObjData *arg0)
     }
 }
 
-static void UpdateItemPickup(omObjData *arg0)
+static void
+UpdateItemPickup(OMOBJ* arg0)
 {
-    UnkUiWork01 *temp_r31 = OM_GET_WORK_PTR(arg0, UnkUiWork01);
+    UnkUiWork01* temp_r31 = omObjGetWork(arg0, UnkUiWork01);
     Vec sp50;
     Vec sp44;
     Vec sp38;
@@ -1671,8 +2065,11 @@ static void UpdateItemPickup(omObjData *arg0)
                 BoardModelRotGet(itemMdlId[var_r29][var_r28], &sp38);
                 BoardModelScaleGet(itemMdlId[var_r29][var_r28], &sp44);
                 itemUsed = GWPlayer[var_r29].items[var_r28];
+                if (ItemDxOn() && ITEMDX_OF_ITEM(itemUsed) == ITEMDX_MYSTERY) {
+                    itemUsed = ITEMDX_ITEM(ItemDxMysteryGet()); /* Deluxe #040: the Mystery Sphere becomes its item */
+                }
                 boardItemUser = var_r29;
-                itemPickupMdlId = BoardModelCreate(itemMdlTbl[itemUsed], NULL, 0);
+                itemPickupMdlId = BoardModelCreate(UiItemSmallModelGet(itemUsed), NULL, 0);
                 BoardModelPosSetV(itemPickupMdlId, &sp50);
                 BoardModelRotSetV(itemPickupMdlId, &sp38);
                 BoardModelScaleSetV(itemPickupMdlId, &sp44);
@@ -1759,14 +2156,15 @@ static void UpdateItemPickup(omObjData *arg0)
     }
 }
 
-static BOOL CheckItemWindow(void)
+static BOOL
+CheckItemWindow(void)
 {
-    UnkUiWork01 *temp_r31;
+    UnkUiWork01* temp_r31;
 
     if (pickerObj == 0) {
         return TRUE;
     }
-    temp_r31 = OM_GET_WORK_PTR(pickerObj, UnkUiWork01);
+    temp_r31 = omObjGetWork(pickerObj, UnkUiWork01);
     if (temp_r31->unk00_bit3 == 6) {
         return TRUE;
     }
@@ -1775,17 +2173,19 @@ static BOOL CheckItemWindow(void)
     }
 }
 
-static void HideItemWindow(void)
+static void
+HideItemWindow(void)
 {
-    UnkUiWork01 *temp_r31;
+    UnkUiWork01* temp_r31;
 
     if (pickerObj) {
-        temp_r31 = OM_GET_WORK_PTR(pickerObj, UnkUiWork01);
+        temp_r31 = omObjGetWork(pickerObj, UnkUiWork01);
         temp_r31->unk00_bit0 = 1;
     }
 }
 
-static void CreateItemWindow(s32 arg0, s32 arg1)
+static void
+CreateItemWindow(s32 arg0, s32 arg1)
 {
     Vec sp10;
     float sp8[2];
@@ -1794,19 +2194,19 @@ static void CreateItemWindow(s32 arg0, s32 arg1)
     s32 var_r27;
     s32 temp_r28;
     s32 i;
-    omObjData *temp_r26;
-    UnkUiWork04 *temp_r29;
-    UnkUiWindowStruct *temp_r31;
+    OMOBJ* temp_r26;
+    UnkUiWork04* temp_r29;
+    UnkUiWindowStruct* temp_r31;
 
     temp_f31 = 0.25f;
     temp_r26 = omAddObjEx(boardObjMan, 0x107, 0, 0, -1, UpdateItemWindow);
     itemWindowObj = temp_r26;
-    temp_r29 = OM_GET_WORK_PTR(temp_r26, UnkUiWork04);
+    temp_r29 = omObjGetWork(temp_r26, UnkUiWork04);
     temp_r29->unk00_bit0 = 0;
     temp_r29->unk01 = 0;
     temp_r29->unk03 = 0;
     temp_r29->unk02 = arg1;
-    temp_r29->unk04 = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(UnkUiWindowStruct), MEMORY_DEFAULT_NUM);
+    temp_r29->unk04 = HuMemDirectMallocNum(HEAP_HEAP, sizeof(UnkUiWindowStruct), HU_MEMNUM_OVL);
     temp_r26->trans.x = 0.0f;
     if (GWTeamGet()) {
         var_f30 = 32.0f;
@@ -1823,9 +2223,9 @@ static void CreateItemWindow(s32 arg0, s32 arg1)
         }
         temp_r28 = GWPlayer[arg0].items[var_r27];
         if (temp_r28 == BOARD_ITEM_NONE) {
-            temp_r31->unk12[i] = temp_r31->unk1E[i]
-                = temp_r31->unk06[i] = temp_r31->unk00[i] = -1;
-        } else {
+            temp_r31->unk12[i] = temp_r31->unk1E[i] = temp_r31->unk06[i] = temp_r31->unk00[i] = -1;
+        }
+        else {
             temp_r31->unk00[i] = temp_r28;
             temp_r31->unk74[i].x = i * HU_DISP_WIDTHF + 36.0f;
             temp_r31->unk74[i].y = var_f30 + HU_DISP_CENTERY;
@@ -1836,11 +2236,11 @@ static void CreateItemWindow(s32 arg0, s32 arg1)
             HuWinCenterPosSet(temp_r31->unk12[i], 0.0f, 48.0f);
             HuWinMesSpeedSet(temp_r31->unk12[i], 0);
             HuWinMesSet(temp_r31->unk12[i], BoardItemNameGet(temp_r28));
-            HuWinMesMaxSizeGet(1, sp8, temp_r28 + MAKE_MESSID(0x08, 0x0E));
+            HuWinMesMaxSizeGet(1, sp8, UiItemDescGet(temp_r28));
             temp_r31->unk1E[i] = HuWinCreate(temp_r31->unk2C[i].x, temp_r31->unk2C[i].y - (-94.0f), sp8[0], sp8[1], 0);
             HuWinDrawNoSet(temp_r31->unk1E[i], 0x40);
             HuWinMesSpeedSet(temp_r31->unk1E[i], 0);
-            HuWinMesSet(temp_r31->unk1E[i], temp_r28 + MAKE_MESSID(0x08, 0x0E));
+            HuWinMesSet(temp_r31->unk1E[i], UiItemDescGet(temp_r28));
             sp10.x = temp_r31->unk2C[i].x + 48.0f;
             sp10.y = temp_r31->unk2C[i].y;
             sp10.z = 400.0f;
@@ -1862,34 +2262,37 @@ static void CreateItemWindow(s32 arg0, s32 arg1)
     }
 }
 
-static BOOL CheckItemWindowSlide(void)
+static BOOL
+CheckItemWindowSlide(void)
 {
-    UnkUiWork04 *temp_r31;
+    UnkUiWork04* temp_r31;
 
     if (itemWindowObj == 0) {
         return TRUE;
     }
-    temp_r31 = OM_GET_WORK_PTR(itemWindowObj, UnkUiWork04);
+    temp_r31 = omObjGetWork(itemWindowObj, UnkUiWork04);
     return (temp_r31->unk03 != 0) ? FALSE : TRUE;
 }
 
-static void KillItemWindow(void)
+static void
+KillItemWindow(void)
 {
-    UnkUiWork04 *temp_r31;
+    UnkUiWork04* temp_r31;
 
     if (itemWindowObj) {
-        temp_r31 = OM_GET_WORK_PTR(itemWindowObj, UnkUiWork04);
+        temp_r31 = omObjGetWork(itemWindowObj, UnkUiWork04);
         temp_r31->unk00_bit0 = 1;
     }
 }
 
-static void SetItemWindowCurr(s32 arg0)
+static void
+SetItemWindowCurr(s32 arg0)
 {
-    UnkUiWork04 *temp_r31;
-    UnkUiWindowStruct *temp_r30;
+    UnkUiWork04* temp_r31;
+    UnkUiWindowStruct* temp_r30;
 
     if (itemWindowObj) {
-        temp_r31 = OM_GET_WORK_PTR(itemWindowObj, UnkUiWork04);
+        temp_r31 = omObjGetWork(itemWindowObj, UnkUiWork04);
         if (temp_r31->unk02 > 1 && arg0 != temp_r31->unk01) {
             temp_r30 = temp_r31->unk04;
             temp_r30->unk74[temp_r31->unk01].x = -576.0f;
@@ -1900,19 +2303,20 @@ static void SetItemWindowCurr(s32 arg0)
     }
 }
 
-static void UpdateItemWindow(omObjData *arg0)
+static void
+UpdateItemWindow(OMOBJ* arg0)
 {
     Vec sp20;
     Vec sp14;
     Vec sp8;
-    UnkUiWork04 *temp_r29;
-    UnkUiWindowStruct *temp_r31;
+    UnkUiWork04* temp_r29;
+    UnkUiWindowStruct* temp_r31;
     s32 var_r27;
     s32 i;
     Mtx sp5C;
     Mtx sp2C;
 
-    temp_r29 = OM_GET_WORK_PTR(arg0, UnkUiWork04);
+    temp_r29 = omObjGetWork(arg0, UnkUiWork04);
     temp_r31 = temp_r29->unk04;
     if (temp_r29->unk00_bit0 || (BoardIsKill() != 0)) {
         for (i = 0; i < temp_r29->unk02; i++) {
@@ -1966,7 +2370,8 @@ static void UpdateItemWindow(omObjData *arg0)
     }
 }
 
-static void CreatePickerWindow(UnkUiWork01 *arg0, s32 arg1)
+static void
+CreatePickerWindow(UnkUiWork01* arg0, s32 arg1)
 {
     float spC[2];
 
@@ -2004,7 +2409,8 @@ static void CreatePickerWindow(UnkUiWork01 *arg0, s32 arg1)
     }
 }
 
-static void KillPickerWindow(UnkUiWork01 *arg0)
+static void
+KillPickerWindow(UnkUiWork01* arg0)
 {
     if (arg0->unk06 != -1) {
         HuWinKill(arg0->unk06);

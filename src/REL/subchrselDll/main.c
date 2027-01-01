@@ -1,4 +1,5 @@
 #include "game/audio.h"
+#include "game/chrman.h"
 #include "game/object.h"
 #include "game/gamework_data.h"
 #include "game/printfunc.h"
@@ -71,6 +72,12 @@ static void SubchrMain()
     for(i=0; i<4; i++) {
         character[i] = GWPlayerCfg[i].character;
         ext_character[i] = 0;
+        if(character[i] >= 8 && character[i] <= 13) {
+            ext_character[i] = character[i] - 7;
+            character[i] = i;
+        } else if(character[i] < 0 || character[i] >= 8) {
+            character[i] = i;
+        }
         dirPlayer[i] = 0;
     }
     cursor_pos = 0;
@@ -92,13 +99,16 @@ static void SubchrMain()
             if(ext_character[i] != 0) {
                 print8(x+200, y, 2.0f, extCharNameTbl[ext_character[i]]);
             } else {
-                print8(x+200, y, 2.0f, charNameTbl[character[i]]);
+                char *guestName = CharGuestNameGet((s16)character[i]);
+                print8(x+200, y, 2.0f, guestName != NULL ? guestName : charNameTbl[character[i]]);
             }
         }
         if(GetBtns() & PAD_BUTTON_START) {
             for(i=0; i<4; i++) {
                 if(ext_character[i] != 0) {
                     GWPlayerCfg[i].character = ext_character[i]+7;
+                } else {
+                    GWPlayerCfg[i].character = character[i];
                 }
             }
             HuAudFadeOut(30);

@@ -1,9 +1,14 @@
+#include "game/bowser_mode.h"
 #include "dolphin.h"
 #include "game/wipe.h"
 #include "game/memory.h"
 #include "game/flag.h"
+#include "game/printfunc.h"
 #include "game/board/tutorial.h"
+#include "ext_math.h"
 #include "version.h"
+
+extern BOOL omMp7OvlNow(void); /* v17z204, objmain.c */
 
 s16 HuSysVWaitGet(s16 old);
 
@@ -14,6 +19,11 @@ BOOL wipeFadeInF;
 
 static void WipeColorFill(GXColor color);
 static void WipeFrameStill(GXColor color);
+static void WipeLoadingDraw(void);
+
+static s32 wipeLoadingActive;
+static u32 wipeLoadingFrame;
+static char wipeLoadingLabel[32];
 
 
 static s32 WipeNormalFade(void);
@@ -43,6 +53,27 @@ void WipeInit(GXRenderModeObj *rmode)
 	wipe->h = rmode->efbHeight;
 	wipe->x = 0;
 	wipe->y = 0;
+	wipeLoadingActive = 0;
+	wipeLoadingFrame = 0;
+	wipeLoadingLabel[0] = '\0';
+}
+
+void WipeLoadingSet(s32 active, const char *label)
+{
+	const char *src;
+	s32 i;
+
+	wipeLoadingActive = active ? 1 : 0;
+	if (!wipeLoadingActive) {
+		wipeLoadingFrame = 0;
+		wipeLoadingLabel[0] = '\0';
+		return;
+	}
+	src = (label != NULL && label[0] != '\0') ? label : "NOW LOADING...";
+	for (i = 0; i < (s32)sizeof(wipeLoadingLabel) - 1 && src[i] != '\0'; i++) {
+		wipeLoadingLabel[i] = src[i];
+	}
+	wipeLoadingLabel[i] = '\0';
 }
 
 void WipeExecAlways(void)
@@ -58,6 +89,9 @@ void WipeExecAlways(void)
 				WipeFrameStill(wipe->color);
 			} else {
 				WipeColorFill(wipe->color);
+			}
+			if(wipeLoadingActive) {
+				WipeLoadingDraw();
 			}
 			break;
 			
@@ -116,11 +150,23 @@ void WipeCreate(s16 mode, s16 type, s16 duration)
 	}
 	wipe = &wipeData;
 	if(wipe->stat) {
-		return;
+		/* v17z219: MP7 games fade out for 60 frames and ask for the fade in on their own frame 60.
+		   MP4 runs objects before WipeExecAlways, so the fade out still counts as running on that
+		   frame and MP4 dropped the fade in: the winner screen stayed white (Kart Wheeled, Easy
+		   Pickings, Buzzstormer, Battery Ram, Hop-O-Matic 4000). In an MP7 overlay a fade in may
+		   replace a fade out that is still running, like on MP7. */
+		if(!(mode == WIPE_MODE_IN && wipe->mode == WIPE_MODE_OUT && omMp7OvlNow())) {
+			return;
+		}
+	}
+	if(omMp7OvlNow() && type > WIPE_TYPE_DUMMY) {
+		/* MP7 wipe types above 2 (type 5 on the winner screens) do not exist in MP4 */
+		type = WIPE_TYPE_NORMAL;
 	}
 	if(mode == WIPE_MODE_IN || mode == WIPE_MODE_OUT) {
 		if(mode == WIPE_MODE_IN) {
 			wipeFadeInF = TRUE;
+			wipeLoadingActive = 0;
 		}
 		wipe->mode = mode;
 		wipe->stat = 1;
@@ -243,10 +289,21 @@ static s32 WipeCrossFade(void)
 	}
 	if(wipe->copy_data == NULL) {
 		size = GXGetTexBufferSize(wipe->w, wipe->h, GX_TF_RGB565, GX_FALSE, 0);
-		wipe->copy_data = HuMemDirectMallocNum(HEAP_DATA, size, 0x20000000);
+		#ifdef TARGET_PC
+		wipe->copy_data = BowserHook_WipeCopyAlloc(HEAP_MODEL, size, 0x20000000);
+#else
+		wipe->copy_data = HuMemDirectMallocNum(HEAP_MODEL, size, 0x20000000);
+#endif
+		if(wipe->copy_data == NULL) {
+			return WipeNormalFade();
+		}
 		GXSetTexCopySrc(wipe->x, wipe->y, wipe->w, wipe->h);
 		GXSetTexCopyDst(wipe->w, wipe->h, GX_TF_RGB565, GX_FALSE);
+		#ifdef TARGET_PC
+		BowserHook_WipeCopyTex(wipe->copy_data, GX_FALSE);
+#else
 		GXCopyTex(wipe->copy_data, GX_FALSE);
+#endif
 		DCStoreRangeNoSync(wipe->copy_data, size);
 	}
 	alpha = (wipe->time/wipe->duration)*255.0f;
@@ -333,4 +390,162 @@ static void WipeFrameStill(GXColor color)
 #ifdef TARGET_PC
   	GXDestroyTexObj(&tex);
 #endif
+}
+
+static void WipeLoadingDraw(void)
+{
+	static GXColor colorN = { 0xFF, 0xFF, 0xFF, 0xFF };
+	Mtx44 proj;
+	Mtx modelview;
+	WipeState *wipe;
+	float ulx, lrx, uly, lry;
+	float px, py, pw, ph;
+	float cx, cy, rOut, rIn;
+	float baseDeg, pulse, rad, r;
+	float bx, by, bw, bh, segW, phase, segX;
+	s32 i, savedColor, len;
+	float txtScale;
+
+	wipe = &wipeData;
+	ulx = (float)wipe->x;
+	lrx = (float)(wipe->x + wipe->w);
+	uly = (float)wipe->y;
+	lry = (float)(wipe->y + wipe->h + 1);
+
+	MTXOrtho(proj, uly, lry, ulx, lrx, 0.0f, 10.0f);
+	GXSetProjection(proj, GX_ORTHOGRAPHIC);
+	MTXIdentity(modelview);
+	GXLoadPosMtxImm(modelview, GX_PNMTX0);
+	GXSetCurrentMtx(GX_PNMTX0);
+	GXSetViewport(0.0f, 0.0f, (float)wipe->w, (float)(wipe->h + 1), 0.0f, 1.0f);
+	GXSetScissor(0, 0, wipe->w, wipe->h + 1);
+
+	GXClearVtxDesc();
+	GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+	GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+	GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
+	GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+	GXSetNumChans(1);
+	GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, 0, GX_DF_NONE, GX_AF_NONE);
+	GXSetNumTexGens(0);
+	GXSetNumTevStages(1);
+	GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+	GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+	GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+	GXSetAlphaUpdate(GX_FALSE);
+	GXSetColorUpdate(GX_TRUE);
+	GXSetAlphaCompare(GX_GEQUAL, 1, GX_AOP_AND, GX_GEQUAL, 1);
+	GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
+	GXSetCullMode(GX_CULL_NONE);
+
+	/* Bottom-right panel safely inside overscan margin */
+	pw = 196.0f;
+	ph = 56.0f;
+	px = (float)wipe->w - pw - 32.0f;
+	py = (float)wipe->h - ph - 28.0f;
+
+	/* Subtle golden outer border + dark translucent backdrop */
+	GXBegin(GX_QUADS, GX_VTXFMT0, 8);
+	GXPosition2f32(px - 1.5f, py - 1.5f);
+	GXColor4u8(240, 195, 60, 210);
+	GXPosition2f32(px + pw + 1.5f, py - 1.5f);
+	GXColor4u8(240, 195, 60, 210);
+	GXPosition2f32(px + pw + 1.5f, py + ph + 1.5f);
+	GXColor4u8(180, 125, 20, 210);
+	GXPosition2f32(px - 1.5f, py + ph + 1.5f);
+	GXColor4u8(180, 125, 20, 210);
+
+	GXPosition2f32(px, py);
+	GXColor4u8(16, 20, 36, 224);
+	GXPosition2f32(px + pw, py);
+	GXColor4u8(16, 20, 36, 224);
+	GXPosition2f32(px + pw, py + ph);
+	GXColor4u8(8, 10, 20, 236);
+	GXPosition2f32(px, py + ph);
+	GXColor4u8(8, 10, 20, 236);
+	GXEnd();
+
+	/* Rotating 5-pointed Mario Party Star (rim + bright gold faceted core) */
+	cx = px + 30.0f;
+	cy = py + 28.0f;
+	baseDeg = (float)(wipeLoadingFrame % 120) * 3.0f - 90.0f;
+	pulse = 1.0f + 0.06f * (float)sind((float)(wipeLoadingFrame % 60) * 6.0f);
+	rOut = 18.0f * pulse;
+	rIn = 8.0f * pulse;
+
+	/* Dark gold rim behind star */
+	GXBegin(GX_TRIANGLEFAN, GX_VTXFMT0, 12);
+	GXPosition2f32(cx, cy);
+	GXColor4u8(150, 85, 0, 255);
+	for (i = 0; i <= 10; i++) {
+		rad = baseDeg + (float)i * 36.0f;
+		r = ((i & 1) == 0) ? (rOut + 2.5f) : (rIn + 1.5f);
+		GXPosition2f32(cx + r * (float)cosd(rad), cy + r * (float)sind(rad));
+		GXColor4u8(150, 85, 0, 255);
+	}
+	GXEnd();
+
+	/* Bright golden star */
+	GXBegin(GX_TRIANGLEFAN, GX_VTXFMT0, 12);
+	GXPosition2f32(cx, cy);
+	GXColor4u8(255, 252, 190, 255);
+	for (i = 0; i <= 10; i++) {
+		rad = baseDeg + (float)i * 36.0f;
+		if ((i & 1) == 0) {
+			GXPosition2f32(cx + rOut * (float)cosd(rad), cy + rOut * (float)sind(rad));
+			GXColor4u8(255, 210, 35, 255);
+		} else {
+			GXPosition2f32(cx + rIn * (float)cosd(rad), cy + rIn * (float)sind(rad));
+			GXColor4u8(255, 165, 0, 255);
+		}
+	}
+	GXEnd();
+
+	/* Sleek animated pulsing progress bar underneath label */
+	bx = px + 58.0f;
+	by = py + 35.0f;
+	bw = 124.0f;
+	bh = 8.0f;
+	segW = 42.0f;
+	i = (s32)(wipeLoadingFrame % 90);
+	phase = (i < 45) ? ((float)i / 45.0f) : ((float)(90 - i) / 45.0f);
+	segX = bx + 2.0f + phase * (bw - 4.0f - segW);
+
+	GXBegin(GX_QUADS, GX_VTXFMT0, 8);
+	/* Bar track */
+	GXPosition2f32(bx, by);
+	GXColor4u8(42, 50, 76, 255);
+	GXPosition2f32(bx + bw, by);
+	GXColor4u8(42, 50, 76, 255);
+	GXPosition2f32(bx + bw, by + bh);
+	GXColor4u8(26, 30, 48, 255);
+	GXPosition2f32(bx, by + bh);
+	GXColor4u8(26, 30, 48, 255);
+
+	/* Sliding golden pulse bar */
+	GXPosition2f32(segX, by + 1.5f);
+	GXColor4u8(255, 200, 30, 255);
+	GXPosition2f32(segX + segW, by + 1.5f);
+	GXColor4u8(255, 248, 150, 255);
+	GXPosition2f32(segX + segW, by + bh - 1.5f);
+	GXColor4u8(255, 185, 15, 255);
+	GXPosition2f32(segX, by + bh - 1.5f);
+	GXColor4u8(245, 150, 0, 255);
+	GXEnd();
+
+	GXSetCullMode(GX_CULL_BACK);
+	GXSetChanMatColor(GX_COLOR0A0, colorN);
+
+	/* Label drawn right after WipeExecAlways via pfDrawFonts */
+	len = 0;
+	while (wipeLoadingLabel[len] != '\0') {
+		len++;
+	}
+	txtScale = (len > 14) ? 1.0f : 1.15f;
+	savedColor = fontcolor;
+	fontcolor = FONT_COLOR_WHITE;
+	print8((s16)(px + 58.0f), (s16)(py + 13.0f), txtScale, "\xFD\x01%s", wipeLoadingLabel);
+	fontcolor = savedColor;
+
+	wipeLoadingFrame++;
 }

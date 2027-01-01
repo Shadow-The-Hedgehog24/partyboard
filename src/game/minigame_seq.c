@@ -10,6 +10,7 @@
 #include "game/sprite.h"
 #include "game/window.h"
 #include "game/wipe.h"
+#include "game/chrman.h"
 
 #include "game/minigame_seq.h"
 
@@ -236,7 +237,12 @@ s16 MGSeqCreate(s16 type, ...)
             type = MG_SEQ_TYPE_4P;
         }
         else {
-            type = mgSeqTypeTbl[mgInfoTbl[GWSystem.mg_next].type];
+            if (mgInfoTbl[GWSystem.mg_next].type < 9) {
+                type = mgSeqTypeTbl[mgInfoTbl[GWSystem.mg_next].type];
+            }
+            else {
+                type = MG_SEQ_TYPE_4P; /* MP7 port: type 9 (MP7 duel) has no MP4 banner of its own */
+            }
         }
     }
     ret = CreateSeq(type, params);
@@ -1064,7 +1070,7 @@ s32 MGSeqUpdateMGBasic(SeqWork *work)
                         }
                     }
                     if (work->time == 40) {
-                        idx = HuAudFXPlay(36);
+                        idx = HuAudAnnouncerPlay(ANN_SE_START, 36);
                         work->stat |= 0x10;
                     }
                     if (work->time == 60) {
@@ -1078,10 +1084,10 @@ s32 MGSeqUpdateMGBasic(SeqWork *work)
                 else {
                     if (work->time == 1) {
                         if (work->state == 1) {
-                            HuAudFXPlay(37);
+                            HuAudAnnouncerPlay(ANN_SE_FINISH, 37);
                         }
                         else {
-                            HuAudFXPlay(40);
+                            HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                         }
                         MGSeqPauseEnableCtrl(0);
                         work->stat |= 0x10;
@@ -1359,7 +1365,7 @@ s32 MGSeqUpdateMGBattle(SeqWork *work)
                         }
                     }
                     if (work->time == 60) {
-                        HuAudFXPlay(36);
+                        HuAudAnnouncerPlay(ANN_SE_START, 36);
                         work->stat |= 0x10;
                     }
                     if (work->time == 80) {
@@ -1373,10 +1379,10 @@ s32 MGSeqUpdateMGBattle(SeqWork *work)
                 else {
                     if (work->time == 1) {
                         if (work->state == 1) {
-                            HuAudFXPlay(37);
+                            HuAudAnnouncerPlay(ANN_SE_FINISH, 37);
                         }
                         else {
-                            HuAudFXPlay(40);
+                            HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                         }
                         MGSeqPauseEnableCtrl(0);
                         work->stat |= 0x10;
@@ -1583,7 +1589,7 @@ s32 MGSeqUpdateMG1vs3(SeqWork *work)
                         }
                     }
                     if (work->time == 70) {
-                        HuAudFXPlay(36);
+                        HuAudAnnouncerPlay(ANN_SE_START, 36);
                         work->stat |= 0x10;
                     }
                     if (work->time == 90) {
@@ -1597,10 +1603,10 @@ s32 MGSeqUpdateMG1vs3(SeqWork *work)
                 else {
                     if (work->time == 1) {
                         if (work->state == 1) {
-                            HuAudFXPlay(37);
+                            HuAudAnnouncerPlay(ANN_SE_FINISH, 37);
                         }
                         else {
-                            HuAudFXPlay(40);
+                            HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                         }
                         MGSeqPauseEnableCtrl(0);
                         work->stat |= 0x10;
@@ -1781,7 +1787,7 @@ s32 MGSeqUpdateMGStory(SeqWork *work)
                         }
                     }
                     if (work->time == 55) {
-                        HuAudFXPlay(36);
+                        HuAudAnnouncerPlay(ANN_SE_START, 36);
                         work->stat |= 0x10;
                     }
                     if (work->time == 75) {
@@ -1795,10 +1801,10 @@ s32 MGSeqUpdateMGStory(SeqWork *work)
                 else {
                     if (work->time == 1) {
                         if (work->state == 1) {
-                            HuAudFXPlay(37);
+                            HuAudAnnouncerPlay(ANN_SE_FINISH, 37);
                         }
                         else {
-                            HuAudFXPlay(40);
+                            HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                         }
                         MGSeqPauseEnableCtrl(0);
                         work->stat |= 0x10;
@@ -1973,7 +1979,7 @@ s32 MGSeqUpdateMG2vs2(SeqWork *work)
                         }
                     }
                     if (work->time == 40) {
-                        HuAudFXPlay(36);
+                        HuAudAnnouncerPlay(ANN_SE_START, 36);
                         work->stat |= 0x10;
                     }
                     if (work->time == 60) {
@@ -1987,10 +1993,10 @@ s32 MGSeqUpdateMG2vs2(SeqWork *work)
                 else {
                     if (work->time == 1) {
                         if (work->state == 1) {
-                            HuAudFXPlay(37);
+                            HuAudAnnouncerPlay(ANN_SE_FINISH, 37);
                         }
                         else {
-                            HuAudFXPlay(40);
+                            HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                         }
                         MGSeqPauseEnableCtrl(0);
                         work->stat |= 0x10;
@@ -2242,7 +2248,7 @@ s32 MGSeqUpdateFlip(SeqWork *work)
                         }
                     }
                     if (work->time == 35) {
-                        HuAudFXPlay(36);
+                        HuAudAnnouncerPlay(ANN_SE_START, 36);
                         work->stat |= 0x10;
                     }
                     if (work->time == 55) {
@@ -2256,10 +2262,10 @@ s32 MGSeqUpdateFlip(SeqWork *work)
                 else {
                     if (work->time == 1) {
                         if (work->state == 1) {
-                            HuAudFXPlay(37);
+                            HuAudAnnouncerPlay(ANN_SE_FINISH, 37);
                         }
                         else {
-                            HuAudFXPlay(40);
+                            HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                         }
                         MGSeqPauseEnableCtrl(0);
                         work->stat |= 0x10;
@@ -2442,7 +2448,7 @@ s32 MGSeqUpdateMGBowser(SeqWork *work)
                         }
                     }
                     if (work->time == 60) {
-                        HuAudFXPlay(36);
+                        HuAudAnnouncerPlay(ANN_SE_START, 36);
                         work->stat |= 0x10;
                     }
                     if (work->time == 80) {
@@ -2456,10 +2462,10 @@ s32 MGSeqUpdateMGBowser(SeqWork *work)
                 else {
                     if (work->time == 1) {
                         if (work->state == 1) {
-                            HuAudFXPlay(37);
+                            HuAudAnnouncerPlay(ANN_SE_FINISH, 37);
                         }
                         else {
-                            HuAudFXPlay(40);
+                            HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                         }
                         MGSeqPauseEnableCtrl(0);
                         work->stat |= 0x10;
@@ -2646,7 +2652,7 @@ s32 MGSeqUpdateDraw(SeqWork *work)
                     HuSprGrpScaleSet(group, scale, scale);
                 }
                 if (work->time == 5) {
-                    HuAudFXPlay(40);
+                    HuAudAnnouncerPlay(ANN_SE_DRAW, 40);
                 }
                 if (work->time == 60) {
                     work->type = 0;
@@ -2709,6 +2715,70 @@ static char *winCharNameTbl[] = {
     VERSION_JP ? "KURIBO" : "GOOMBA",
 };
 
+/* v17z222: the seven guests' own names. A guest plays under a borrowed character number (0-7),
+ * so winner is the lender; CharGuestGet tells who really plays. Order = chrman.c guest order. */
+static char *winGuestNameTbl[] = {
+    "ｷﾉﾋﾟｵ", "TOAD",
+    "ｷﾉﾋﾟｺ", "TOADETTE",
+    "ﾃﾚｻ", "BOO",
+    "ｷｬｻﾘﾝ", "BIRDO",
+    "ｶﾛﾝ", "DRY BONES",
+    "ﾐﾆｸｯﾊﾟ", "KOOPA KID",
+    "ｸｯﾊﾟ", "BOWSER",
+};
+
+/* name shown for winner; *tag = the MP4 character number whose layout rules fit it (long names
+ * get MP4's small-letter rule of WALUIGI/KOOPA KID), *guest = 1 for a guest */
+static char *MGSeqWinName(int winner, int lang, int *tag, int *guest)
+{
+    s16 g = (winner >= 0 && winner < 8) ? CharGuestGet(winner) : -1;
+    int maxChars = (int)(sizeof(winCharNameTbl) / sizeof(winCharNameTbl[0]) / 2);
+
+    lang = (lang != 0) ? 1 : 0;
+    *guest = 0;
+    *tag = winner;
+    /* v17z233: Kyle sometimes sees the wrong name; log what decided it (players' character and guest) */
+    OSReport("win name: winner %d guest %d, players %d/%d %d/%d %d/%d %d/%d\n", winner, g,
+        GWPlayerCfg[0].character, CharGuestGet(GWPlayerCfg[0].character), GWPlayerCfg[1].character,
+        CharGuestGet(GWPlayerCfg[1].character), GWPlayerCfg[2].character, CharGuestGet(GWPlayerCfg[2].character),
+        GWPlayerCfg[3].character, CharGuestGet(GWPlayerCfg[3].character));
+    if (g == CHAR_GUEST_BOWSER && CharGuestIsShadow(winner)) {
+        static char *shadowName[2] = { "ｼｬﾄﾞｳ", "SHADOW" }; /* Shadow: skin of Lancelot (Kyle 2026-12-13) */
+        *guest = 1;
+        *tag = 9; /* 6 letters */
+        return shadowName[lang];
+    }
+    if (g == CHAR_GUEST_DRYBONES && CharGuestIsPangoro(winner)) {
+        static char *pangoroName[2] = { "ｺﾞﾛﾝﾀﾞ", "PANGORO" }; /* hidden behind Dry Bones (Kyle 2026-12-13) */
+        *guest = 1;
+        *tag = 9; /* 7 letters, as WALUIGI fits the big letters */
+        return pangoroName[lang];
+    }
+    if (g == CHAR_GUEST_DRYBONES && CharSkinGet(winner) != 0) {
+        static char *koopaName[2] = { "ﾉｺﾉｺ", "KOOPA TROOPA" }; /* v17z421: Dry Bones in a Koopa Troopa body */
+        *guest = 1;
+        *tag = 13; /* 11 letters: the small-letter rule */
+        return koopaName[lang];
+    }
+    if (g == CHAR_GUEST_BOWSER && CharGuestIsLancelot(winner)) {
+        static char *lancelotName[2] = { "ﾗﾝｽﾛｯﾄ", "LANCELOT" }; /* hidden skin of Bowser's place */
+        *guest = 1;
+        *tag = 13; /* 8 letters: MP4's small-letter rule, as KOOPA KID */
+        return lancelotName[lang];
+    }
+    if (g >= 0 && g < (s16)(sizeof(winGuestNameTbl) / sizeof(winGuestNameTbl[0]) / 2)) {
+        char *name = winGuestNameTbl[g * 2 + lang];
+        *guest = 1;
+        *tag = (strlen(winGuestNameTbl[g * 2 + 1]) >= 8) ? 13 : 9;
+        return name;
+    }
+    if (winner < 0 || winner >= maxChars) {
+        winner = 0;
+        *tag = 0;
+    }
+    return winCharNameTbl[winner * 2 + lang];
+}
+
 static char *winWordTbl[] = { "ｶﾁ", "WON!", "ﾊｲﾎﾞｸ", "LOSE", "ﾕｳｼｮｳ!", "CHAMPION!" };
 
 static s16 winPosOfs[][5][2] = {
@@ -2761,14 +2831,44 @@ s32 MGSeqInitWin(SeqWork *work, va_list params)
 #endif
     for (j = 0; j < 4; j++) {
         int winner = va_arg(params, int);
+        char *winName;
+        int winTag, winGuest;
         (void)winner; // to match PAL
         if (winner < 0) {
             continue;
         }
-        word_grp = SeqMakeWord(work, winCharNameTbl[(winner * 2) + GET_LANG_IDX()], 0);
+        winName = MGSeqWinName(winner, GET_LANG_IDX(), &winTag, &winGuest);
+        word_grp = SeqMakeWord(work, winName, 0);
+        winner = winTag; /* below, winner only picks the layout rule */
 #if VERSION_ENG
-        if (seqLanguage != 0) {
-            char *name = winCharNameTbl[(winner * 2) + GET_LANG_IDX()];
+        if (seqLanguage != 0 && winGuest) {
+            /* v17z222: every letter of the name, a space only moves the pen (DRY BONES, KOOPA KID) */
+            char *name = winName;
+            word_w = 0.0f;
+            for (; *name != '\0'; name++) {
+                word_w += (*name == ' ') ? 30.0f : 50.0f;
+            }
+            word_x = 0.0f;
+            for (i = 0, name = winName; *name != '\0' && i < work->word_len; name++) {
+                if (*name == ' ') {
+                    word_x += 30.0f;
+                    continue;
+                }
+                HuSprPosSet(work->spr_grp[word_grp], i, 25.0 + (word_x - (0.5 * word_w)), 0.0f);
+                HuSprAttrSet(work->spr_grp[word_grp], i, HUSPR_ATTR_LINEAR);
+                word_x += 50.0f;
+                i++;
+            }
+            if (work->win_scale == 0.6f || winner == 13) {
+                work->win_scale = 0.6f;
+            }
+            else {
+                work->win_scale = 0.75f;
+            }
+            winnerNameW[num_winners + 1] = word_w;
+        }
+        else if (seqLanguage != 0) {
+            char *name = winName;
             word_w = 0.0f;
             for (i = word_w; i < work->word_len; i++, name++) {
                 if (*name == ' ') {
@@ -2778,7 +2878,7 @@ s32 MGSeqInitWin(SeqWork *work, va_list params)
                     word_w += 50.0f;
                 }
             }
-            name = winCharNameTbl[(winner * 2) + GET_LANG_IDX()];
+            name = winName;
             word_x = 0.0f;
             for (i = word_x; i < work->word_len; i++, name++) {
                 HuSprPosSet(work->spr_grp[word_grp], i, 25.0 + (word_x - (0.5 * word_w)), 0.0f);
@@ -3223,7 +3323,7 @@ s32 MGSeqUpdateRecord(SeqWork *work)
                         HuSprGrpTPLvlSet(group, work->time / 10.0);
                     }
                     if (work->time == 5) {
-                        HuAudFXPlay(38);
+                        HuAudAnnouncerPlay(ANN_SE_NEW_RECORD, 38);
                     }
                     if (work->time == 30) {
                         work->type = 0;
@@ -3301,7 +3401,7 @@ static void PauseProc(void)
         char_mess_map[GWPlayerCfg[i].group]++;
     }
     mg = omMgIndexGet(omcurovl);
-    if (mgInfoTbl[mg].inst_mess[1] == 0 && mgInfoTbl[mg].inst_mess[2] == 0) {
+    if (mg < 0 || (mgInfoTbl[mg].inst_mess[1] == 0 && mgInfoTbl[mg].inst_mess[2] == 0)) {
         for (i = 1; i <= 20; i++) {
             ratio = sind(i * 4.5f);
             HuSprGrpPosSet(work.spr_grp[0], HU_DISP_CENTERX, (ratio * 290) - 50.0f);

@@ -4,9 +4,9 @@
 #include "game/esprite.h"
 #endif
 
-s16 lbl_1_bss_19A[24];
-s16 lbl_1_bss_16A[24];
-s16 lbl_1_bss_152[12];
+s16 lbl_1_bss_19A[26];
+s16 lbl_1_bss_16A[26];
+s16 lbl_1_bss_152[13];
 s16 lbl_1_bss_150;
 
 DataListModel lbl_1_data_428[] = {
@@ -34,6 +34,10 @@ DataListModel lbl_1_data_428[] = {
 	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x2D), 0x1, 0, -1, -1, { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 } },
 	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x2E), 0x1, 0, -1, -1, { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 } },
 	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x07), 0x1, 0, -1, -1, { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 } },
+	/* 24: Deluxe Cruise ticket ("Deluxe night") */
+	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x3D), 0x1, 0, -1, -1, { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 } },
+	/* 25: DUEL MODE ticket (MP3 Duel Mode) */
+	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x41), 0x1, 0, -1, -1, { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 } },
 	{ -1, 0, 0, -1, -1, { 0, 0, 0 }, { 0, 0, 0 }, { 1, 1, 1 } },
 };
 
@@ -49,6 +53,10 @@ DataListSprite lbl_1_data_93C[] = {
 	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x22), 4, 2000, 288, 300, { 255, 255, 255, 255 } },
 	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x2F), 4, 2000, 288, 240, { 255, 255, 255, 255 } },
 	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x3C), 4, 2000, 288, 240, { 255, 255, 255, 255 } },
+	/* 11: DELUXE CRUISE banner */
+	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x40), 4, 2000, 288, 240, { 255, 255, 255, 255 } },
+	/* 12: DUEL MODE banner */
+	{ DATA_MAKE_NUM(DATADIR_MODESEL, 0x44), 4, 2000, 288, 240, { 255, 255, 255, 255 } },
 	{ 0, 0, 0, 0, 0, { 0, 0, 0, 0 } },
 };
 
@@ -61,7 +69,7 @@ void fn_1_BED8(DataListModel *model_list)
 	HU3DMODEL *model_ptr;
 	void *data;
 	list = model_list;
-	for(clear_i=0; clear_i<24; clear_i++) {
+	for(clear_i=0; clear_i<26; clear_i++) {
 		lbl_1_bss_19A[clear_i] = lbl_1_bss_16A[clear_i] = -1;
 	}
 	for(i=0; list->datanum != DATA_NUM_LISTEND; list++, i++) {
@@ -108,7 +116,7 @@ void fn_1_C168(DataListSprite *sprite_list)
 	s16 clear_i;
 	s16 i;
 	list = sprite_list;
-	for(clear_i=0; clear_i<11; clear_i++) {
+	for(clear_i=0; clear_i<13; clear_i++) {
 		lbl_1_bss_152[clear_i] = -1;
 	}
 	for(i=0; list->datanum; i++, list++) {
@@ -126,7 +134,7 @@ void fn_1_C168(DataListSprite *sprite_list)
 void fn_1_C2BC(void)
 {
 	s16 i;
-	for(i=0; i<11; i++) {
+	for(i=0; i<13; i++) {
 		if(lbl_1_bss_152[i] != -1) {
 			espKill(lbl_1_bss_152[i]);
 		}
