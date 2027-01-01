@@ -21,7 +21,7 @@ u32 m750_Hu3DDataP;
 
 /* MP7 GwPlayer[4] (0x110 each). The game only writes the minigame prize (s16 at +0x32),
    paid out through Mp7CoinWinAdd when the game ends. */
-u8 m750_GwPlayer7[4 * 0x110] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) m750_GwPlayer7[4 * 0x110];
 
 static const MP7SNDMAP m750_fxMap[] = {
 
@@ -201,7 +201,7 @@ extern u32 m750_f1_0(u32, u32, u32, u32, u32, u32, u32, u32, f64, f64, f64, f64,
    game's setup can go deeper than 8 KB (static estimate on the Deck), which runs into the process
    block and the HEAP_HEAP headers under it (Air Farce crash, v17z183). The setup now runs on a
    64 KB stack of its own, same as m756. */
-static u8 m750_SetupStack[0x10000] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m750_SetupStack[0x10000];
 
 #ifdef __MWERKS__
 /* call func with r1 at stackTop; the old r1 and the return address are kept on the new stack */

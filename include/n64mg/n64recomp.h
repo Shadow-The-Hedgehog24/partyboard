@@ -346,5 +346,7 @@ void n64_cmp_s(N64CpuCtx *ctx, s32 cond, f32 a, f32 b);
 void n64_cmp_d(N64CpuCtx *ctx, s32 cond, f64 a, f64 b);
 u32 n64_cfc1(const N64CpuCtx *ctx, s32 fs);
 void n64_ctc1(N64CpuCtx *ctx, s32 fs, u32 val);
+f32 n64_rd_f32(N64CpuCtx *ctx, u32 addr);
+void n64_wr_f32(N64CpuCtx *ctx, u32 addr, f32 val);
 
 #endif /* N64_RECOMP_H */

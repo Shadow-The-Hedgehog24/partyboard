@@ -4566,7 +4566,7 @@ void fn_1_DBC8(void)
     temp_r31->func = NULL;
 }
 
-static inline s32 fn_1_DC24(Vec arg0, Vec arg1, float arg2, float arg3, float arg4, GXColor arg5)
+s32 fn_1_DC24(Vec arg0, Vec arg1, float arg2, float arg3, float arg4, GXColor arg5)
 {
     omObjData *var_r27;
     StructBssA4Data *temp_r28;

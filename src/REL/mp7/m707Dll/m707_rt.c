@@ -22,7 +22,7 @@ u32 m707_Hu3DDataP;
 
 /* MP7 GwPlayer[8] (0x110 each). 8-player games index it by player 0-7 and only write the
    minigame prize (s16 at +0x32); Deluxe Cruise pays no coins, so it is never read. */
-u8 m707_GwPlayer7[8 * 0x110] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) m707_GwPlayer7[8 * 0x110];
 
 static const MP7SNDMAP m707_fxMap[] = {
 

@@ -1624,7 +1624,7 @@ s32 Mp6ArNone(u32 dir)
 }
 
 /* ---- MP6 water (Hu3DWater*, MP6 hsfanim.c = MP5's code): Trap Ease Artist ---- */
-static u8 mp6WaterData[0x684] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) mp6WaterData[0x684];
 
 #define MPWATER_DATA mp6WaterData
 #define MPWATER_NAME "mp6"

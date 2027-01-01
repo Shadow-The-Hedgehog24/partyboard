@@ -2,6 +2,7 @@
 #define _MP5BOARD_MB5LIB_H
 /* MP5 port: Mario Party 5 library names MP4 lacks or spells differently (filled in as the boards need them) */
 #include "dolphin.h"
+#include "version.h"
 #include "game/hsfman.h"
 #include <stdlib.h>
 #include "ext_math.h"

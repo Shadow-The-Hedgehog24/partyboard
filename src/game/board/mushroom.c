@@ -1,6 +1,7 @@
 #include "game/board/era_rules.h"
 #include "game/board/itemdx.h"
 #include "game/board/orb.h"
+#include "game/board/item5.h"
 #include "game/board/item3.h"
 #include "game/board/item2.h"
 #include "game/board/orbmp7.h"

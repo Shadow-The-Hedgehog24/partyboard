@@ -132,7 +132,7 @@ if ((CMAKE_SYSTEM_NAME STREQUAL Linux) OR APPLE)
     set(CMAKE_BUILD_RPATH "$ORIGIN")
 elseif (MSVC)
     add_compile_options(/bigobj)
-    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX)
 endif ()
 
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)

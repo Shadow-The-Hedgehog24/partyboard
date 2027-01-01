@@ -27,7 +27,7 @@ static void ArqCallBack(uintptr_t pointerToARQRequest);
 static void ArqCallBackAM(uintptr_t pointerToARQRequest);
 static void ArqCallBackAMFileRead(uintptr_t pointerToARQRequest);
 
-static s32 ATTRIBUTE_ALIGN(32) preLoadBuf[16];
+static ATTRIBUTE_ALIGN(32) s32 preLoadBuf[16];
 static ARQUEREQ ARQueBuf[16];
 static ARQRequest arqReq;
 static ARMEM_BLOCK ARInfo[ARMEM_BLOCK_MAX];

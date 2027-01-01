@@ -1041,7 +1041,7 @@ void HuWinExKill(HUWINID winId)
 
 /* ---- MP5 water (Hu3DWater*, MP5 hsfanim.c): Pushy Penguins, Coin Cache, Flower Shower ----
    Hu3DWaterData = MP5's own 0x684-byte state, same fields (Ground Pound Down and Frightmare take its address). */
-u8 Hu3DWaterData[0x684] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) Hu3DWaterData[0x684];
 
 #define MPWATER_DATA Hu3DWaterData
 #define MPWATER_NAME "mp5"

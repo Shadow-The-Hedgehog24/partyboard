@@ -524,6 +524,7 @@ void N64Abi_M249AttachFlag(N64CpuCtx *ctx);
 void N64Abi_ModelFlipWinding(N64CpuCtx *ctx);
 void N64Abi_ModelSubObjVtxColorSet(N64CpuCtx *ctx);
 void N64Abi_ModelTexSwap(N64CpuCtx *ctx);
+void N64Abi_PlayerAnimAttach(N64CpuCtx *ctx);
 void N64Abi_PlayerAnimAttachSlot(N64CpuCtx *ctx);
 
 #endif

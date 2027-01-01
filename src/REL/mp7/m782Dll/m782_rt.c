@@ -22,7 +22,7 @@ u32 m782_Hu3DDataP;
 
 /* MP7 GwPlayer[8] (0x110 each). 8-player games index it by player 0-7 and only write the
    minigame prize (s16 at +0x32); Deluxe Cruise pays no coins, so it is never read. */
-u8 m782_GwPlayer7[8 * 0x110] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) m782_GwPlayer7[8 * 0x110];
 
 static const MP7SNDMAP m782_fxMap[] = {
 
@@ -188,7 +188,7 @@ extern u32 m782_f1_0(u32, u32, u32, u32, u32, u32, u32, u32, f64, f64, f64, f64,
    game's setup can go deeper than 8 KB (static estimate on the Deck), which runs into the process
    block and the HEAP_HEAP headers under it (Air Farce crash, v17z183). The setup now runs on a
    64 KB stack of its own, same as m756. */
-static u8 m782_SetupStack[0x10000] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m782_SetupStack[0x10000];
 
 #ifdef __MWERKS__
 /* call func with r1 at stackTop; the old r1 and the return address are kept on the new stack */

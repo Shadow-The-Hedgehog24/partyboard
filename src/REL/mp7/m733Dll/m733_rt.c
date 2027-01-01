@@ -21,7 +21,7 @@ u32 m733_Hu3DDataP;
 
 /* MP7 GwPlayer[4] (0x110 each). The game only writes the minigame prize (s16 at +0x32),
    paid out through Mp7CoinWinAdd when the game ends. */
-u8 m733_GwPlayer7[4 * 0x110] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) m733_GwPlayer7[4 * 0x110];
 
 static const MP7SNDMAP m733_fxMap[] = {
 

@@ -6,6 +6,7 @@
 #define MP5_BASE_H
 
 #include "dolphin.h"
+#include "version.h"
 #include "math.h"
 #include "string.h"
 #include "stdarg.h"

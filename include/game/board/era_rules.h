@@ -15,6 +15,7 @@ s32 BoardEraItemOrGameGuyExec(s32 player);
 void BoardEraBooCheck(s32 player, s32 target);
 s32 BoardEraMushroomCheck(s32 player);
 s32 BoardEraGameGuyBetGet(void);
+BOOL BoardEraResumeCheck(void);
 
 #ifdef __cplusplus
 }

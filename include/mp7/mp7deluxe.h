@@ -6,6 +6,7 @@
 #define MP7DELUXE_H
 
 #include "dolphin.h"
+#include "version.h"
 #include "game/gamework_data.h"
 
 #define MP7DX_PLAYERS 8

@@ -29,9 +29,11 @@ static void CloseSock(SocketType s) { close(s); }
 #endif
 
 extern "C" {
+#include "version.h"
 #include "game/bowser_mode.h"
 #include "game/bowser_telemetry.h"
 #include "game/board/space.h"
+SHARED_SYM extern uint8_t* g_ppcArenaBase;
 }
 
 namespace {
@@ -353,11 +355,8 @@ void FillVirtualRead(uint32_t addr, uint8_t* dst, uint32_t len) {
         }
     };
 
-    {
-        extern "C" uint8_t* g_ppcArenaBase;
-        if (g_ppcArenaBase != nullptr) {
-            copyRange(0x80000000u, g_ppcArenaBase, 0x14000000u);
-        }
+    if (g_ppcArenaBase != nullptr) {
+        copyRange(0x80000000u, g_ppcArenaBase, 0x14000000u);
     }
 
     if (addr < kWorkVaddr + 0xDC && static_cast<uint64_t>(addr) + len > kWorkVaddr) {

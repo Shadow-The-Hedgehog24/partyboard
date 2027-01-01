@@ -8,7 +8,24 @@
 #include "game/dvd.h"
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
+#undef near
+#undef far
+#undef small
+#undef min
+#undef max
+#undef grp1
+#undef grp2
+#undef grp3
+#undef grp4
+#undef rad1
+#undef rad2
 #endif
 
 #define OM_DLL_MAX 20

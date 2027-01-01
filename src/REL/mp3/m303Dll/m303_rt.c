@@ -10,7 +10,7 @@ static N64RecompCtx m303_mem;
 static N64CpuCtx m303_cpu;
 
 /* Foreground 160x120 GX IA4 spotlight darkness overlay (renders post-3D, behind HUD) */
-static u8 m303_spot_tex[160 * 120] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m303_spot_tex[160 * 120];
 static ANIMBMP m303_spot_bmp;
 static ANIMLAYER m303_spot_layer;
 static ANIMPAT m303_spot_pat;

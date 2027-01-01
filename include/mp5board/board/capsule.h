@@ -135,8 +135,8 @@ void MBCapsuleObjMtxGet(int id, Mtx *mtx);
 void MBCapsuleObjMtxSet(int id, Mtx *mtx);
 void MBCapsuleObjDispSet(int id, BOOL dispF);
 u8 MBCapsuleObjLayerGet(int id);
-//void MBCapsuleObjAttrSet(int id, u32 attr);
-//void MBCapsuleObjAttrReset(int id, u32 attr);
+void MBCapsuleObjAttrSet(int id, u32 attr, u32 mask);
+void MBCapsuleObjAttrReset(int id, u32 attr);
 void MBCapsuleObjAlphaSet(int id, u8 alpha);
 
 void MBCapsuleMasuSet(int masuId, int capsuleNo);

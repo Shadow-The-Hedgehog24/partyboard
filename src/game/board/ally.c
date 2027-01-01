@@ -6,6 +6,7 @@
 #include "game/board/space.h"
 #include "game/board/star.h"
 #include "game/board/window.h"
+#include "game/board/com.h"
 #include "game/board/orb.h"
 #include "game/audio.h"
 #include "game/data.h"

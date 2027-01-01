@@ -21,7 +21,7 @@ u32 m776_Hu3DDataP;
 
 /* MP7 GwPlayer[4] (0x110 each). The game only writes the minigame prize (s16 at +0x32),
    paid out through Mp7CoinWinAdd when the game ends. */
-u8 m776_GwPlayer7[4 * 0x110] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) m776_GwPlayer7[4 * 0x110];
 
 static const MP7SNDMAP m776_fxMap[] = {
 
@@ -203,7 +203,7 @@ void m776_MTX44MultVec(f32 m[4][4], Vec *src, Vec *dst)
 
 /* MP7's window table (0x200 a window). The game only moves the text down (s16 at +0x66, MP7's
    text y offset) before showing a window; that is passed on to MP4's mess_y in WinDispOn. */
-u8 m776_winData7[32 * 0x200] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) m776_winData7[32 * 0x200];
 
 s16 m776_WinExCreateFrame(f32 x, f32 y, s16 w, s16 h, s16 portrait, s16 frame)
 {
@@ -284,7 +284,7 @@ extern u32 m776_f1_0(u32, u32, u32, u32, u32, u32, u32, u32, f64, f64, f64, f64,
    game's setup can go deeper than 8 KB (static estimate on the Deck), which runs into the process
    block and the HEAP_HEAP headers under it (Air Farce crash, v17z183). The setup now runs on a
    64 KB stack of its own, same as m756. */
-static u8 m776_SetupStack[0x10000] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m776_SetupStack[0x10000];
 
 #ifdef __MWERKS__
 /* call func with r1 at stackTop; the old r1 and the return address are kept on the new stack */

@@ -4601,10 +4601,11 @@ u8 MBCapsuleObjLayerGet(int id)
     return obj->layer;
 }
 
-void MBCapsuleObjAttrSet(int id, u32 attr)
+void MBCapsuleObjAttrSet(int id, u32 attr, u32 mask)
 {
     CAPSULE_OBJ *obj;
     int idx;
+    (void)mask;
     if((idx=CapsuleObjSearch(id)) != -1) {
         obj = &capsuleObj[idx];
         MBModelAttrSet(obj->mdlId, attr);

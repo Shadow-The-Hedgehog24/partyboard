@@ -2359,7 +2359,7 @@ static s32 Mp7DuelSpace(s32 player)
  * a minigame, so its lasting MP5 state lives here in main.dol (Mp5KeepWorkGet), and the minigame goes through the
  * same launcher as the MP7 Duel / DK / Bowser Spaces (flag 1,4, back through BoardBattleExec -> boardMgReturnHook).
  * kind: 1 VS (row of type 0/1/2 by players), 2 DK (everyone), 3 Bowser (everyone), 4 duel (player vs rival). */
-static u8 mp5KeepWork[0x400] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) mp5KeepWork[0x400];
 static s8 mp5MgKind;
 static s8 mp5MgPlayer = -1;
 

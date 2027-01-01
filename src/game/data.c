@@ -31,7 +31,7 @@ static FileListEntry DataDirStat[] = {
 u32 DirDataSize;
 static u32 DataDirMax;
 static s32 shortAccessSleep;
-static HUDATASTAT ATTRIBUTE_ALIGN(32)
+static ATTRIBUTE_ALIGN(32) HUDATASTAT
 #if TARGET_PC
   ReadDataStat[DATA_MAX_READSTAT + 1]; // to avoid bug
 #else
@@ -1070,7 +1070,7 @@ DataMp7CacheMakeRoom(s32 readLen, BOOL wantCacheSlot);
 s32
 HuDataDirFileCountGet(s32 dataNum)
 {
-    static u32 ATTRIBUTE_ALIGN(32) head[8];
+    static ATTRIBUTE_ALIGN(32) u32 head[8];
     u32* dir = HuDataGetDirPtr(dataNum);
     s32* cached;
     DVDFileInfo file;
@@ -1185,12 +1185,12 @@ HuDataDecodeIt(void* bufP, s32 bufOfs, s32 num, HeapID heap)
 #define SHORT_DIR_SMALL_MAX 1024
 #define SHORT_DIR_SMALL_SLOTS 8
 
-static s32 shortDirHeadBuf[8] ATTRIBUTE_ALIGN(32);
-static s32 shortDirLargeBuf[SHORT_DIR_LARGE_MAX + 8] ATTRIBUTE_ALIGN(32);
+static s32 ATTRIBUTE_ALIGN(32) shortDirHeadBuf[8];
+static s32 ATTRIBUTE_ALIGN(32) shortDirLargeBuf[SHORT_DIR_LARGE_MAX + 8];
 static u32 shortDirLargeAddr;
 static u32 shortDirLargeLen;
 
-static s32 shortDirSmallBuf[SHORT_DIR_SMALL_SLOTS][SHORT_DIR_SMALL_MAX + 8] ATTRIBUTE_ALIGN(32);
+static s32 ATTRIBUTE_ALIGN(32) shortDirSmallBuf[SHORT_DIR_SMALL_SLOTS][SHORT_DIR_SMALL_MAX + 8];
 static u32 shortDirSmallAddr[SHORT_DIR_SMALL_SLOTS];
 static u32 shortDirSmallLen[SHORT_DIR_SMALL_SLOTS];
 static u32 shortDirSmallUse[SHORT_DIR_SMALL_SLOTS];

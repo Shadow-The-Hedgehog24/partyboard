@@ -16,6 +16,10 @@
 #include "game/process.h"
 #include "mp7/mp7deluxe.h"
 
+#ifndef DVDRead
+#define DVDRead(fileInfo, addr, length, offset) DVDReadPrio((fileInfo), (addr), (length), (offset), 2)
+#endif
+
 #define HUMSMHEAP_SIZE 0x13FC00
 
 #define MSM_FILE_PATH "/sound/mpgcsnd.msm"
@@ -526,8 +530,8 @@ typedef struct {
 } MP7XHEAD;
 extern MSM_GRP_INFO *msmSysGetGrpInfoPtr(s32 grpId);
 extern MSM_SE *msmSeGetIndexPtr(s32 seId);
-static u8 mp7xBuf[0x4020] ATTRIBUTE_ALIGN(32); /* MP7XHEAD (16 + 32 * MP7X_GAME_MAX bytes), read as whole 32 byte blocks */
-static u8 mp7xRowBuf[MP7X_SE_MAX * 20 + 64] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) mp7xBuf[0x4020]; /* MP7XHEAD (16 + 32 * MP7X_GAME_MAX bytes), read as whole 32 byte blocks */
+static u8 ATTRIBUTE_ALIGN(32) mp7xRowBuf[MP7X_SE_MAX * 20 + 64];
 static s8 mp7xStat = -1;
 static s8 mp7xGrpSet;
 static MSM_GRP_INFO mp7xGrpBak;
@@ -1743,7 +1747,7 @@ typedef struct {
 } GVOX;
 extern MSM_GRP_INFO *msmSysGetGrpInfoPtr(s32 grpId);
 extern MSM_SE *msmSeGetIndexPtr(s32 seId);
-static u8 gvoxBuf[0x100] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) gvoxBuf[0x100];
 static s8 gvoxStat = -1;
 static s8 charVoiceGuest[CHARNO_MAX];
 static MSM_GRP_INFO charVoiceGrpBak[CHARNO_MAX];

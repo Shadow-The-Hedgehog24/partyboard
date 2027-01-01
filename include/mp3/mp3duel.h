@@ -10,6 +10,7 @@
 #define MP3DUEL_H
 
 #include "dolphin.h"
+#include "version.h"
 
 #define MP3DUEL_BOARDS 6
 #define MP3DUEL_OWN_MAX 19   /* MP3 GwSystem keeps at most 19 owned Basic Spaces (func_800EA788) */

@@ -9,7 +9,7 @@ extern u32 m526_f1_0(u32, u32, u32, u32, u32, u32, u32, u32, f64, f64, f64, f64,
 
 /* ObjectSetup runs in the overlay watcher process (8 KB stack). Translated functions keep every register
    in a stack frame of 550-1100 bytes, so MP5's setup gets 64 KB of its own (as the MP7 port, v17z184). */
-static u8 m526_SetupStack[0x10000] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m526_SetupStack[0x10000];
 
 /* Crowd Bob-omb master models (m526.bin[18..19]): link 110 copies instead of 112 full loads + disable
    per-frame software skinning (cenvNum == 0) to eliminate 112 PPCSync/GXInvalidateVtxCache stalls/frame. */

@@ -9,7 +9,7 @@ extern u32 m522_f1_69D4(u32, u32, u32, u32, u32, u32, u32, u32, f64, f64, f64, f
 
 /* ObjectSetup runs in the overlay watcher process (8 KB stack). Translated functions keep every register
    in a stack frame of 550-1100 bytes, so MP5's setup gets 64 KB of its own (as the MP7 port, v17z184). */
-static u8 m522_SetupStack[0x10000] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m522_SetupStack[0x10000];
 
 static void m522_Setup(void)
 {

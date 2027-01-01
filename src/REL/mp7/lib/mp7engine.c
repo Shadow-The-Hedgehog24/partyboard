@@ -556,7 +556,7 @@ void __destroy_arr(void *block, Mp7DtorFunc dtor, u32 size, u32 n)
 
 /* MP7 GwCommon (0xB48 bytes). Only what MP7 minigames read is kept in step with MP4:
  * byte 6 bit 2 = rumble on. Mp7GwCommonSync runs from MgSeqCreate and ObjectSetup glue. */
-u8 GwCommon[0xB48] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) GwCommon[0xB48];
 
 void Mp7GwCommonSync(void)
 {

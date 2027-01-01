@@ -26,13 +26,13 @@ float HuPadTrigLf[4];
 float HuPadTrigRf[4];
 
 /* MP7 GwSystem: games read +0x40 (u16, current minigame index into MgDataTbl). Kept at 0. */
-u8 GwSystem[0x100] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) GwSystem[0x100];
 /* MP7 MgDataTbl (0x7C bytes per game): games read entry +2 (type; 3 = 8-player). Entry 0 is
  * all zero, which reads as a 4-player game. */
-u8 MgDataTbl[0x7C * 2] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) MgDataTbl[0x7C * 2];
 /* MP7 Hu3DShadowBuf (0x9C per camera): MP7's multi-shadow buffers. MP4 has one shadow, so
  * writes land here and change nothing. */
-u8 Hu3DShadowBuf[0x9C * 4] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) Hu3DShadowBuf[0x9C * 4];
 /* MP7 .sdata float constants: NaN and +infinity */
 u32 lbl_802F2830 = 0x7FFFFFFF;
 u32 lbl_802F2834 = 0x7F800000;

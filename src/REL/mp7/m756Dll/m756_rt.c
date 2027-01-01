@@ -21,7 +21,7 @@ u32 m756_Hu3DDataP;
 
 /* MP7 GwPlayer[4] (0x110 each). The game only writes the minigame prize (s16 at +0x32),
    paid out through Mp7CoinWinAdd when the game ends. */
-u8 m756_GwPlayer7[4 * 0x110] ATTRIBUTE_ALIGN(32);
+u8 ATTRIBUTE_ALIGN(32) m756_GwPlayer7[4 * 0x110];
 
 static const MP7SNDMAP m756_fxMap[] = {
 
@@ -209,7 +209,7 @@ extern u32 m756_f1_0(u32, u32, u32, u32, u32, u32, u32, u32, f64, f64, f64, f64,
    the bottom of that stack into the process block and the HEAP_HEAP block headers under it, and the
    next system-heap allocation (the first HuSprGrpCreate, in m756_f1_C50C) walked a NULL link:
    DSI in HuMemMemoryAlloc2, DAR 0x5. The setup now runs on a 64 KB stack of its own. */
-static u8 m756_SetupStack[0x10000] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m756_SetupStack[0x10000];
 
 #ifdef __MWERKS__
 /* call func with r1 at stackTop; the old r1 and the return address are kept on the new stack */

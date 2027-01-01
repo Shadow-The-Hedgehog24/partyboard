@@ -71,7 +71,7 @@ extern u8 m748_GwPlayer7[];
 
 static s32 m748State; /* 0 not checked yet, 1 Bowser Mode, -1 the MP7 game */
 static u32 m748S6;
-static MAP m748Map ATTRIBUTE_ALIGN(32);
+static MAP ATTRIBUTE_ALIGN(32) m748Map;
 static f32 m748X, m748Z;
 static s32 m748Cool;
 static s32 m748T;

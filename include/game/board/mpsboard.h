@@ -166,7 +166,7 @@ typedef struct {
     MpsView view[6];
     float lift;                   /* the turn camera looks at this height over the player (MP4: 100) */
     float mapMinX, mapMaxX, mapMinZ, mapMaxZ;
-    float allRot, allZoom, allZ;  /* the whole board: x rotation, distance, z looked at */
+    float allRot, allZoom, allZ, allX; /* the whole board: x rotation, distance, z/x looked at */
 } MpsCamera;
 
 const MpsCamera *MpsCameraGet(void);     /* the board in the slot, NULL if it is no Superstars board */

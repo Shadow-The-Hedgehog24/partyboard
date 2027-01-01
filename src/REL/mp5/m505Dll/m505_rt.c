@@ -10,7 +10,7 @@ extern u32 m505_f1_11E4(u32, u32, u32, u32, u32, u32, u32, u32, f64, f64, f64, f
 
 /* ObjectSetup runs in the overlay watcher process (8 KB stack). Translated functions keep every register
    in a stack frame of 550-1100 bytes, so MP5's setup gets 64 KB of its own (as the MP7 port, v17z184). */
-static u8 m505_SetupStack[0x10000] ATTRIBUTE_ALIGN(32);
+static u8 ATTRIBUTE_ALIGN(32) m505_SetupStack[0x10000];
 
 /* Pushy Penguins bakes baby penguin sprites via GXCopyTex(..., GX_TF_RGB5A3) on Camera 0 Layer 4 (m505_f1_B694)
  * and relies on a CPU pass over RAM to turn pure black (0x8000) into transparent (0x0002). With MP4's RGB8_Z24 EFB

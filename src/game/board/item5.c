@@ -12,6 +12,7 @@
 #include "game/board/space.h"
 #include "game/board/audio.h"
 #include "game/board/model.h"
+#include "game/bowser_mode.h"
 #include "game/gamework_data.h"
 #include "game/gamework.h"
 #include "game/audio.h"

@@ -5,6 +5,7 @@
 #define MP7_BASE_H
 
 #include "dolphin.h"
+#include "version.h"
 #include "math.h"
 #include "string.h"
 #include "ext_math.h"
