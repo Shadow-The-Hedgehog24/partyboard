@@ -27,10 +27,10 @@ s16 print8(s16 x, s16 y, float scale, char *str, ...);
 s16 printWin(s16 x, s16 y, s16 w, s16 h, GXColor *color);
 void pfDrawFonts(void);
 
-extern BOOL saftyFrameF;
-extern u16 strlinecnt;
-extern u16 empstrline;
+SHARED_SYM extern BOOL saftyFrameF;
+SHARED_SYM extern u16 strlinecnt;
+SHARED_SYM extern u16 empstrline;
 SHARED_SYM extern int fontcolor;
-extern u32 procfunc;
+SHARED_SYM extern u32 procfunc;
 
 #endif

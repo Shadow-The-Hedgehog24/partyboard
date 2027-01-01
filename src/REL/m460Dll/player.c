@@ -7,6 +7,7 @@
 #include "game/memory.h"
 #include "game/object.h"
 #include "game/pad.h"
+#include "game/bowser_mode.h"
 #include "string.h"
 
 #include "REL/m460Dll.h"
@@ -80,26 +81,90 @@ struct UnkData110Struct lbl_1_data_110[8] = {
     { 7, 0.2f, 0.0f, -1.0f, 0x40000001 },
 };
 
-omObjData *lbl_1_bss_40[1];
-omObjData *lbl_1_bss_3C;
-s32 lbl_1_bss_38[1];
+OMOBJ *lbl_1_bss_40[4]; /* v17z25: 4 in Bowser Mode (a relay), 1 otherwise */
+OMOBJ *lbl_1_bss_3C;
+s32 lbl_1_bss_38[4];
+
+static s32 m460Fired; /* Bowser breathed fire at the end */
+#define M460_BOWSER_SCALE 1.0f /* a guess: the door is about 350 high */
+
+/* v17z25: a hero waiting for their turn (hidden) */
+static void M460Bench(OMOBJ *object)
+{
+}
+
+/* v17z25: the hero who won the last room cheers */
+static void M460Cheer(OMOBJ *object)
+{
+    UnkM460DllPlayerWork *var_r31 = object->data;
+
+    if (var_r31->unk_2C != 20) {
+        var_r31->unk_2C = 20;
+        var_r31->unk_48 = 0.0f; /* face the camera */
+        fn_1_5CE0(object, 5);
+    }
+    var_r31->unk_6C.x = var_r31->unk_6C.y = var_r31->unk_6C.z = 0.0f;
+    fn_1_57D8(object);
+}
+
+static OMOBJ *M460RunnerObj(void)
+{
+    return lbl_1_bss_40[m460Bowser ? (m460Runner & 3) : 0];
+}
+
+/* v17z25: the runner was caught; the next hero still standing takes over */
+void M460RunnerNext(void)
+{
+    OMOBJ *object;
+    UnkM460DllPlayerWork *var_r31;
+    s32 i, k;
+
+    object = lbl_1_bss_40[m460Runner & 3];
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    object->objFunc = M460Bench;
+    for (i = 1; i <= 4; i++) {
+        k = (m460Runner + i) & 3;
+        if (!(m460Out & (1 << k))) {
+            break;
+        }
+    }
+    m460Runner = k;
+    object = lbl_1_bss_40[k];
+    var_r31 = object->data;
+    Hu3DModelAttrReset(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    var_r31->unk_60.x = -140.0f;
+    var_r31->unk_60.y = 0.0f;
+    var_r31->unk_60.z = -150.0f;
+    var_r31->unk_6C.x = var_r31->unk_6C.y = var_r31->unk_6C.z = 0.0f;
+    var_r31->unk_44 = var_r31->unk_48 = 180.0f;
+    var_r31->unk_28 = 0;
+    var_r31->unk_2C = 0;
+    fn_1_5CE0(object, 0);
+    fn_1_57D8(object);
+    object->objFunc = fn_1_5168;
+    /* Bowser goes back behind the doors */
+    object = lbl_1_bss_3C;
+    object->work[1] = 0;
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+}
 
 void fn_1_49A0(Process *process)
 {
-    u32 spC[1];
-    u32 sp8[1];
+    u32 spC[4];
+    u32 sp8[4];
 
     s16 var_r31;
     s16 var_r30;
     u32 var_r29;
-    omObjData *var_r27;
+    OMOBJ *var_r27;
+    s32 n = m460Bowser ? 4 : 1;
 
-    for (var_r31 = 0; var_r31 < 1; var_r31++) {
+    for (var_r31 = 0; var_r31 < n; var_r31++) {
         spC[var_r31] = GWPlayerCfg[var_r31].group;
         sp8[var_r31] = var_r31;
     }
-    for (var_r31 = 0; var_r31 < 0; var_r31++) {
-        for (var_r30 = var_r31 + 1; var_r30 < 1; var_r30++) {
+    for (var_r31 = 0; var_r31 < n - 1; var_r31++) {
+        for (var_r30 = var_r31 + 1; var_r30 < n; var_r30++) {
             if (spC[var_r31] > spC[var_r30]) {
                 var_r29 = spC[var_r31];
                 spC[var_r31] = spC[var_r30];
@@ -110,12 +175,12 @@ void fn_1_49A0(Process *process)
             }
         }
     }
-    for (var_r31 = 0; var_r31 < 1; var_r31++) {
+    for (var_r31 = 0; var_r31 < n; var_r31++) {
         lbl_1_bss_38[sp8[var_r31]] = var_r31;
     }
-    omMakeGroupEx(process, 0, 1);
+    omMakeGroupEx(process, 0, n);
     omGetGroupMemberListEx(process, 0);
-    for (var_r31 = 0; var_r31 < 1; var_r31++) {
+    for (var_r31 = 0; var_r31 < n; var_r31++) {
         var_r27 = lbl_1_bss_40[var_r31] = omAddObjEx(process, 0x28, 1, 8, 0, fn_1_4C08);
         var_r27->work[0] = var_r31;
     }
@@ -174,7 +239,11 @@ void fn_1_4C08(omObjData *object)
     var_r31->unk_04 = -1;
     fn_1_5CE0(object, 0);
     var_r31->unk_84 = -1;
-    object->func = fn_1_4F6C;
+    object->objFunc = fn_1_4F6C;
+    if (m460Bowser && object->work[0] != m460Runner) {
+        Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+        object->objFunc = M460Bench;
+    }
 }
 
 void fn_1_4F6C(omObjData *object)
@@ -345,6 +414,16 @@ void fn_1_5168(omObjData *object)
     }
     VECAdd(&var_r31->unk_60, &var_r31->unk_6C, &var_r31->unk_60);
     fn_1_57D8(object);
+    if (m460Bowser && m460Win == 1 && fn_1_4164() == 5) {
+        object->objFunc = M460Cheer;
+        return;
+    }
+    if (m460Bowser && (var_r27 != 0) && fn_1_419C() != 0) {
+        /* caught: run from Bowser at once (the relay goes on) */
+        var_r31->unk_2C = 0;
+        object->objFunc = fn_1_55EC;
+        return;
+    }
     if ((fn_1_4164() == 5) && (var_r27 != 0)) {
         var_r31->unk_2C = 0;
         object->func = fn_1_55EC;
@@ -556,6 +635,24 @@ void fn_1_60B0(omObjData *object)
     s32 var_r29;
 
     omSetTra(object, 0.0f, 0.0f, 0.0f);
+    if (m460Bowser) {
+        /* v17z25: Bowser waits behind the trap door. DATADIR_BKOOPA 7 as
+         * m418 loads him; motions 8 idle, 9 walk, 11 laugh, 13 fire */
+        var_r30 = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+        object->mdlId[0] = var_r30;
+        Hu3DModelLayerSet(var_r30, 1);
+        Hu3DModelShadowSet(var_r30);
+        Hu3DModelAttrSet(var_r30, HU3D_ATTR_DISPOFF);
+        object->mtnId[0] = Hu3DJointMotionFile(var_r30, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+        object->mtnId[1] = Hu3DJointMotionFile(var_r30, DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+        object->mtnId[2] = Hu3DJointMotionFile(var_r30, DATA_MAKE_NUM(DATADIR_BKOOPA, 9));
+        object->mtnId[3] = object->mtnId[2];
+        object->mtnId[4] = Hu3DJointMotionFile(var_r30, DATA_MAKE_NUM(DATADIR_BKOOPA, 13));
+        omSetSca(object, M460_BOWSER_SCALE, M460_BOWSER_SCALE, M460_BOWSER_SCALE);
+        object->work[1] = 0;
+        object->objFunc = fn_1_61F4;
+        return;
+    }
     var_r30 = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M460, 0x1D));
     object->model[0] = var_r30;
     Hu3DModelLayerSet(var_r30, 1);
@@ -606,14 +703,16 @@ void fn_1_61F4(omObjData *object)
             }
             break;
         case 2:
-            sp10.x = (*lbl_1_bss_40)->trans.x - object->trans.x;
+            sp10.x = M460RunnerObj()->trans.x - object->trans.x;
             sp10.y = 0.0f;
-            sp10.z = (*lbl_1_bss_40)->trans.z - object->trans.z;
+            sp10.z = M460RunnerObj()->trans.z - object->trans.z;
             object->rot.y = fn_1_47D0(object->rot.y, atan2d(sp10.x, sp10.z), 0.1f);
             object->trans.z += 400.0f * REFRESH_FREQ;
             if (fn_1_4358() != 0) {
-                HuAudFXPlay(0x3C);
-                Hu3DMotionShiftSet(object->model[0], object->motion[3], 0.0f, REFRESH_RATE_F / 2, HU3D_MOTATTR_LOOP);
+                HuAudFXPlay(m460Bowser ? 0x3E : 0x3C);
+                object->work[2] = 0;
+                m460Fired = 0;
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[3], 0.0f, REFRESH_RATE_F / 2, HU3D_MOTATTR_LOOP);
                 object->work[1] = 3;
                 object->work[3] = REFRESH_RATE;
             }
@@ -627,9 +726,9 @@ void fn_1_61F4(omObjData *object)
                     HuAudFXPlayVol(0x6B, var_f30);
                 }
             }
-            sp10.x = (*lbl_1_bss_40)->trans.x - object->trans.x;
+            sp10.x = M460RunnerObj()->trans.x - object->trans.x;
             sp10.y = 0.0f;
-            sp10.z = (*lbl_1_bss_40)->trans.z - object->trans.z;
+            sp10.z = M460RunnerObj()->trans.z - object->trans.z;
             object->rot.y = fn_1_47D0(object->rot.y, atan2d(sp10.x, sp10.z), 0.1f);
             if (object->trans.z < -900.0f) {
                 object->trans.z += 700.0f / REFRESH_RATE_F;
@@ -651,6 +750,28 @@ void fn_1_61F4(omObjData *object)
             }
             if ((object->trans.z > 450.0f) && (object->work[3] != 0)) {
                 object->work[3]--;
+            }
+            if (m460Bowser) {
+                /* v17z25: he stops to laugh, or breathes fire if that was the last hero */
+                object->work[2]++;
+                if (fn_1_4164() == 5 && m460Win == 2) {
+                    object->work[1] = 4; /* fire breath below */
+                }
+                else if (object->work[2] > 1.6f * REFRESH_RATE_F) {
+                    Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[1], 0.0f, 8.0f, HU3D_MOTATTR_NONE);
+                    object->work[1] = 4;
+                }
+            }
+            break;
+        case 4:
+            /* v17z25 Bowser: stands still, back to idle after his laugh */
+            if (fn_1_4164() == 5 && m460Win == 2 && m460Fired == 0) {
+                m460Fired = 1;
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[4], 0.0f, 8.0f, HU3D_MOTATTR_NONE);
+                HuAudFXPlay(BOWSER_SE_LAUGH);
+            }
+            else if (Hu3DMotionEndCheck(object->mdlId[0])) {
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[0], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
             }
             break;
     }

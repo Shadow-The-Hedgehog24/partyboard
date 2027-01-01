@@ -44,9 +44,9 @@ void fn_1_BED8(DataListModel *model_list);
 void fn_1_C168(DataListSprite *sprite_list);
 void fn_1_C2BC(void);
 
-extern s16 lbl_1_bss_19A[24];
-extern s16 lbl_1_bss_16A[24];
-extern s16 lbl_1_bss_152[12];
+extern s16 lbl_1_bss_19A[26];
+extern s16 lbl_1_bss_16A[26];
+extern s16 lbl_1_bss_152[13];
 extern s16 lbl_1_bss_150;
 extern s16 lbl_1_data_100;
 extern DataListModel lbl_1_data_428[];

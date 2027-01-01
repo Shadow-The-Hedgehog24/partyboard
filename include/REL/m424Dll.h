@@ -32,6 +32,13 @@ extern M424DllBallStruct2 lbl_1_bss_60[9];
 extern u8 lbl_1_bss_58;
 extern s16 lbl_1_bss_24[4];
 
+/* Bowser Mode (main.c): Bowser drives the crane from the companion app and
+ * all 4 heroes ride the capsules. m424CaughtMask: heroes the crane dropped
+ * in the chute (bit per player). */
+extern s32 m424Bowser;
+extern s32 m424CaughtMask;
+s32 M424BallPlayer(u8 idx);
+
 s32 fn_1_FE0(void);
 float fn_1_1358(float, float);
 float fn_1_1470(float, float, float);

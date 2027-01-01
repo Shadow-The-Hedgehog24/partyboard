@@ -15,6 +15,7 @@
 
 #include "ext_math.h"
 #include "version.h"
+#include "game/bowser_mode.h"
 #include <string.h>
 
 #ifndef __MWERKS__
@@ -141,6 +142,548 @@ s32 lbl_1_data_18F4[] = { 0, 0 };
 float lbl_1_data_18FC = 1.0f; // unused
 s32 lbl_1_data_1900 = -1;
 
+/* ---- Bowser Mode: Money Belts as 4 heroes vs Bowser (Kyle, v17z21) ------
+ * All 4 heroes run on the lower belt. The upper belt stands still and
+ * Bowser stands on it, at its front edge, over one of the 7 lanes. From his
+ * controller (or the app) he drops things off the edge onto the heroes'
+ * belt: A a small block, B a big one, X a ram from the side, Y blasts the
+ * coins in his lane, L slows the belt, R speeds it up, L and R together
+ * breathe fire down his lane (burns its coins, stuns the heroes in it; 3 per
+ * game). The coins fall off his deck too. Heroes win if the team ends with
+ * M422_GOAL coins or more; each fall costs the team M422_FALL_COINS. If
+ * Bowser leaves the controller alone, the game drops things as usual.
+ * Status for the app: info 0 seconds left, 1 team coins, 2 lane (0-6),
+ * 3 fire breaths left. Live slots: 0 lane, 1 action (1 small, 2 big,
+ * 3 blast, 4 ram, 5 slow, 6 speed, 7 fire). */
+s32 m422Bowser;
+#define M422_UP(idx) ((idx) == 0 && !m422Bowser) /* the solo player on the upper belt */
+#define M422_GOAL 30
+#define M422_FALL_COINS 5   /* v17z68: was 3 */
+/* v17z68 (Kyle: as Bowser he couldn't stop the heroes, they got 60+ coins).
+ * Bowser's blocks used to only shove the heroes around. Now a block that
+ * lands on a hero while it is still falling is a BONK (v17z68: 3 coins and
+ * a knock-back; since v17z91 a stun, see below). Fewer coins come down too. */
+/* v17z91 (Kyle: "players should be stunned when hit by an object Bowser
+ * spawns, they should only lose coins when they fall off the conveyor
+ * belt"): a bonk no longer costs coins or shoves the hero. He is stunned for
+ * M422_STUN_FRAMES instead: he can't run, so the belt carries him toward the
+ * back edge (300 units at full belt speed, the belt is 700 long). Bowser's
+ * fire does the same to every hero in its lane (before, it only nudged them
+ * back a little, which nobody noticed). */
+#define M422_BONK_SAFE 90     /* frames a bonked hero can't be bonked again */
+#define M422_STUN_FRAMES 40
+#define M422_LANES 7
+#define M422_BOWSER_Y 300.0f
+#define M422_BOWSER_Z 420.0f
+#define M422_BOWSER_SCALE 0.6f /* a guess, as in Quick Draw */
+#define M422_FIRE_USES 3
+#define M422_IDLE_FRAMES 300  /* Bowser this long without a press: the game drops things too */
+#define M422_DRIFT 7.5f       /* how far things carry forward while they fall off his deck */
+/* v17z66 (Kyle: the computer Bowser destroyed the heroes). The computer no
+ * longer rains the solo game's whole drop schedule off the front edge (1-2
+ * things a second plus a ram a second, in random lanes, no warning). It now
+ * plays Bowser's own moves like a person would: it walks to a lane, laughs
+ * as a warning, then drops one thing, and waits before the next move.
+ * Level from the app (live slot 2): 0 easy, 1 normal (default), 2 hard. */
+#define M422_AI_LEVELS 3
+static const s16 m422AiGapMin[M422_AI_LEVELS] = { 100, 50, 30 };  /* frames between moves */
+static const s16 m422AiGapRand[M422_AI_LEVELS] = { 50, 30, 20 };
+static const s16 m422AiWind[M422_AI_LEVELS] = { 45, 30, 20 };     /* laugh before the drop: the warning */
+static const u8 m422AiAim[M422_AI_LEVELS] = { 35, 55, 75 };       /* % of moves aimed at a hero's lane */
+static const u8 m422AiBig[M422_AI_LEVELS] = { 15, 25, 35 };       /* % big blocks */
+static const u8 m422AiRam[M422_AI_LEVELS] = { 5, 12, 18 };        /* % side rams */
+static float m422Start[4][4] = { { -300.0f, 0.0f, 1050.0f, 180.0f }, { -100.0f, 0.0f, 1050.0f, 180.0f },
+    { 100.0f, 0.0f, 1050.0f, 180.0f }, { 300.0f, 0.0f, 1050.0f, 180.0f } };
+static s32 m422Lane = 3;
+static s32 m422LaneApp = 0xFF;
+static s32 m422Idle;
+static s32 m422ReqDrop; /* 1 small, 2 big */
+static s32 m422ReqRam;  /* -1 left, 1 right */
+static s32 m422FireUses;
+static s32 m422FireT;
+static s32 m422FireLane;
+static s32 m422BeltMode; /* 0 normal, 1 slow, 2 fast */
+static s32 m422BeltT;
+static float m422BeltMul = 1.0f;
+static s32 m422Cd[8];
+static s32 m422PendL, m422PendR;
+static s32 m422Stick;
+static float m422BowserX;
+static s16 m422BowserMdl = -1;
+static s16 m422BowserMot[4] = { -1, -1, -1, -1 }; /* idle, walk, laugh, fire */
+static s32 m422BowserMotCur;
+static s16 m422FireMan = -1;
+static s16 m422WinSeq = -1;
+static s32 m422Bonk[4];  /* v17z68: frames of bonk immunity left */
+static s32 m422Stun[4];  /* v17z91: frames a hero is still stunned */
+static s32 m422Com;     /* 1 = the computer plays Bowser this frame */
+static s32 m422AiT;     /* frames until the computer's next move */
+static s32 m422AiAct;   /* move it is getting ready (M422Act number), 0 = none */
+static s32 m422AiLane;
+static s32 m422AiWindT; /* > 0: laughing, the move comes when it runs out */
+
+static float *M422StartGet(s32 idx)
+{
+    return m422Bowser ? m422Start[idx] : lbl_1_data_18B4[idx];
+}
+
+static float M422LaneX(s32 lane)
+{
+    return (lane - 3) * 100.0f;
+}
+
+static s32 M422Won(void)
+{
+    return lbl_1_data_18F4[1] >= M422_GOAL;
+}
+
+static void M422BowserReset(void)
+{
+    s32 i;
+
+    m422Lane = 3;
+    m422LaneApp = 0xFF;
+    m422Idle = M422_IDLE_FRAMES; /* until he presses something */
+    m422ReqDrop = m422ReqRam = 0;
+    m422FireUses = M422_FIRE_USES;
+    m422FireT = 0;
+    m422BeltMode = m422BeltT = 0;
+    m422BeltMul = 1.0f;
+    m422PendL = m422PendR = 0;
+    m422Stick = 0;
+    m422Com = 0;
+    m422AiT = 120; /* 2 seconds after the whistle before the first move */
+    m422AiAct = 0;
+    m422AiLane = 3;
+    m422AiWindT = 0;
+    m422BowserX = M422LaneX(3);
+    m422BowserMdl = m422FireMan = m422WinSeq = -1;
+    for (i = 0; i < 8; i++) {
+        m422Cd[i] = 0;
+    }
+    for (i = 0; i < 4; i++) {
+        m422Bonk[i] = m422Stun[i] = 0;
+    }
+    if (m422Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+        BowserModeLiveInfo(0, 30);
+        BowserModeLiveInfo(1, 0);
+        BowserModeLiveInfo(2, 3);
+        BowserModeLiveInfo(3, M422_FIRE_USES);
+    }
+}
+
+static void M422BowserMotion(s32 which)
+{
+    if (m422BowserMdl == -1 || m422BowserMot[which] == -1 || (m422BowserMotCur == which && which <= 1)) {
+        return;
+    }
+    Hu3DMotionShiftSet(m422BowserMdl, m422BowserMot[which], 0.0f, 8.0f, which <= 1 ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    m422BowserMotCur = which;
+}
+
+/* his fire breath down the lane: little fireballs from his mouth (as in
+ * Quick Draw: EFFECT 0 tinted orange, additive) */
+static void M422FireHook(HU3DMODEL *model, HU3DPARTICLE *particle, Mtx matrix)
+{
+    HU3DPARTICLEDATA *p;
+    s32 i, k;
+    Vec from, dir;
+    f32 len;
+
+    if (particle->count == 0) {
+        for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+            p->scale = 0.0f;
+        }
+        particle->count = 1;
+        particle->dataCnt = 0;
+    }
+    if (m422FireT >= 10 && m422FireT <= 70 && m422BowserMdl != -1) {
+        Hu3DModelObjPosGet(m422BowserMdl, "itemhook_M_1", &from);
+        if (from.x == 0.0f && from.y == 0.0f && from.z == 0.0f) {
+            from.x = m422BowserX;
+            from.y = M422_BOWSER_Y + 170.0f;
+            from.z = M422_BOWSER_Z + 60.0f;
+        }
+        for (k = 0; k < 2; k++) {
+            for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+                if (p->scale == 0.0f) {
+                    break;
+                }
+            }
+            if (i >= particle->maxCnt) {
+                break;
+            }
+            dir.x = M422LaneX(m422FireLane) + 60.0f * ((rand8() / 256.0f) - 0.5f) - from.x;
+            dir.y = 20.0f - from.y;
+            dir.z = 1250.0f - from.z;
+            len = sqrtf(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+            if (len < 1.0f) {
+                len = 1.0f;
+            }
+            p->pos = from;
+            p->vel.x = 20.0f * dir.x / len;
+            p->vel.y = 20.0f * dir.y / len;
+            p->vel.z = 20.0f * dir.z / len;
+            p->accel.x = p->accel.y = p->accel.z = 0.0f;
+            p->colorIdx = 1.03f;
+            p->color.r = 0xFF;
+            p->color.g = 0x60 + (rand8() % 0x60);
+            p->color.b = 0x20;
+            p->color.a = 0xF0;
+            p->scale = 40.0f;
+            particle->dataCnt++;
+        }
+    }
+    for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+        if (p->scale == 0.0f) {
+            continue;
+        }
+        p->pos.x += p->vel.x;
+        p->pos.y += p->vel.y;
+        p->pos.z += p->vel.z;
+        if (p->pos.y < 30.0f) { /* along the belt */
+            p->pos.y = 30.0f;
+            p->vel.y = 0.0f;
+        }
+        p->scale *= p->colorIdx;
+        if (p->color.a <= 5) {
+            p->color.a = 0;
+            p->scale = 0.0f;
+            particle->dataCnt--;
+        }
+        else {
+            p->color.a -= 5;
+        }
+    }
+}
+
+static void M422BowserCreate(void)
+{
+    ANIMDATA *anim;
+
+    m422BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m422BowserMdl != -1) {
+        m422BowserMot[0] = Hu3DJointMotionFile(m422BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+        m422BowserMot[1] = Hu3DJointMotionFile(m422BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 9));
+        m422BowserMot[2] = Hu3DJointMotionFile(m422BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+        m422BowserMot[3] = Hu3DJointMotionFile(m422BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 13));
+        Hu3DMotionSet(m422BowserMdl, m422BowserMot[0]);
+        Hu3DModelAttrSet(m422BowserMdl, HU3D_MOTATTR_LOOP);
+        m422BowserMotCur = 0;
+        Hu3DModelPosSet(m422BowserMdl, m422BowserX, M422_BOWSER_Y, M422_BOWSER_Z);
+        Hu3DModelRotSet(m422BowserMdl, 0.0f, 0.0f, 0.0f); /* facing the heroes */
+        Hu3DModelScaleSet(m422BowserMdl, M422_BOWSER_SCALE, M422_BOWSER_SCALE, M422_BOWSER_SCALE);
+        Hu3DModelShadowSet(m422BowserMdl);
+        Hu3DModelLayerSet(m422BowserMdl, 1);
+    }
+    anim = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_EFFECT, 0), HU_MEMNUM_OVL));
+    if (anim != NULL) {
+        m422FireMan = Hu3DParticleCreate(anim, 80);
+        if (m422FireMan != -1) {
+            Hu3DModelPosSet(m422FireMan, 0.0f, 0.0f, 0.0f);
+            Hu3DModelScaleSet(m422FireMan, 1.0f, 1.0f, 1.0f);
+            Hu3DParticleColSet(m422FireMan, 0xFF, 0xFF, 0xFF);
+            Hu3DParticleScaleSet(m422FireMan, 1.0f);
+            Hu3DParticleBlendModeSet(m422FireMan, 1);
+            Hu3DParticleHookSet(m422FireMan, M422FireHook);
+            Hu3DModelLayerSet(m422FireMan, 3);
+        }
+    }
+}
+
+/* a hero waiting to come back: the side platforms bring all 4 back */
+static s32 M422RespawnPick(StructBss3CData **pl)
+{
+    s32 k, idx;
+
+    for (k = 0; k < 4; k++) {
+        idx = (lbl_1_bss_C + k) % 4;
+        if (pl[idx]->unk20 == 3 && (lbl_1_data_F0[9][idx].unk04 == 0 || lbl_1_bss_34 != 1003)) {
+            return idx;
+        }
+    }
+    return 0;
+}
+
+/* coins in lane 'lane' that are falling or on the heroes' belt go away */
+static s32 M422CoinsClear(s32 lane)
+{
+    s32 t, k, n = 0;
+    StructDataF0 *c;
+
+    for (t = 10; t < 12; t++) {
+        for (k = 0; k < 10; k++) {
+            c = &lbl_1_data_F0[t][k];
+            if ((c->unk04 == 4 || c->unk04 == 5 || c->unk04 == 6) && fabs(c->unk0C - M422LaneX(lane)) < 70.0f) {
+                c->unk04 = 0;
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+/* v17z91: one of Bowser's things hit this hero (idx = his place 0-3) */
+static void M422StunSet(s32 idx, s32 chr)
+{
+    m422Bonk[idx] = M422_BONK_SAFE;
+    m422Stun[idx] = M422_STUN_FRAMES;
+    CharFXPlay(chr, 0x123);
+    HuAudFXPlay(0x60E);
+}
+
+static void M422Act(s32 act)
+{
+    switch (act) {
+        case 1: /* A: small block */
+        case 2: /* B: big block */
+            if (m422Cd[act] == 0) {
+                m422ReqDrop = act;
+                m422Cd[act] = (act == 1) ? 30 : 50;
+            }
+            break;
+        case 3: /* Y: blast the coins in his lane */
+            if (m422Cd[3] == 0) {
+                m422Cd[3] = 120; /* v17z68: was 180 */
+                M422CoinsClear(m422Lane);
+                HuAudFXPlay(0x60E);
+                M422BowserMotion(2);
+            }
+            break;
+        case 4: /* X: a ram from his side */
+            if (m422Cd[4] == 0) {
+                m422Cd[4] = 90;
+                m422ReqRam = (m422Lane < 3) ? -1 : (m422Lane > 3) ? 1 : ((rand8() & 1) ? 1 : -1);
+            }
+            break;
+        case 5: /* L: slow belt */
+        case 6: /* R: speed burst */
+            if (m422Cd[5] == 0) {
+                m422Cd[5] = 300;
+                m422BeltMode = act - 4;
+                m422BeltT = (act == 5) ? 150 : 100;
+            }
+            break;
+        case 7: /* L + R: fire breath down his lane */
+            if (m422FireUses > 0 && m422FireT == 0) {
+                m422FireUses--;
+                m422FireT = 1;
+                m422FireLane = m422Lane;
+                M422BowserMotion(3);
+                HuAudFXPlay(BOWSER_SE_ROAR);
+                BowserModeLiveInfo(3, m422FireUses);
+            }
+            break;
+    }
+}
+
+
+/* v17z66: the computer Bowser. One move at a time: pick a lane (often a
+ * hero's), walk there, laugh (the warning), then drop. Uses M422Act, so it
+ * has the same cooldowns as a person on the controller. */
+static void M422BowserAI(StructBss3CData **pl)
+{
+    s32 lvl, i, n, r, heroes[4];
+
+    lvl = BowserModeLive(2, 1);
+    if (lvl < 0 || lvl >= M422_AI_LEVELS) {
+        lvl = 1;
+    }
+    if (m422AiAct == 0) {
+        if (m422AiT > 0) {
+            m422AiT--;
+            return;
+        }
+        /* plan the next move */
+        n = 0;
+        for (i = 0; i < 4; i++) {
+            if (pl[i]->unk20 == 1) {
+                heroes[n++] = i;
+            }
+        }
+        if (n > 0 && (rand8() % 100) < m422AiAim[lvl]) {
+            i = heroes[rand8() % n];
+            r = (s32)((lbl_1_bss_3C[i]->trans.x + 350.0f) / 100.0f);
+            m422AiLane = (r < 0) ? 0 : (r >= M422_LANES) ? M422_LANES - 1 : r;
+        }
+        else {
+            m422AiLane = rand8() % M422_LANES;
+        }
+        r = rand8() % 100;
+        m422AiAct = (r < m422AiRam[lvl] && m422Cd[4] == 0) ? 4 : (r < m422AiRam[lvl] + m422AiBig[lvl]) ? 2 : 1;
+        /* hard only: a speed burst now and then, and one fire breath late on */
+        if (lvl == 2) {
+            if (m422Cd[5] == 0 && rand8() % 100 < 8) {
+                m422AiAct = 6;
+            }
+            else if (m422FireUses >= M422_FIRE_USES && lbl_1_bss_28 < REFRESH_RATE * 12 && rand8() % 100 < 20) {
+                m422AiAct = 7;
+            }
+        }
+        m422AiWindT = 0;
+        return;
+    }
+    /* walk to the lane first (the walk is part of the warning) */
+    m422Lane = m422AiLane;
+    if (m422AiWindT == 0) {
+        if (fabs(M422LaneX(m422AiLane) - m422BowserX) > 1.0f) {
+            return;
+        }
+        m422AiWindT = m422AiWind[lvl];
+        if (m422AiAct != 7) {
+            M422BowserMotion(2); /* laugh: something is coming down this lane */
+        }
+        return;
+    }
+    if (--m422AiWindT > 0) {
+        return;
+    }
+    M422Act(m422AiAct);
+    m422AiAct = 0;
+    m422AiT = m422AiGapMin[lvl] + rand8() % m422AiGapRand[lvl];
+}
+
+static void M422BowserUpdate(StructBss3CData **pl)
+{
+    u16 btn, down;
+    s32 i, lane, act;
+    float want, dx;
+
+    if (m422BowserMdl != -1 && m422BowserMotCur >= 2 && Hu3DMotionEndCheck(m422BowserMdl)) {
+        M422BowserMotion(0);
+        m422BowserMotCur = 0;
+    }
+    for (i = 0; i < 8; i++) {
+        m422Cd[i] -= (m422Cd[i] > 0);
+    }
+    if (lbl_1_bss_34 == 1003) {
+        BowserModePadUpdate();
+        btn = bowserPadBtn;
+        down = bowserPadBtnDown;
+        m422Idle++;
+        if (btn != 0 || bowserPadStkX > 30 || bowserPadStkX < -30) {
+            m422Idle = 0;
+        }
+        /* the lane: D-pad, the stick (repeats), or the app */
+        lane = m422Lane;
+        if (down & PAD_BUTTON_LEFT) {
+            lane--;
+        }
+        if (down & PAD_BUTTON_RIGHT) {
+            lane++;
+        }
+        if (bowserPadStkX < -40 || bowserPadStkX > 40) {
+            if (m422Stick <= 0) {
+                lane += (bowserPadStkX > 0) ? 1 : -1;
+                m422Stick = (m422Stick == 0) ? 14 : 7;
+            }
+            else {
+                m422Stick--;
+            }
+        }
+        else {
+            m422Stick = 0;
+        }
+        i = BowserModeLive(0, 0xFF);
+        if (i < M422_LANES && i != m422LaneApp) {
+            lane = i;
+            m422Idle = 0;
+        }
+        m422LaneApp = i;
+        m422Lane = (lane < 0) ? 0 : (lane >= M422_LANES) ? M422_LANES - 1 : lane;
+        /* buttons; L and R together within a few frames = fire */
+        if (down & PAD_BUTTON_A) {
+            M422Act(1);
+        }
+        if (down & PAD_BUTTON_B) {
+            M422Act(2);
+        }
+        if (down & PAD_BUTTON_Y) {
+            M422Act(3);
+        }
+        if (down & PAD_BUTTON_X) {
+            M422Act(4);
+        }
+        if (down & PAD_TRIGGER_L) {
+            m422PendL = 8;
+        }
+        if (down & (PAD_TRIGGER_R | PAD_TRIGGER_Z)) {
+            m422PendR = 8;
+        }
+        if (m422PendL > 0 && m422PendR > 0) {
+            M422Act(7);
+            m422PendL = m422PendR = 0;
+        }
+        else {
+            if (m422PendL > 0 && --m422PendL == 0) {
+                M422Act(5);
+            }
+            if (m422PendR > 0 && --m422PendR == 0) {
+                M422Act(6);
+            }
+        }
+        act = BowserModeLive(1, 0);
+        if (act >= 1 && act <= 7) {
+            bowserModeWork.mg_plan[1] = 0xFF;
+            m422Idle = 0;
+            M422Act(act);
+        }
+        /* v17z40 (Kyle): the computer plays only while no controller is
+         * synced to the companion app */
+        m422Com = !BowserModePadSynced() && m422Idle >= M422_IDLE_FRAMES;
+        if (m422Com) {
+            M422BowserAI(pl);
+        }
+        else {
+            m422AiAct = 0; /* a person took over: drop the computer's plan */
+            m422AiWindT = 0;
+        }
+        BowserModeLiveInfo(0, (lbl_1_bss_28 + REFRESH_RATE - 1) / REFRESH_RATE);
+        BowserModeLiveInfo(1, lbl_1_data_18F4[1] > 255 ? 255 : lbl_1_data_18F4[1]);
+        BowserModeLiveInfo(2, m422Lane);
+    }
+    /* belt speed */
+    want = 1.0f;
+    if (m422BeltT > 0) {
+        m422BeltT--;
+        want = (m422BeltMode == 1) ? 0.5f : 1.6f;
+    }
+    m422BeltMul += (want - m422BeltMul) * 0.08f;
+    /* fire: burns the lane's coins and stuns the heroes in it (v17z91) */
+    if (m422FireT > 0) {
+        m422FireT++;
+        if (m422FireT >= 25 && m422FireT <= 80) {
+            M422CoinsClear(m422FireLane);
+            for (i = 0; i < 4; i++) {
+                if (pl[i]->unk20 == 1 && m422Bonk[i] == 0 && lbl_1_bss_34 == 1003
+                    && fabs(lbl_1_bss_3C[i]->trans.x - M422LaneX(m422FireLane)) < 90.0f) {
+                    M422StunSet(i, pl[i]->unk08);
+                }
+            }
+        }
+        if (m422FireT > 110) {
+            m422FireT = 0;
+        }
+    }
+    /* Bowser walks along the front of his deck to his lane */
+    if (m422BowserMdl != -1) {
+        dx = M422LaneX(m422Lane) - m422BowserX;
+        if (dx > 10.0f) {
+            dx = 10.0f;
+        }
+        if (dx < -10.0f) {
+            dx = -10.0f;
+        }
+        m422BowserX += dx;
+        if (m422BowserMotCur <= 1) {
+            M422BowserMotion((dx > 0.5f || dx < -0.5f) ? 1 : 0);
+        }
+        Hu3DModelPosSet(m422BowserMdl, m422BowserX, M422_BOWSER_Y, M422_BOWSER_Z);
+        Hu3DModelRotSet(m422BowserMdl, 0.0f, (dx > 0.5f) ? 60.0f : (dx < -0.5f) ? -60.0f : 0.0f, 0.0f);
+    }
+}
+
 void fn_1_A0(void)
 {
     Center.x += 10.0 * (((HuPadBtn[0] & 2) != 0) - ((HuPadBtn[0] & 1) != 0));
@@ -209,8 +752,8 @@ void fn_1_2FC(omObjData *arg0)
     temp_r31->unk2C = temp_r31->unk34 = 0.0f;
     if (lbl_1_bss_34 != 1004 || !(lbl_1_bss_8 < 45.0f)) {
         if (lbl_1_bss_34 >= 1004 && temp_r31->unk20 != 0) {
-            temp_f25 = lbl_1_data_18B4[temp_r31->unk00][0] - arg0->trans.x;
-            temp_f24 = lbl_1_data_18B4[temp_r31->unk00][2] - arg0->trans.z;
+            temp_f25 = M422StartGet(temp_r31->unk00)[0] - arg0->trans.x;
+            temp_f24 = M422StartGet(temp_r31->unk00)[2] - arg0->trans.z;
             sp14C = 270.0 + atan2d(temp_f25, temp_f24) - CRot.y;
             sp148 = sqrtf(temp_f25 * temp_f25 + temp_f24 * temp_f24);
             sp148 = (sp148 > 100.0f) ? 72.0f : (sp148 < 12.0f) ? 0.0f : (72.0f * (sp148 / 100.0f));
@@ -234,8 +777,8 @@ void fn_1_2FC(omObjData *arg0)
 
                 sp154 = sp150 = 0.0f;
                 for (i = 0; i < 7; i++) {
-                    sp238[i] = (temp_r31->unk00 == 0 ? 600.0f : 1400.0f) + sp1EC[temp_r31->unk10];
-                    sp21C[i] = (temp_r31->unk00 == 0 ? 600.0f : 1400.0f) + sp1EC[temp_r31->unk10];
+                    sp238[i] = (M422_UP(temp_r31->unk00) ? 600.0f : 1400.0f) + sp1EC[temp_r31->unk10];
+                    sp21C[i] = (M422_UP(temp_r31->unk00) ? 600.0f : 1400.0f) + sp1EC[temp_r31->unk10];
                 }
                 for (i = 0; i < 12; i++) {
                     for (phi_r23 = 0; phi_r23 < (i < 10 ? 4 : 10); phi_r23++) {
@@ -282,7 +825,7 @@ void fn_1_2FC(omObjData *arg0)
                         phi_r23 = var_r17;
                     }
                 }
-                sp140 = arg0->trans.z - (temp_r31->unk00 == 0 ? -100.0f : 700.0f);
+                sp140 = arg0->trans.z - (M422_UP(temp_r31->unk00) ? -100.0f : 700.0f);
                 sp13C = (((sp238[phi_r22] > sp140 - 400.0f || sp140 > 550.0f) ? phi_r23
                                  : (sp140 > 500.0f) ? ((sp140 - 500.0f) / 50.0f) * phi_r23 + (1.0f - (sp140 - 500.0f) / 50.0f) * phi_r22
                                                     : phi_r22)
@@ -296,7 +839,7 @@ void fn_1_2FC(omObjData *arg0)
                     float sp1A0[] = { -15.0f, 7.0f, 22.0f };
 
                     var_r18 = (temp_r31->unk14 / 5) % 3;
-                    var_r18 = (temp_r31->unk00 == 0) ? (arg0->trans.z < 200.0f ? 0 : 1) : 2;
+                    var_r18 = M422_UP(temp_r31->unk00) ? (arg0->trans.z < 200.0f ? 0 : 1) : 2;
                     sp13C /= 20.0f;
                     sp13C = (sp13C < -1.0f) ? sp13C : (sp13C > 1.0f) ? 1.0f : sp13C;
                     sp138 = (sp13C < 0.0f) ? -sp13C : sp13C;
@@ -322,19 +865,22 @@ void fn_1_2FC(omObjData *arg0)
             }
         }
     }
+    if (m422Bowser && temp_r31->unk20 == 1 && m422Stun[temp_r31->unk00] > 0) {
+        sp154 = sp150 = 0.0f; /* v17z91: stunned, he can't run */
+    }
     if (temp_r31->unk20 == 2) {
         sp130 = arg0->trans.y;
         sp12C = arg0->trans.z;
         phi_r25 = 4;
         arg0->trans.z += 9.375;
-        if (temp_r31->unk00 == 0 && lbl_1_data_1900 != -1 && arg0->trans.z > (arg0->trans.y > 0.0f ? 620.0f : 1400.0f) + 50.0f
+        if (M422_UP(temp_r31->unk00) && lbl_1_data_1900 != -1 && arg0->trans.z > (arg0->trans.y > 0.0f ? 620.0f : 1400.0f) + 50.0f
             && sp12C <= (arg0->trans.y > 0.0f ? 620.0f : 1400.0f) + 50.0f) {
             HuAudFXStop(lbl_1_data_1900);
             lbl_1_data_1900 = -1;
         }
         temp_r31->unk30 -= 1.0f;
         arg0->trans.y += (arg0->trans.z > (arg0->trans.y > 0.0f ? 620.0f : 1400.0f) - 50.0f) ? temp_r31->unk30 : 0.0f;
-        if (temp_r31->unk00 == 0 && lbl_1_data_1900 == -1 && arg0->trans.z > 670.0f && arg0->trans.z < 1450.0f && arg0->trans.y == 0.0f
+        if (M422_UP(temp_r31->unk00) && lbl_1_data_1900 == -1 && arg0->trans.z > 670.0f && arg0->trans.z < 1450.0f && arg0->trans.y == 0.0f
             && sp130 > 0.0f) {
             lbl_1_data_1900 = HuAudFXPlay(0x612);
         }
@@ -378,11 +924,11 @@ void fn_1_2FC(omObjData *arg0)
             }
             else {
                 arg0->trans.x = lbl_1_data_F0[9][temp_r31->unk00].unk0C;
-                arg0->trans.y = (temp_r31->unk00 == 0) ? 300 : 0;
+                arg0->trans.y = M422_UP(temp_r31->unk00) ? 300 : 0;
                 arg0->trans.z = lbl_1_data_F0[9][temp_r31->unk00].unk14;
             }
-            if (temp_r31->unk24 == 34 && temp_r31->unk00 == 0) {
-                Hu3DMotionTimeSet(lbl_1_bss_38->model[temp_r31->unk00 + 79], 15.0f + Hu3DMotionTimeGet(lbl_1_bss_38->model[temp_r31->unk00 + 79]));
+            if (temp_r31->unk24 == 34 && M422_UP(temp_r31->unk00)) {
+                Hu3DMotionTimeSet(lbl_1_bss_38->mdlId[temp_r31->unk00 + 79], 15.0f + Hu3DMotionTimeGet(lbl_1_bss_38->mdlId[temp_r31->unk00 + 79]));
             }
             if (temp_r31->unk24 == 38) {
                 temp_r31->unk20 = 1;
@@ -427,10 +973,10 @@ void fn_1_2FC(omObjData *arg0)
                 phi_r25 = 0;
             }
             if (lbl_1_bss_34 == 1005 && (temp_r31->unk20 == 1 || temp_r31->unk20 == 0)) {
-                temp_r31->unk1C = (lbl_1_data_18F4[temp_r31->unk00 == 0 ? 0 : 1] > 0) ? 6 : 7;
-                Hu3DModelAttrReset(arg0->model[0], HU3D_MOTATTR_LOOP);
+                temp_r31->unk1C = (m422Bowser ? M422Won() : (lbl_1_data_18F4[temp_r31->unk00 == 0 ? 0 : 1] > 0)) ? 6 : 7;
+                Hu3DModelAttrReset(arg0->mdlId[0], HU3D_MOTATTR_LOOP);
                 temp_r31->unk20 = 0;
-                if (lbl_1_bss_8 == 1.0f && lbl_1_data_18F4[temp_r31->unk00 == 0 ? 0 : 1] > 0) {
+                if (lbl_1_bss_8 == 1.0f && (m422Bowser ? M422Won() : (lbl_1_data_18F4[temp_r31->unk00 == 0 ? 0 : 1] > 0))) {
                     s32 sp1FC[] = { 0x122, 0x162, 0x1A2, 0x1E2, 0x222, 0x262, 0x2A2, 0x2E2 };
 
                     HuAudFXPlay(sp1FC[temp_r31->unk08]);
@@ -444,8 +990,22 @@ void fn_1_2FC(omObjData *arg0)
             }
             arg0->trans.x += temp_r31->unk2C;
             arg0->trans.z += temp_r31->unk34;
-            if (temp_r31->unk00 != 0) {
-                for (phi_r21 = 1; phi_r21 < 4; phi_r21++) {
+            if (m422Bowser) {
+                if (m422Bonk[temp_r31->unk00] > 0) {
+                    m422Bonk[temp_r31->unk00]--;
+                }
+                if (m422Stun[temp_r31->unk00] > 0) {
+                    /* v17z91: stunned. The game's own knocked-over motion
+                     * of this minigame (the one a hero slides off the belt
+                     * in) while the belt carries him back. */
+                    m422Stun[temp_r31->unk00]--;
+                    if (temp_r31->unk20 == 1) {
+                        phi_r25 = 4;
+                    }
+                }
+            }
+            if (temp_r31->unk00 != 0 || m422Bowser) {
+                for (phi_r21 = m422Bowser ? 0 : 1; phi_r21 < 4; phi_r21++) {
                     temp_f27 = lbl_1_bss_3C[phi_r21]->trans.x - arg0->trans.x;
                     phi_f29 = lbl_1_bss_3C[phi_r21]->trans.z - arg0->trans.z;
                     if (phi_r21 != temp_r31->unk00) {
@@ -471,10 +1031,10 @@ void fn_1_2FC(omObjData *arg0)
                         if (temp_r29->unk04 != 0 && temp_r29->unk2C <= 0) {
                             Vec sp188;
 
-                            Hu3DModelObjPosGet(lbl_1_bss_38->model[sp124], lbl_1_data_1828[temp_r29->unk00], &sp188);
-                            if (((temp_r29->unk04 == 3 || (temp_r29->unk04 == 4 && sp188.y >= 250.0f)) && temp_r31->unk00 == 0)
+                            Hu3DModelObjPosGet(lbl_1_bss_38->mdlId[sp124], lbl_1_data_1828[temp_r29->unk00], &sp188);
+                            if (((temp_r29->unk04 == 3 || (temp_r29->unk04 == 4 && sp188.y >= 250.0f)) && M422_UP(temp_r31->unk00))
                                 || (((temp_r29->unk04 == 4 && sp188.y < 250.0f) || temp_r29->unk04 == 5 || temp_r29->unk04 == 6)
-                                    && temp_r31->unk00 != 0)) {
+                                    && !M422_UP(temp_r31->unk00))) {
                                 sp11C = sp188.x;
                                 sp118 = sp188.z;
                                 if (lbl_1_rodata_40[temp_r29->unk00] > 0.0f || lbl_1_rodata_70[temp_r29->unk00] > 0.0f) {
@@ -492,6 +1052,14 @@ void fn_1_2FC(omObjData *arg0)
                                 }
                                 sp120 = sqrtf(temp_f26 * temp_f26 + phi_f28 * phi_f28);
                                 if (sp120 < 50.0f + lbl_1_rodata_10[temp_r29->unk00]) {
+                                    if (m422Bowser && phi_r24 < 9 && lbl_1_bss_34 == 1003 && temp_r31->unk20 == 1
+                                        && (temp_r29->unk04 == 4 || (temp_r29->unk04 == 6 && temp_r29->unk08 < 12))
+                                        && m422Bonk[temp_r31->unk00] == 0) {
+                                        /* BONK: a block came down on this hero, from above or
+                                         * (v17z91) from the side. He is stunned; no coins lost. */
+                                        M422StunSet(temp_r31->unk00, temp_r31->unk08);
+                                        M422BowserMotion(2);
+                                    }
                                     if (phi_r24 < 10) {
                                         temp_f26 *= (50.0f + lbl_1_rodata_10[temp_r29->unk00]) / sp120;
                                         phi_f28 *= (50.0f + lbl_1_rodata_10[temp_r29->unk00]) / sp120;
@@ -500,7 +1068,7 @@ void fn_1_2FC(omObjData *arg0)
                                     }
                                     else {
                                         temp_r29->unk04 = 0;
-                                        lbl_1_data_18F4[temp_r31->unk00 == 0 ? 0 : 1] += (phi_r24 == 10 ? 1 : 5);
+                                        lbl_1_data_18F4[M422_UP(temp_r31->unk00) ? 0 : 1] += (phi_r24 == 10 ? 1 : 5);
                                         CharEffectCoinGlowCreate(-1, &sp188);
                                         if (lbl_1_bss_54[phi_r24 == 10 ? 8 : 9].unk00 < 3) {
                                             lbl_1_bss_54[phi_r24 == 10 ? 8 : 9].unk04[lbl_1_bss_54[phi_r24 == 10 ? 8 : 9].unk00] = 0.0f;
@@ -513,23 +1081,31 @@ void fn_1_2FC(omObjData *arg0)
                     }
                 }
             }
-            if (arg0->trans.z > (temp_r31->unk00 == 0 ? 620.0f : 1400.0f) - 50.0f) {
+            if (arg0->trans.z > (M422_UP(temp_r31->unk00) ? 620.0f : 1400.0f) - 50.0f) {
                 temp_r31->unk20 = 2;
                 temp_r31->unk30 = 0.0f;
                 CharFXPlay(temp_r31->unk08, 0x123);
+                m422Stun[temp_r31->unk00] = 0; /* v17z91: he comes back from a fall on his feet */
+                if (m422Bowser && lbl_1_bss_34 == 1003) {
+                    /* a fall costs the team coins; the first hero off pays
+                     * Loser's Penalty if Bowser bought it */
+                    lbl_1_data_18F4[1] -= (lbl_1_data_18F4[1] < M422_FALL_COINS) ? lbl_1_data_18F4[1] : M422_FALL_COINS;
+                    BowserModeHeroOut(temp_r31->unk04);
+                    M422BowserMotion(2);
+                }
             }
             if (temp_r31->unk20 != 2) {
-                if (arg0->trans.x > (temp_r31->unk00 == 0 ? 400 : 400) - 50.0f) {
-                    arg0->trans.x = (temp_r31->unk00 == 0 ? 400 : 400) - 50.0f;
+                if (arg0->trans.x > (M422_UP(temp_r31->unk00) ? 400 : 400) - 50.0f) {
+                    arg0->trans.x = (M422_UP(temp_r31->unk00) ? 400 : 400) - 50.0f;
                 }
-                if (arg0->trans.x < -(temp_r31->unk00 == 0 ? 400 : 400) + 50.0f) {
-                    arg0->trans.x = -(temp_r31->unk00 == 0 ? 400 : 400) + 50.0f;
+                if (arg0->trans.x < -(M422_UP(temp_r31->unk00) ? 400 : 400) + 50.0f) {
+                    arg0->trans.x = -(M422_UP(temp_r31->unk00) ? 400 : 400) + 50.0f;
                 }
-                if (arg0->trans.z < (temp_r31->unk00 == 0 ? 0.0f : 600.0f) + 50.0f) {
-                    arg0->trans.z = (temp_r31->unk00 == 0 ? 0.0f : 600.0f) + 50.0f;
+                if (arg0->trans.z < (M422_UP(temp_r31->unk00) ? 0.0f : 600.0f) + 50.0f) {
+                    arg0->trans.z = (M422_UP(temp_r31->unk00) ? 0.0f : 600.0f) + 50.0f;
                 }
-                if (arg0->trans.z > (temp_r31->unk00 == 0 ? 620.0f : 1400.0f) - 50.0f) {
-                    arg0->trans.z = (temp_r31->unk00 == 0 ? 620.0f : 1400.0f) - 50.0f;
+                if (arg0->trans.z > (M422_UP(temp_r31->unk00) ? 620.0f : 1400.0f) - 50.0f) {
+                    arg0->trans.z = (M422_UP(temp_r31->unk00) ? 620.0f : 1400.0f) - 50.0f;
                 }
             }
         }
@@ -702,11 +1278,20 @@ void fn_1_3B74(omObjData *arg0)
     lbl_1_bss_0 = (lbl_1_bss_34 <= 1002) ? 1.5
         : (lbl_1_bss_34 == 1003)         ? (7.5 * (lbl_1_bss_8 > 120.0f ? 1.0 : (0.2 + 0.8 * (lbl_1_bss_8 / 120.0))))
                                          : 0.0;
+    if (m422Bowser) {
+        M422BowserUpdate(sp354);
+        if (lbl_1_bss_34 == 1003) {
+            lbl_1_bss_0 *= m422BeltMul; /* Bowser's slow / speed burst */
+        }
+    }
     lbl_1_bss_4 = (lbl_1_bss_34 < 1005 && sp354[0]->unk20 >= 2 && sp354[0]->unk20 <= 5 && !(lbl_1_bss_34 == 1003 && lbl_1_bss_8 <= 120.0f))
         ? 7.5
         : lbl_1_bss_0;
-    Hu3DMotionSpeedSet(arg0->model[1], 1.5 * lbl_1_bss_4 / 7.5);
-    Hu3DMotionSpeedSet(arg0->model[3], 1.5 * lbl_1_bss_0 / 7.5);
+    if (m422Bowser) {
+        lbl_1_bss_4 = 0.0f; /* Kyle: the upper belt stands still under Bowser */
+    }
+    Hu3DMotionSpeedSet(arg0->mdlId[1], 1.5 * lbl_1_bss_4 / 7.5);
+    Hu3DMotionSpeedSet(arg0->mdlId[3], 1.5 * lbl_1_bss_0 / 7.5);
     if (lbl_1_data_18B0 != -1) {
         temp_f21 = 1.5 * lbl_1_bss_4 / 7.5;
         HuAudFXPitchSet(lbl_1_data_18B0, 8190.0f * temp_f21 - 8190.0f);
@@ -756,6 +1341,22 @@ void fn_1_3B74(omObjData *arg0)
     var_r18 = (lbl_1_bss_34 == 1003 && lbl_1_bss_C % 120 == 1) ? (rand8() % 2 + 1) : 0;
     var_r17 = sp22C + (lbl_1_bss_34 == 1003 && lbl_1_bss_C % 60 == 38 && lbl_1_bss_28 > REFRESH_RATE * 2);
     sp228 = (lbl_1_bss_34 == 1003 && lbl_1_bss_C % 60 == 0) ? (rand8() % 2 + 2) : 0;
+    if (m422Bowser) {
+        /* nobody on the upper belt; all 4 heroes come back from the sides.
+         * Bowser's own drops come first; the game's only while he's idle. */
+        /* v17z66: the computer Bowser (M422BowserAI) makes the same requests
+         * a person does, so only Bowser's requests drop things now */
+        var_r20 = 0;
+        sp22C = 0;
+        for (j = 0; j < 4; j++) {
+            sp22C += (sp354[j]->unk20 == 3 && (lbl_1_data_F0[9][j].unk04 == 0 || lbl_1_bss_34 != 1003));
+        }
+        var_r19 = (m422ReqDrop != 0);
+        var_r18 = 0;
+        /* v17z68: 1-2 coin drops a second (the solo game drops 2-3) */
+        sp228 = (lbl_1_bss_34 == 1003 && lbl_1_bss_C % 60 == 0) ? (rand8() % 2 + 1) : 0;
+        var_r17 = sp22C + (m422ReqRam != 0);
+    }
     while (var_r19 > 0 || var_r18 > 0 || var_r17 > 0 || sp228 > 0) {
         var_r27 = (rand8() % 2 == 0) ? ((var_r17 != 0) ? 3
                           : (sp228 != 0)               ? 4
@@ -777,6 +1378,9 @@ void fn_1_3B74(omObjData *arg0)
         }
         else if (var_r27 == 1 || var_r27 == 2 || var_r27 == 3 || var_r27 == 4) {
             var_r28 = (var_r27 != 4) ? (rand8() % 9) : 10;
+            if (m422Bowser && var_r27 == 1 && m422ReqDrop != 0) {
+                var_r28 = (m422ReqDrop == 1 ? 6 : 3) + rand8() % 3; /* small / big */
+            }
             if (var_r27 == 1 && var_r20 != 0) {
                 var_r28 = 9;
                 i = 0;
@@ -792,6 +1396,9 @@ void fn_1_3B74(omObjData *arg0)
                           && (lbl_1_data_F0[9][(lbl_1_bss_C + 2) % 3 + 1].unk04 == 0 || lbl_1_bss_34 != 1003))
                     ? ((lbl_1_bss_C + 2) % 3 + 1)
                     : 0;
+                if (m422Bowser) {
+                    i = M422RespawnPick(sp354);
+                }
             }
             else {
                 if (var_r28 == 10 && (lbl_1_bss_28 / REFRESH_RATE) / 15 + 1 <= 2 - lbl_1_bss_14
@@ -808,8 +1415,14 @@ void fn_1_3B74(omObjData *arg0)
                 }
             }
             lbl_1_data_F0[var_r28][i].unk0C = (var_r27 != 3) ? (rand8() % 7 - 3) * 100 : ((rand8() % 2) * 2 - 1) * 1595;
-            if (i == 0 && lbl_1_bss_34 >= 1004 && var_r28 == 9) {
+            if (M422_UP(i) && lbl_1_bss_34 >= 1004 && var_r28 == 9) {
                 lbl_1_data_F0[var_r28][i].unk0C = 0.0f;
+            }
+            if (m422Bowser && var_r27 == 1 && m422ReqDrop != 0) {
+                lbl_1_data_F0[var_r28][i].unk0C = M422LaneX(m422Lane); /* his lane */
+            }
+            if (m422Bowser && var_r27 == 3 && var_r28 != 9 && m422ReqRam != 0) {
+                lbl_1_data_F0[var_r28][i].unk0C = m422ReqRam * 1595; /* his side */
             }
             lbl_1_data_F0[var_r28][i].unk10 = (var_r27 == 1) ? 300 : (var_r27 == 2) ? 0 : (var_r27 == 3) ? 500 : (var_r27 == 4) ? 300 : 0;
             lbl_1_data_F0[var_r28][i].unk14 = (var_r27 == 1) ? -450 : (var_r27 == 2) ? -450 : (var_r27 == 3) ? 105 : (var_r27 == 4) ? -150 : 0;
@@ -823,6 +1436,10 @@ void fn_1_3B74(omObjData *arg0)
                                                        : (var_r28 == 9)         ? 200
                                                                                 : 0)
                                                               : 0.0;
+            if (m422Bowser && (var_r27 == 1 || var_r27 == 4)) {
+                /* off the front of the still upper belt, straight away */
+                lbl_1_data_F0[var_r28][i].unk14 = 511.0f;
+            }
             if (var_r27 == 1 || var_r27 == 4) {
                 float sp3C4[] = { -25.0f, -25.0f, -25.0f, -6.6875f, -6.6875f, -6.6875f, 62.765625f, 62.765625f, 62.765625f, 51.99469f, 76.875f, 45.0f,
                     -27.647583f, -27.647583f, -27.647583f, -9.64325f, -9.64325f, -9.64325f, 60.49022f, 60.49022f, 60.49022f, 51.99469f, 76.875f,
@@ -862,7 +1479,11 @@ void fn_1_3B74(omObjData *arg0)
                         break;
                     }
                 }
-                if (var_r21 < 10 || (lbl_1_data_F0[var_r28][i].unk0C >= -100.0f && lbl_1_data_F0[var_r28][i].unk0C <= 100.0f)) {
+                /* v17z91 (Kyle: coins only came from two spots): the solo
+                 * game keeps coins out of the 3 middle lanes, which left the
+                 * two outer pairs. In Bowser Mode they fall in all 7. */
+                if (var_r21 < 10
+                    || (!m422Bowser && lbl_1_data_F0[var_r28][i].unk0C >= -100.0f && lbl_1_data_F0[var_r28][i].unk0C <= 100.0f)) {
                     continue;
                 }
             }
@@ -911,6 +1532,12 @@ void fn_1_3B74(omObjData *arg0)
                 Hu3DMotionTimeSet(arg0->model[sp21C], 0.0f);
                 Hu3DMotionSpeedSet(arg0->model[sp21C], 2.0f);
             }
+            if (m422Bowser && var_r27 == 1) {
+                m422ReqDrop = 0;
+            }
+            if (m422Bowser && var_r27 == 3 && var_r28 != 9) {
+                m422ReqRam = 0;
+            }
             var_r19 -= (var_r27 == 1);
             var_r18 -= (var_r27 == 2);
             var_r17 -= (var_r27 == 3);
@@ -918,6 +1545,7 @@ void fn_1_3B74(omObjData *arg0)
             sp224 = 0;
         }
     }
+    m422ReqDrop = m422ReqRam = 0; /* a drop that found no room is lost */
     for (i = 0; i < 12; i++) {
         for (j = 0; j < (i < 10 ? 4 : 10); j++) {
             temp_r31 = &lbl_1_data_F0[i][j];
@@ -953,13 +1581,13 @@ void fn_1_3B74(omObjData *arg0)
                                 sp354[j]->unk20 = 5;
                                 sp354[j]->unk24 = 0;
                                 lbl_1_bss_3C[j]->trans.x = temp_r31->unk0C;
-                                lbl_1_bss_3C[j]->trans.y = (j == 0 ? 300 : 0);
+                                lbl_1_bss_3C[j]->trans.y = (M422_UP(j) ? 300 : 0);
                                 lbl_1_bss_3C[j]->trans.z = temp_r31->unk14;
                                 lbl_1_bss_3C[j]->rot.y
                                     = 180 + ((lbl_1_bss_20 == 4 && temp_r31->unk04 == 6) ? (temp_r31->unk0C < 0.0f ? -45 : 45) : 0);
-                                Hu3DMotionSpeedSet(arg0->model[j + 79], 1.0f);
-                                Hu3DMotionShiftSet(arg0->model[j + 79], arg0->motion[j + 22], 44.0f, 2.0f, HU3D_MOTATTR_NONE);
-                                Hu3DParticleCntSet(arg0->model[j + 39], j == 0 ? 15 : 0);
+                                Hu3DMotionSpeedSet(arg0->mdlId[j + 79], 1.0f);
+                                Hu3DMotionShiftSet(arg0->mdlId[j + 79], arg0->mtnId[j + 22], 44.0f, 2.0f, HU3D_MOTATTR_NONE);
+                                Hu3DParticleCntSet(arg0->mdlId[j + 39], M422_UP(j) ? 15 : 0);
                                 if (lbl_1_bss_54->unk00 < 3) {
                                     lbl_1_bss_54->unk04[lbl_1_bss_54->unk00] = 0.0f;
                                     lbl_1_bss_54->unk00++;
@@ -1030,10 +1658,10 @@ void fn_1_3B74(omObjData *arg0)
                                     : (temp_f29 < 32.0f)      ? 0.5
                                     : (temp_f29 < 40.0f)      ? -0.8
                                                               : (-1.0 - 0.4 * (1.0 - (temp_f29 - 40.0f) / 8.0));
-                                temp_r31->unk14 -= (lbl_1_bss_4 * sp394[temp_r31->unk00] / 4.0) * temp_f27;
+                                temp_r31->unk14 -= ((m422Bowser ? M422_DRIFT : lbl_1_bss_4) * sp394[temp_r31->unk00] / 4.0) * temp_f27;
                             }
                             else {
-                                temp_r31->unk14 -= lbl_1_bss_4 * sp394[temp_r31->unk00] / 4.0;
+                                temp_r31->unk14 -= (m422Bowser ? M422_DRIFT : lbl_1_bss_4) * sp394[temp_r31->unk00] / 4.0;
                             }
                             if (temp_r31->unk08 >= sp364[temp_r31->unk00]) {
                                 temp_r31->unk10 = 0.0f;
@@ -1044,7 +1672,7 @@ void fn_1_3B74(omObjData *arg0)
                         else {
                             temp_r31->unk1C -= 1.0f;
                             temp_r31->unk10 += temp_r31->unk1C;
-                            temp_r31->unk14 += 1.25 * lbl_1_bss_4;
+                            temp_r31->unk14 += 1.25 * (m422Bowser ? M422_DRIFT : lbl_1_bss_4);
                             if (temp_r31->unk10 <= 0.0f) {
                                 if (temp_r31->unk1C < -10.0f && temp_r31->unk00 == 10) {
                                     temp_r31->unk1C = 9.0f;
@@ -1327,6 +1955,11 @@ void fn_1_89E0(omObjData *arg0)
                 for (i = 0; i < 4; i++) {
                     spC[i]->unk20 = 1;
                 }
+                if (m422Bowser) {
+                    for (i = 0; i < 7; i++) {
+                        espDispOff(lbl_1_data_40[i]); /* no solo player: no solo score */
+                    }
+                }
             }
             break;
         case 1003:
@@ -1354,10 +1987,10 @@ void fn_1_89E0(omObjData *arg0)
                     if (spC[i]->unk20 == 1 || (spC[i]->unk20 >= 2 && spC[i]->unk20 <= 5)) {
                         var_r29++;
                     }
-                    if (i == 0 && ((spC[0]->unk20 >= 2 && spC[0]->unk20 <= 4) || (spC[0]->unk20 == 4 && lbl_1_data_F0[9][0].unk14 < 70.0f))) {
+                    if (M422_UP(i) && ((spC[0]->unk20 >= 2 && spC[0]->unk20 <= 4) || (spC[0]->unk20 == 4 && lbl_1_data_F0[9][0].unk14 < 70.0f))) {
                         var_r30++;
                     }
-                    else if (i != 0 && spC[i]->unk20 >= 2 && spC[i]->unk20 <= 4) {
+                    else if (!M422_UP(i) && spC[i]->unk20 >= 2 && spC[i]->unk20 <= 4) {
                         var_r30++;
                     }
                 }
@@ -1367,11 +2000,28 @@ void fn_1_89E0(omObjData *arg0)
                     || (lbl_1_bss_8 >= REFRESH_RATE_F * 6))) {
                     lbl_1_bss_34++;
                     lbl_1_bss_8 = 0.0f;
-                    GWPlayerCoinCollectSet(spC[0]->unk04, lbl_1_data_18F4[0]);
-                    GWPlayerCoinCollectSet(spC[1]->unk04, lbl_1_data_18F4[1]);
-                    GWPlayerCoinCollectSet(spC[2]->unk04, lbl_1_data_18F4[1]);
-                    GWPlayerCoinCollectSet(spC[3]->unk04, lbl_1_data_18F4[1]);
-                    if (lbl_1_data_18F4[0] == 0 && lbl_1_data_18F4[1] == 0) {
+                    if (m422Bowser) {
+                        /* the team made the goal: every hero gets the game's
+                         * 10 coins and the heroes win; otherwise Bowser does */
+                        s16 chars[4];
+                        for (i = 0; i < 4; i++) {
+                            chars[i] = GWPlayerCfg[spC[i]->unk04].character;
+                            if (M422Won()) {
+                                GWPlayerCoinWinSet(spC[i]->unk04, GWPlayerCoinWinGet(spC[i]->unk04) + 10);
+                            }
+                        }
+                        m422WinSeq = M422Won() ? MGSeqCreate(5, 3, chars[0], chars[1], chars[2], chars[3]) : MGSeqCreate(5, 3, 8, -1, -1, -1);
+                        if (!M422Won()) {
+                            M422BowserMotion(2);
+                        }
+                    }
+                    else {
+                        GWPlayerCoinCollectSet(spC[0]->unk04, lbl_1_data_18F4[0]);
+                        GWPlayerCoinCollectSet(spC[1]->unk04, lbl_1_data_18F4[1]);
+                        GWPlayerCoinCollectSet(spC[2]->unk04, lbl_1_data_18F4[1]);
+                        GWPlayerCoinCollectSet(spC[3]->unk04, lbl_1_data_18F4[1]);
+                    }
+                    if (m422Bowser ? !M422Won() : (lbl_1_data_18F4[0] == 0 && lbl_1_data_18F4[1] == 0)) {
                         HuAudSStreamPlay(4);
                     }
                     else {
@@ -1624,11 +2274,11 @@ void fn_1_9900(omObjData *arg0)
         s32 var_r27 = 9;
         s32 temp_r24 = 43 + var_r27 * 4 + i;
 
-        lbl_1_data_F0[var_r27][i].unk0C = lbl_1_data_18B4[i][0];
-        lbl_1_data_F0[var_r27][i].unk10 = (i == 0 ? 300 : 0);
-        lbl_1_data_F0[var_r27][i].unk14 = (i == 0 ? 50 : 800);
+        lbl_1_data_F0[var_r27][i].unk0C = M422StartGet(i)[0];
+        lbl_1_data_F0[var_r27][i].unk10 = (M422_UP(i) ? 300 : 0);
+        lbl_1_data_F0[var_r27][i].unk14 = (M422_UP(i) ? 50 : 800);
         lbl_1_data_F0[var_r27][i].unk00 = 9;
-        lbl_1_data_F0[var_r27][i].unk04 = (i == 0 ? 3 : 6);
+        lbl_1_data_F0[var_r27][i].unk04 = (M422_UP(i) ? 3 : 6);
         lbl_1_data_F0[var_r27][i].unk08 = 0;
         lbl_1_data_F0[var_r27][i].unk18 = lbl_1_data_F0[var_r27][i].unk1C = lbl_1_data_F0[var_r27][i].unk20 = 0.0f;
         Hu3DMotionTimeSet(arg0->model[temp_r24], 0.0f);
@@ -1636,7 +2286,10 @@ void fn_1_9900(omObjData *arg0)
         Hu3DModelAttrReset(arg0->model[temp_r24], 1);
         Hu3DModelRotSet(arg0->model[temp_r24], 0.0f, 0.0f, 0.0f);
     }
-    arg0->func = fn_1_3B74;
+    if (m422Bowser) {
+        M422BowserCreate();
+    }
+    arg0->objFunc = fn_1_3B74;
 }
 
 void fn_1_AC4C(omObjData *arg0)
@@ -1681,12 +2334,12 @@ void fn_1_AC4C(omObjData *arg0)
     for (i = 0; i < 8; i++) {
         arg0->motion[i] = CharMotionCreate(temp_r31->unk08, lbl_1_data_A0[i] + (lbl_1_data_C0[i] != 0 ? temp_r31->unk08 : 0));
     }
-    CharMotionVoiceOnSet(temp_r31->unk08, arg0->motion[6], 0);
-    Hu3DMotionSet(arg0->model[0], arg0->motion[3]);
-    arg0->trans.x = lbl_1_data_18B4[temp_r31->unk00][0];
-    arg0->trans.y = lbl_1_data_18B4[temp_r31->unk00][1];
-    arg0->trans.z = lbl_1_data_18B4[temp_r31->unk00][2];
-    arg0->rot.y = lbl_1_data_18B4[temp_r31->unk00][3];
+    CharMotionVoiceOnSet(temp_r31->unk08, arg0->mtnId[6], 0);
+    Hu3DMotionSet(arg0->mdlId[0], arg0->mtnId[3]);
+    arg0->trans.x = M422StartGet(temp_r31->unk00)[0];
+    arg0->trans.y = M422StartGet(temp_r31->unk00)[1];
+    arg0->trans.z = M422StartGet(temp_r31->unk00)[2];
+    arg0->rot.y = M422StartGet(temp_r31->unk00)[3];
     arg0->scale.x = arg0->scale.y = arg0->scale.z = 1.0f;
     arg0->rot.x = arg0->rot.z = 0.0f;
     arg0->func = fn_1_2FC;
@@ -1705,6 +2358,8 @@ void ObjectSetup(void)
     s32 i;
 
     OSReport("******* M422 ObjectSetup *********\n");
+    m422Bowser = BowserModeMGTake(BOWSER_MG_HAZARD);
+    M422BowserReset();
     HuAudSndGrpSet(47);
     lbl_1_bss_30 = omInitObjMan(600, 0x2000);
     omGameSysInit(lbl_1_bss_30);

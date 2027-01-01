@@ -1,4 +1,5 @@
 #include "REL/mgmodedll.h"
+#include "game/chrman.h"
 #include "game/gamework.h"
 
 #include "game/audio.h"
@@ -13,6 +14,9 @@
 #ifndef __MWERKS__
 void fn_1_2783C(s16 evtno);
 #endif
+/* v17z165: outside the #ifndef, MWCC must see it too (it took the call for an int function) */
+ANIMDATA *MgSelGuestAnimRead(s32 guest, s32 kind);
+ANIMDATA *MgSelCharAnimRead(s32 charNo, s32 kind);
 
 s16 lbl_1_bss_352[2][7];
 s16 lbl_1_bss_34A[4];
@@ -31,6 +35,7 @@ s16 lbl_1_bss_2E6;
 s16 lbl_1_bss_2E4;
 s16 lbl_1_bss_2E2;
 static s16 pad_05_000002E0_bss;
+static s16 counterShow[7];
 
 s16 lbl_1_data_A0 = -1;
 
@@ -78,11 +83,12 @@ s32 fn_1_6D28(void)
     s16 winId;
     
     float winSize[2];
-    s16 spC[6];
+    s16 spC[10];
     s16 spA;
     s16 sp8;
     float temp_f31;
     temp_r25 = 1;
+    mgListMp7F = (lbl_1_bss_2A6 != 2); /* MP1-7 minigames join Free Play & List, not Custom Pack (63 MP4 bits) */
     fn_1_279FC(0);
     fn_1_A6A8();
     fn_1_9E44();
@@ -425,7 +431,9 @@ s32 fn_1_6D28(void)
                         if (lbl_1_bss_2638[lbl_1_bss_318[mgTypeCurr][0]] <= spA + sp8) {
                             if (--sp8 < 0) {
                                 sp8 = 0;
-                                spA--;
+                                if (spA > 0) {
+                                    spA--;
+                                }
                             }
                             espPosSet(lbl_1_bss_2C2C[19], 204, (sp8 * 38) + 154);
                         }
@@ -537,6 +545,8 @@ s32 fn_1_6D28(void)
         HuPrcVSleep();
     }
     mgInstExitEnableF = 0;
+    mgListMp7F = 0; /* MP7 port: the other modes' lists are MP4's own again */
+    fn_1_279FC(0);
     return temp_r25;
 }
 
@@ -646,11 +656,36 @@ void fn_1_A364(s16 arg0, float arg1, float arg2, s16 arg3)
     }
 }
 
+static HUPROCESS *mgPicProc = NULL;
+static s16 mgPicOldGrp = -1;
+
 void fn_1_A624(void)
 {
     s16 j;
     s16 i;
 
+    if (mgPicProc != NULL) {
+        HuPrcKill(mgPicProc);
+        mgPicProc = NULL;
+    }
+    if (mgPicOldGrp != -1) {
+        HuSprGrpKill(mgPicOldGrp);
+        mgPicOldGrp = -1;
+    }
+    if (lbl_1_data_A0 != -1) {
+        HuSprGrpKill(lbl_1_data_A0);
+        lbl_1_data_A0 = -1;
+    }
+    for (i = 0; i < 4; i++) {
+        if (lbl_1_bss_34A[i]) {
+            HuSprGrpKill(lbl_1_bss_34A[i]);
+            lbl_1_bss_34A[i] = 0;
+        }
+    }
+    if (lbl_1_bss_2E6) {
+        HuSprGrpKill(lbl_1_bss_2E6);
+        lbl_1_bss_2E6 = 0;
+    }
     for (i = 0; i < 2; i++) {
         for (j = 0; j < 7; j++) {
             HuWinKill(lbl_1_bss_352[i][j]);
@@ -693,7 +728,10 @@ void fn_1_A6A8(void)
         player = lbl_1_bss_340[i];
         group = HuSprGrpCreate(2);
         lbl_1_bss_34A[i] = group;
-        anim = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 0x10) + GWPlayerCfg[player].character, MEMORY_DEFAULT_NUM));
+        anim = MgSelCharAnimRead(GWPlayerCfg[player].character, 1); /* v17z163 + N64 skins */
+        if (anim == NULL) {
+            anim = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 0x10) + GWPlayerCfg[player].character, HU_MEMNUM_OVL));
+        }
         sprite = HuSprCreate(anim, 200, 0);
         HuSprGrpMemberSet(group, 0, sprite);
         if (iscom = GWPlayerCfg[player].iscom) {
@@ -713,15 +751,16 @@ void fn_1_A6A8(void)
     if (lbl_1_bss_2E6) {
         HuSprGrpKill(lbl_1_bss_2E6);
     }
-    group = HuSprGrpCreate(5);
+    group = HuSprGrpCreate(7);
     lbl_1_bss_2E6 = group;
-    anim = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 0x2D), MEMORY_DEFAULT_NUM));
-    for (i = 0; i < 5; i++) {
+    anim = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 0x2D), HU_MEMNUM_OVL));
+    for (i = 0; i < 7; i++) {
         sprite = HuSprCreate(anim, 5, 0);
         HuSprGrpMemberSet(group, i, sprite);
-        HuSprPosSet(group, i, (i * 16) - 32, 0);
+        HuSprPosSet(group, i, (i * 16) - 48, 0);
+        counterShow[i] = 0;
     }
-    HuSprBankSet(group, 2, 10);
+    HuSprBankSet(group, 3, 10);
     HuSprGrpPosSet(group, 284, 410);
     fn_1_ADA0(0);
     if (lbl_1_bss_2A6 == 2 && lbl_1_bss_2E2 == 0) {
@@ -748,22 +787,70 @@ void fn_1_A6A8(void)
 
 void fn_1_ACAC(s16 arg0, s16 arg1)
 {
-    s16 digit;
-    digit = arg0 / 10;
-    HuSprBankSet(lbl_1_bss_2E6, 0, digit);
-    arg0 -= digit * 10;
-    HuSprBankSet(lbl_1_bss_2E6, 1, arg0);
-    digit = arg1 / 10;
-    HuSprBankSet(lbl_1_bss_2E6, 3, digit);
-    arg1 -= digit * 10;
-    HuSprBankSet(lbl_1_bss_2E6, 4, arg1);
+    s16 h;
+    s16 t;
+    s16 o;
+    s16 wide;
+
+    if (arg0 < 0) {
+        arg0 = 0;
+    }
+    if (arg0 > 999) {
+        arg0 = 999;
+    }
+    if (arg1 < 0) {
+        arg1 = 0;
+    }
+    if (arg1 > 999) {
+        arg1 = 999;
+    }
+    wide = (arg0 >= 100 || arg1 >= 100);
+    h = arg0 / 100;
+    t = (arg0 / 10) % 10;
+    o = arg0 % 10;
+    HuSprBankSet(lbl_1_bss_2E6, 0, h);
+    HuSprBankSet(lbl_1_bss_2E6, 1, t);
+    HuSprBankSet(lbl_1_bss_2E6, 2, o);
+    h = arg1 / 100;
+    t = (arg1 / 10) % 10;
+    o = arg1 % 10;
+    HuSprBankSet(lbl_1_bss_2E6, 4, h);
+    HuSprBankSet(lbl_1_bss_2E6, 5, t);
+    HuSprBankSet(lbl_1_bss_2E6, 6, o);
+    counterShow[0] = (arg0 >= 100);
+    counterShow[1] = 1;
+    counterShow[2] = 1;
+    counterShow[3] = 1;
+    counterShow[4] = (arg1 >= 100);
+    counterShow[5] = 1;
+    counterShow[6] = 1;
+    if (wide) {
+        HuSprPosSet(lbl_1_bss_2E6, 0, -48, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 1, -32, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 2, -16, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 3, 0, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 4, 16, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 5, 32, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 6, 48, 0);
+        HuSprGrpPosSet(lbl_1_bss_2E6, 272, 410);
+    }
+    else {
+        HuSprPosSet(lbl_1_bss_2E6, 0, -48, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 1, -32, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 2, -16, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 3, 0, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 4, 16, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 5, 16, 0);
+        HuSprPosSet(lbl_1_bss_2E6, 6, 32, 0);
+        HuSprGrpPosSet(lbl_1_bss_2E6, 284, 410);
+    }
 }
 
 void fn_1_ADA0(s32 arg0)
 {
     s16 i;
-    for (i = 0; i < 5; i++) {
-        if (arg0) {
+    for (i = 0; i < 7; i++) {
+        if (arg0 && counterShow[i]) {
             HuSprAttrReset(lbl_1_bss_2E6, i, HUSPR_ATTR_DISPOFF);
         }
         else {
@@ -776,11 +863,19 @@ void fn_1_AED0(void);
 
 void fn_1_AE20(s16 arg0, s16 arg1, s16 arg2, s16 arg3)
 {
+    if (mgPicProc != NULL) {
+        HuPrcKill(mgPicProc);
+        mgPicProc = NULL;
+    }
+    if (mgPicOldGrp != -1) {
+        HuSprGrpKill(mgPicOldGrp);
+        mgPicOldGrp = -1;
+    }
     lbl_1_bss_2F0 = arg0;
     lbl_1_bss_2E8 = arg1;
     lbl_1_bss_2EE = arg2;
     lbl_1_bss_2EC = arg3;
-    HuPrcChildCreate(fn_1_AED0, 100, 12288, 0, HuPrcCurrentGet());
+    mgPicProc = HuPrcChildCreate(fn_1_AED0, 100, 12288, 0, HuPrcCurrentGet());
 }
 
 void fn_1_AED0(void)
@@ -791,35 +886,60 @@ void fn_1_AED0(void)
     s16 temp_r28;
     s16 temp_r27;
     s32 temp_r26;
+    s16 mgNo;
+    float fadeFrames;
+    s16 posX;
+    s16 posY;
+    void *picData;
+
+    mgNo = lbl_1_bss_2F0;
+    fadeFrames = lbl_1_bss_2E8;
+    posX = lbl_1_bss_2EE;
+    posY = lbl_1_bss_2EC;
     temp_r27 = lbl_1_data_A0;
-    if (lbl_1_bss_2F0 < 0) {
-        for (temp_r30 = 1; temp_r30 <= lbl_1_bss_2E8; temp_r30++) {
-            HuSprGrpTPLvlSet(temp_r27, 1.0 - (temp_r30 / lbl_1_bss_2E8));
-            HuPrcVSleep();
-        }
+    if (mgNo < 0) {
         if (temp_r27 != -1) {
+            mgPicOldGrp = temp_r27;
+            lbl_1_data_A0 = -1;
+            for (temp_r30 = 1; temp_r30 <= fadeFrames; temp_r30++) {
+                HuSprGrpTPLvlSet(temp_r27, 1.0 - (temp_r30 / fadeFrames));
+                HuPrcVSleep();
+            }
             HuSprGrpKill(temp_r27);
+            mgPicOldGrp = -1;
         }
         lbl_1_data_A0 = -1;
+        mgPicProc = NULL;
         HuPrcEnd();
         while (1) {
             HuPrcVSleep();
         }
     }
+    mgPicOldGrp = temp_r27;
     lbl_1_data_A0 = HuSprGrpCreate(4);
-    temp_r26 = mgInfoTbl[lbl_1_bss_2F0].mg_pic[0];
-    if (GWMGAvailGet(lbl_1_bss_2F0 + 401)) {
-        temp_r29 = HuSprAnimRead(HuDataReadNumHeapShortForce(temp_r26, MEMORY_DEFAULT_NUM, HEAP_DATA));
+    temp_r26 = mgInfoTbl[mgNo].mg_pic[0];
+    picData = (temp_r26 != 0 && GWMGAvailGet(mgNo + 401))
+        ? HuDataReadNumHeapShortForce(temp_r26, HU_MEMNUM_OVL, HEAP_MODEL)
+        : NULL;
+    if (picData != NULL) {
+        temp_r29 = HuSprAnimRead(picData);
     }
     else {
         temp_r29 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MGMODE, 0x2C));
     }
     temp_r28 = HuSprCreate(temp_r29, 200, 0);
     HuSprGrpMemberSet(lbl_1_data_A0, 0, temp_r28);
-    HuSprGrpPosSet(lbl_1_data_A0, lbl_1_bss_2EE, lbl_1_bss_2EC);
+    if (picData != NULL && temp_r29 != NULL && temp_r29->bmp != NULL &&
+        temp_r29->bmp[0].sizeX > 0 && temp_r29->bmp[0].sizeY > 0 &&
+        (temp_r29->bmp[0].sizeX != 320 || temp_r29->bmp[0].sizeY != 320)) {
+        HuSprScaleSet(lbl_1_data_A0, 0,
+            320.0f / (float)temp_r29->bmp[0].sizeX,
+            320.0f / (float)temp_r29->bmp[0].sizeY);
+    }
+    HuSprGrpPosSet(lbl_1_data_A0, posX, posY);
     HuSprGrpScaleSet(lbl_1_data_A0, 0.6f, 0.6f);
     temp_r31 = 0;
-    if (mgInfoTbl[lbl_1_bss_2F0].flag & 0x1) {
+    if ((mgInfoTbl[mgNo].flag & 0x1) && !(mgInfoTbl[mgNo].flag & 0x80)) { /* MP7 port: bit 0 means something else on MP7 rows */
         temp_r29 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MGMODE, 0x24));
         temp_r28 = HuSprCreate(temp_r29, 190, 0);
         HuSprGrpMemberSet(lbl_1_data_A0, temp_r31 + 1, temp_r28);
@@ -827,7 +947,7 @@ void fn_1_AED0(void)
         HuSprScaleSet(lbl_1_data_A0, temp_r31 + 1, 100.0f / 60.0f, 100.0f / 60.0f);
         temp_r31++;
     }
-    if (mgInfoTbl[lbl_1_bss_2F0].flag & 0x2) {
+    if ((mgInfoTbl[mgNo].flag & 0x2) && !(mgInfoTbl[mgNo].flag & 0x80)) {
         temp_r29 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MGMODE, 0x23));
         temp_r28 = HuSprCreate(temp_r29, 190, 0);
         HuSprGrpMemberSet(lbl_1_data_A0, temp_r31 + 1, temp_r28);
@@ -835,7 +955,7 @@ void fn_1_AED0(void)
         HuSprScaleSet(lbl_1_data_A0, temp_r31 + 1, 100.0f / 60.0f, 100.0f / 60.0f);
         temp_r31++;
     }
-    if (GWMGCustomGet(lbl_1_bss_2F0 + 401)) {
+    if (GWMGCustomGet(mgNo + 401) && !(mgInfoTbl[mgNo].flag & 0x80)) { /* MP7 rows have no custom-list bit */
         temp_r29 = HuSprAnimReadFile(DATA_MAKE_NUM(DATADIR_MGMODE, 0x22));
         temp_r28 = HuSprCreate(temp_r29, 190, 0);
         HuSprGrpMemberSet(lbl_1_data_A0, temp_r31 + 1, temp_r28);
@@ -843,17 +963,19 @@ void fn_1_AED0(void)
         HuSprScaleSet(lbl_1_data_A0, temp_r31 + 1, 100.0f / 60.0f, 100.0f / 60.0f);
         temp_r31++;
     }
-    for (temp_r30 = 1; temp_r30 <= lbl_1_bss_2E8; temp_r30++) {
+    for (temp_r30 = 1; temp_r30 <= fadeFrames; temp_r30++) {
         if (temp_r27 != -1) {
-            HuSprGrpTPLvlSet(temp_r27, 1.0 - (temp_r30 / lbl_1_bss_2E8));
+            HuSprGrpTPLvlSet(temp_r27, 1.0 - (temp_r30 / fadeFrames));
         }
-        HuSprGrpTPLvlSet(lbl_1_data_A0, temp_r30 / lbl_1_bss_2E8);
+        HuSprGrpTPLvlSet(lbl_1_data_A0, temp_r30 / fadeFrames);
         HuPrcVSleep();
     }
     if (temp_r27 != -1) {
         HuSprGrpKill(temp_r27);
+        mgPicOldGrp = -1;
     }
-    lbl_1_bss_348 = lbl_1_bss_2F0;
+    lbl_1_bss_348 = mgNo;
+    mgPicProc = NULL;
     HuPrcEnd();
     while (1) {
         HuPrcVSleep();
@@ -863,7 +985,7 @@ void fn_1_AED0(void)
 s16 fn_1_B5A8(s16 *arg0, s16 *arg1)
 {
     s16 mgNo = GWSystem.mg_next;
-    s16 mgType = mgInfoTbl[mgNo].type;
+    s16 mgType = MgListType(mgNo); /* MP7 port: an MP7 duel comes back to the Duel tab */
     s16 ret;
     s16 i;
     for (i = ret = 0; i < lbl_1_bss_316; i++) {
@@ -876,6 +998,9 @@ s16 fn_1_B5A8(s16 *arg0, s16 *arg1)
         if (mgNo == lbl_1_bss_264C[mgType][i]) {
             break;
         }
+    }
+    if (i >= lbl_1_bss_2638[mgType]) {
+        i = 0;
     }
     *arg1 = i;
     i = i - 3;
@@ -939,9 +1064,11 @@ void fn_1_B9B8(void)
     s16 i;
     for (i = customNum = 0; i < 4; i++) {
         s16 j;
-        lbl_1_bss_264C[9][customNum++] = -i - 1;
+        if (customNum < 512) {
+            lbl_1_bss_264C[9][customNum++] = -i - 1;
+        }
         for (j = 0; j < lbl_1_bss_2638[lbl_1_bss_318[i][0]]; j++) {
-            if (GWMGCustomGet(lbl_1_bss_264C[lbl_1_bss_318[i][0]][j] + 401)) {
+            if (GWMGCustomGet(lbl_1_bss_264C[lbl_1_bss_318[i][0]][j] + 401) && customNum < 512) {
                 lbl_1_bss_264C[9][customNum++] = lbl_1_bss_264C[lbl_1_bss_318[i][0]][j];
             }
         }
@@ -1030,13 +1157,20 @@ s32 fn_1_BB24(void)
 void fn_1_BFA0(s16 arg0)
 {
     s16 i;
+    u8 type;
     for (i = 0; i < 4; i++) {
         HuSprGrpTPLvlSet(lbl_1_bss_34A[i], 1.0f);
     }
-    if (mgInfoTbl[arg0].ovl == DLL_m450dll) {
+    type = mgInfoTbl[arg0].type;
+    if (mgInfoTbl[arg0].ovl == DLL_m450dll || type == 5 || type == 11 || type == 13 || type == 14) {
+        /* 1-player / solo games: only P1 plays */
         HuSprGrpTPLvlSet(lbl_1_bss_34A[1], 0.0f);
+        HuSprGrpTPLvlSet(lbl_1_bss_34A[2], 0.0f);
+        HuSprGrpTPLvlSet(lbl_1_bss_34A[3], 0.0f);
+        return;
     }
-    if (mgInfoTbl[arg0].type == 6 || mgInfoTbl[arg0].type == 8) {
+    if (type == 6 || type == 8 || type == 9) {
+        /* 2-player / duel games: P1 and P2 play */
         HuSprGrpTPLvlSet(lbl_1_bss_34A[2], 0.0f);
         HuSprGrpTPLvlSet(lbl_1_bss_34A[3], 0.0f);
         return;
@@ -1089,7 +1223,11 @@ s32 fn_1_C0C8(s32 arg0)
     }
     temp_r28 = HuSprGrpCreate(16);
     for (temp_r31 = 0; temp_r31 < 4; temp_r31++) {
-        temp_r27 = HuSprAnimReadFile(lbl_1_bss_8.unk24[temp_r31].unk68 + DATA_MAKE_NUM(DATADIR_MGMODE, 0x67));
+        temp_r27 = MgSelCharAnimRead(GWPlayerCfg[temp_r31].character, 0); /* guests, Lancelot/Shadow/Pangoro, KK colors, N64 skins */
+        if (temp_r27 == NULL) {
+            temp_r27 = HuSprAnimReadFile(((lbl_1_bss_8.unk24[temp_r31].unk68 < 8) ? lbl_1_bss_8.unk24[temp_r31].unk68 : GWPlayerCfg[temp_r31].character)
+                + DATA_MAKE_NUM(DATADIR_MGMODE, 0x67));
+        }
         temp_r26 = HuSprCreate(temp_r27, 4, 0);
         HuSprGrpMemberSet(temp_r28, 4 * temp_r31, temp_r26);
         HuSprPosSet(temp_r28, 4 * temp_r31, temp_r29[temp_r31], 0);

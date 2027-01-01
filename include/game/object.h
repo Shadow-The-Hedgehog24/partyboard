@@ -1,5 +1,6 @@
 #ifndef _GAME_OBJECT_H
 #define _GAME_OBJECT_H
+#include "version.h"
 
 #include "types.h"
 #include "dolphin.h"
@@ -7,7 +8,24 @@
 #include "game/dvd.h"
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
+#undef near
+#undef far
+#undef small
+#undef min
+#undef max
+#undef grp1
+#undef grp2
+#undef grp3
+#undef grp4
+#undef rad1
+#undef rad2
 #endif
 
 #define OM_DLL_MAX 20
@@ -28,55 +46,96 @@ typedef enum omOvl_e {
 #define OM_STAT_PAUSED 0x10
 #define OM_STAT_NOPAUSE 0x20
 #define OM_STAT_MODEL_PAUSED 0x100
+#define OM_STAT_MODELPAUSE OM_STAT_MODEL_PAUSED
 
+#define OM_GRP_NONE (-1)
 
 #define OM_GET_WORK_PTR(object, type) ((type *)(&((object)->work[0])))
 #define OM_GET_DATA_PTR(object, type) ((type *)(((object)->data)))
+#define omObjGetWork(object, type) OM_GET_WORK_PTR(object, type)
+#define omObjGetDataAs(object, type) OM_GET_DATA_PTR(object, type)
 
 struct om_obj_data;
+typedef struct om_obj_data omObjData;
+typedef struct om_obj_data OMOBJ;
 
 typedef void (*omObjFunc)(struct om_obj_data *);
+typedef omObjFunc OMOBJFUNC;
 
 typedef struct om_ovl_his_data {
-    OMOVL overlay;
-    s32 event;
+    union {
+        OMOVL overlay;
+        OMOVL ovl;
+    };
+    union {
+        s32 event;
+        s32 evtno;
+    };
     s32 stat;
 } omOvlHisData;
+typedef omOvlHisData OMOVLHIS;
 
-typedef struct om_obj_data {
-/* 0x00 */ u16 stat;
-/* 0x02 */ s16 next_idx_alloc;
-/* 0x04 */ s16 prio;
-/* 0x06 */ s16 prev;
-/* 0x08 */ s16 next;
-/* 0x0A */ s16 next_idx;
-/* 0x0C */ s16 group;
-/* 0x0E */ u16 group_idx;
-/* 0x10 */ uintptr_t unk10;
-/* 0x14 */ omObjFunc func;
-/* 0x18 */ Vec trans;
-/* 0x24 */ Vec rot;
-/* 0x30 */ Vec scale;
-/* 0x3C */ u16 mdlcnt;
-/* 0x40 */ s16 *model;
-/* 0x44 */ u16 mtncnt;
-/* 0x48 */ s16 *motion;
-/* 0x4C */ uintptr_t work[4];
-/* 0x5C */ void *data;
-} omObjData;
+struct om_obj_data {
+    u16 stat;
+    union {
+        s16 next_idx_alloc;
+        s16 objNext;
+    };
+    s16 prio;
+    s16 prev;
+    s16 next;
+    union {
+        s16 next_idx;
+        s16 nextNo;
+    };
+    union {
+        s16 group;
+        s16 grpNo;
+    };
+    union {
+        u16 group_idx;
+        u16 memberNo;
+    };
+    union {
+        uintptr_t unk10;
+        uintptr_t mode;
+    };
+    union {
+        omObjFunc func;
+        OMOBJFUNC objFunc;
+    };
+    Vec trans;
+    Vec rot;
+    Vec scale;
+    u16 mdlcnt;
+    union {
+        s16 *model;
+        s16 *mdlId;
+    };
+    u16 mtncnt;
+    union {
+        s16 *motion;
+        s16 *mtnId;
+    };
+    uintptr_t work[4];
+    void *data;
+#ifdef TARGET_PC
+    u32 ppc_obj_addr;
+    u32 ppc_func_id;
+#endif
+};
 
 typedef struct om_dll_data {
-	char *name;
+    char *name;
 #ifdef _WIN32
     HMODULE hModule;
-#elif defined (__linux__) || defined(__APPLE__)
+#elif defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
     void *handle;
 #else
-	OSModuleHeader *module;
-	void *bss;
-	s32 ret;
+    OSModuleHeader *module;
+    void *bss;
+    s32 ret;
 #endif
-
 } omDllData;
 
 void omMasterInit(s32 prio, FileListEntry *ovl_list, s32 ovl_count, OMOVL start_ovl);
@@ -103,7 +162,7 @@ void omMain(void);
 void omAllPause(BOOL pause);
 char omPauseChk(void);
 OMOVL omCurrentOvlGet(void);
-
+BOOL omMp7OvlNow(void);
 
 void omDLLDBGOut(void);
 void omDLLInit(FileListEntry *ovl_list);
@@ -123,22 +182,22 @@ void omSystemKeyCheck(omObjData *object);
 void omSysPauseEnable(u8 flag);
 void omSysPauseCtrl(s16 flag);
 
-extern omObjData *omDBGSysKeyObj;
-extern Process *omwatchproc;
-extern OMOVL omnextovl;
+SHARED_SYM extern omObjData *omDBGSysKeyObj;
+SHARED_SYM extern Process *omwatchproc;
+SHARED_SYM extern OMOVL omnextovl;
 SHARED_SYM extern OMOVL omcurovl;
-extern s32 omcurdll;
+SHARED_SYM extern s32 omcurdll;
 SHARED_SYM extern s32 omovlhisidx;
 SHARED_SYM extern s32 omovlevtno;
-extern s32 omnextovlevtno;
+SHARED_SYM extern s32 omnextovlevtno;
 SHARED_SYM extern u32 omovlstat;
-extern char omUPauseFlag;
+SHARED_SYM extern char omUPauseFlag;
 SHARED_SYM extern s16 omSysExitReq;
-extern s16 omdispinfo;
-extern u8 omSysPauseEnableFlag;
-extern OMOVL omprevovl;
+SHARED_SYM extern s16 omdispinfo;
+SHARED_SYM extern u8 omSysPauseEnableFlag;
+SHARED_SYM extern OMOVL omprevovl;
 
-extern omDllData *omDLLinfoTbl[OM_DLL_MAX];
+SHARED_SYM extern omDllData *omDLLinfoTbl[OM_DLL_MAX];
 
 SHARED_SYM extern Vec CRot;
 SHARED_SYM extern Vec Center;

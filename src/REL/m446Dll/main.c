@@ -1,4 +1,5 @@
 #include "REL/m446Dll.h"
+#include "game/bowser_mode.h"
 #include "math.h"
 
 #include "game/audio.h"
@@ -150,8 +151,26 @@ void fn_1_3FC(unkStruct *arg0)
 
 m446Func1 lbl_1_data_A0[5] = { fn_1_53C, fn_1_B78, fn_1_CA0, fn_1_C0C, fn_1_958 };
 
+/* QA4: Bowser's controller dropped or came back: the COM thinks about its card (in its hand or on the table) anew */
+static void m446SeatFollow(unkStruct *arg0)
+{
+    unkStruct8 *player = arg0->unk2C[1];
+    s32 com = BowserModeDuelSeat() == BOWSER_SEAT_COM;
+
+    if (BowserModeDuelSeat() == BOWSER_SEAT_NONE || !player || com == (player->unk68 != 0)) {
+        return;
+    }
+    player->unk68 = com;
+    player->unk66 = com ? 4 : GWPlayerCfg[1].pad_idx; /* 4 = no pad, as in m446PlayerCreate */
+    player->unk6C = 0;
+    if (arg0->unk1C == 1) {
+        arg0->unk20->unk6C = 0;
+    }
+}
+
 void fn_1_4B4(unkStruct *arg0)
 {
+    m446SeatFollow(arg0);
     if (lbl_1_data_A0[arg0->unk0]) {
         lbl_1_data_A0[arg0->unk0](arg0);
     }
@@ -652,16 +671,16 @@ void fn_1_18B0(unkStruct *arg0)
 void fn_1_18EC(s16 arg0, s32 arg1)
 {
     HuWinComKeyReset();
-    if (lbl_1_bss_10 == 2) {
+    if (lbl_1_bss_10 == 2 || BowserModeDuelAuto()) { /* v17z39 */
         HuWinComKeyWait(0x100, 0x100, 0x100, 0x100, arg1);
     }
-    winData[arg0].active_pad = 1;
+    winData[arg0].active_pad = BowserModeDuelPadMask(1); /* Bowser Mode: the caught hero, or Bowser */
     HuWinMesWait(arg0);
 }
 
 s32 fn_1_1970(s16 arg0, s32 arg1, s32 arg2, s32 arg3)
 {
-    if (lbl_1_bss_10 == 2) {
+    if (lbl_1_bss_10 == 2 || BowserModeDuelAuto()) { /* v17z39 */
         HuPrcSleep(arg3);
         return arg2;
     }
@@ -688,7 +707,7 @@ void fn_1_19D4(void)
     HuWinMesColSet(temp_r3, 0);
     HuWinMesSet(temp_r3, MAKE_MESSID(0x18, 0x01));
     fn_1_18EC(temp_r3, 0x3C);
-    if (lbl_1_bss_10 < 2) {
+    if (lbl_1_bss_10 < 2 && !BowserModeDuelAuto()) { /* v17z39 */
         HuWinMesColSet(temp_r3, 0);
         HuWinMesSet(temp_r3, MAKE_MESSID(0x18, 0x02));
         var_r30 = fn_1_1970(temp_r3, 0, 1, 0x3C);

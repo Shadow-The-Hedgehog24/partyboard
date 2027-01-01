@@ -22,6 +22,55 @@ static Vec *normtop;
 static s32 Meshcnt;
 static s32 Meshno;
 
+/* v17z329 (frame rate audit 12-16): a multi-weight vertex (3-4 bones) built its bone's skin matrix and
+   that matrix's inverse-transpose again for every vertex and every weight: 2 PSMTXConcat + PSMTXInvXpose
+   each time. Mario Party 4's heroes have 0-18 such vertices; Pangoro's body has 1877 of them with 6345
+   weights, so his skinning alone took about a quarter of a frame's CPU. Within one SetEnvelop call
+   (one mesh) the matrix depends only on the bone, so each bone's pair is now made once per call. */
+#define ENV_MULTI_CACHE_MAX 128
+static Mtx envMultiMtx[ENV_MULTI_CACHE_MAX];
+static Mtx envMultiInv[ENV_MULTI_CACHE_MAX];
+static u32 envMultiStamp[ENV_MULTI_CACHE_MAX];
+static u32 envMultiNow;
+
+static void EnvBoneNrmBuild(Mtx srcMtx, Mtx dstNrm) {
+    Vec scale;
+    Mtx scaleMtx;
+
+    Hu3DMtxScaleGet(&srcMtx[0], &scale);
+    if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f) {
+        if (scale.x != 0.0f && scale.y != 0.0f && scale.z != 0.0f) {
+            PSMTXScale(scaleMtx, 1.0f / scale.x, 1.0f / scale.y, 1.0f / scale.z);
+            PSMTXConcat(scaleMtx, srcMtx, dstNrm);
+            PSMTXInvXpose(dstNrm, dstNrm);
+        } else {
+            PSMTXIdentity(dstNrm);
+        }
+    } else {
+        PSMTXInvXpose(srcMtx, dstNrm);
+    }
+}
+
+static void EnvBoneGet(u32 bone, MtxPtr *outMtx, MtxPtr *outInv, Mtx fbMtx, Mtx fbInv) {
+    Mtx tmp;
+    if (bone < ENV_MULTI_CACHE_MAX) {
+        if (envMultiStamp[bone] != envMultiNow) {
+            PSMTXConcat(MtxTop[nMesh + bone], MtxTop[nMesh + nObj + nObj * Meshno + bone], tmp);
+            PSMTXConcat(MtxTop[Meshno], tmp, envMultiMtx[bone]);
+            EnvBoneNrmBuild(envMultiMtx[bone], envMultiInv[bone]);
+            envMultiStamp[bone] = envMultiNow;
+        }
+        *outMtx = envMultiMtx[bone];
+        *outInv = envMultiInv[bone];
+    } else {
+        PSMTXConcat(MtxTop[nMesh + bone], MtxTop[nMesh + nObj + nObj * Meshno + bone], tmp);
+        PSMTXConcat(MtxTop[Meshno], tmp, fbMtx);
+        EnvBoneNrmBuild(fbMtx, fbInv);
+        *outMtx = fbMtx;
+        *outInv = fbInv;
+    }
+}
+
 void InitEnvelope(HSFDATA *arg0) {
     HSFBUFFER *spC;
     HSFBUFFER *sp8;
@@ -32,6 +81,9 @@ void InitEnvelope(HSFDATA *arg0) {
     s32 i;
     s32 j;
 
+    if (arg0 == NULL) {
+        return;
+    }
     if (arg0->cenvNum != 0) {
         var_r31 = arg0->object;
         for (Meshcnt = i = 0; i < arg0->objectNum; i++, var_r31++) {
@@ -71,12 +123,13 @@ void InitEnvelope(HSFDATA *arg0) {
         CurHsf = arg0;
         objtop = arg0->object;
         temp_r28 = CurHsf->matrix;
-        if (temp_r28) {
-            MtxTop = temp_r28->data;
-            nObj = temp_r28->count;
-            nMesh = temp_r28->base_idx;
+        if (temp_r28 == NULL || temp_r28->data == NULL || arg0->root == NULL) {
+            return;
         }
-        MTXIdentity(sp10);
+        MtxTop = temp_r28->data;
+        nObj = temp_r28->count;
+        nMesh = temp_r28->base_idx;
+        PSMTXIdentity(sp10);
         SetMtx(arg0->root, sp10);
         SetRevMtx();
     }
@@ -130,6 +183,9 @@ void EnvelopeProc(HSFDATA *arg0) {
     HSFOBJECT *temp_r29;
     Mtx sp8;
 
+    if (arg0 == NULL || arg0->matrix == NULL || arg0->matrix->data == NULL || arg0->root == NULL || arg0->object == NULL) {
+        return;
+    }
     CurHsf = arg0;
     temp_r31 = CurHsf->matrix;
     MtxTop = temp_r31->data;
@@ -145,6 +201,9 @@ void InitVtxParm(HSFDATA *arg0) {
     HSFOBJECT *var_r31;
     s32 i;
 
+    if (arg0 == NULL || arg0->object == NULL) {
+        return;
+    }
     var_r31 = arg0->object;
     for (i = 0; i < arg0->objectNum; i++, var_r31++) {
         if (var_r31->type == 2) {
@@ -170,23 +229,29 @@ static void SetEnvelopMain(HSFDATA *arg0) {
             MTXInverse(MtxTop[&var_r31[nMesh] - arg0->object], MtxTop[Meshno]);
             temp_r30 = var_r31->mesh.vertex;
             temp_r28 = var_r31->mesh.normal;
-            if (var_r31->mesh.writeNum != 0) {
-                Vertextop = temp_r30->data;
-            } else {
-                Vertextop = (Vec*)var_r31->mesh.vtxtop;
+            if (var_r31->mesh.cenvNum != 0 && var_r31->mesh.cenv != NULL
+                && temp_r30 != NULL && temp_r30->data != NULL
+                && temp_r28 != NULL && temp_r28->data != NULL) {
+                if (var_r31->mesh.writeNum != 0) {
+                    Vertextop = temp_r30->data;
+                } else {
+                    Vertextop = (Vec*)var_r31->mesh.vtxtop;
+                }
+                vtxenv = temp_r30->data;
+                normtop = (Vec*)var_r31->mesh.normtop;
+                normenv = temp_r28->data;
+                if (Vertextop != NULL && normtop != NULL) {
+                    var_r25 = var_r31->mesh.cenv;
+                    for (j = 0; j < var_r31->mesh.cenvNum; j++, var_r25++) {
+                        SetEnvelop(var_r25);
+                    }
+                    sp10 = temp_r30->data;
+                    spC = (Vec*)var_r31->mesh.vtxtop;
+                    sp8 = temp_r30->data;
+                    DCStoreRangeNoSync(normenv, temp_r28->count * sizeof(Vec));
+                    DCStoreRangeNoSync(vtxenv, temp_r30->count * sizeof(Vec));
+                }
             }
-            vtxenv = temp_r30->data;
-            normtop = (Vec*)var_r31->mesh.normtop;
-            normenv = temp_r28->data;
-            var_r25 = var_r31->mesh.cenv;
-            for (j = 0; j < var_r31->mesh.cenvNum; j++, var_r25++) {
-                SetEnvelop(var_r25);
-            }
-            sp10 = temp_r30->data;
-            spC = var_r31->mesh.vtxtop;
-            sp8 = temp_r30->data;
-            DCStoreRangeNoSync(normenv, temp_r28->count * sizeof(Vec));
-            DCStoreRangeNoSync(vtxenv, temp_r30->count * sizeof(Vec));
             Meshno++;
         }
     }
@@ -197,8 +262,11 @@ static void SetEnvelop(HSFCENV *arg0) {
     Vec sp38;
     Vec sp2C;
     Vec sp20;
-    Vec sp14;
-    s32 sp10;
+    Vec p1;
+    Vec p2;
+    Vec n1;
+    Vec n2;
+    Vec nOut;
     u32 spC;
     u32 sp8;
     HSFCENVDUAL *var_r20;
@@ -210,21 +278,29 @@ static void SetEnvelop(HSFCENV *arg0) {
     Vec *temp_r26;
     Vec *temp_r28;
     Vec *temp_r31;
-    float temp_f31;
-    MtxPtr var_r29;
+    float w1;
+    float w2;
+    float lenSq;
+    MtxPtr mtx1;
+    MtxPtr inv1;
+    MtxPtr mtx2;
+    MtxPtr inv2;
     s32 temp_r18;
     s32 temp_r21;
     s32 i;
     s32 j;
+    s32 k;
     Mtx sp1A0;
     Mtx sp170;
     Mtx sp140;
     Mtx sp110;
-    Mtx spE0;
     Mtx spB0;
     Mtx sp80;
-    Mtx sp50;
 
+    if (++envMultiNow == 0) {
+        memset(envMultiStamp, 0, sizeof(envMultiStamp));
+        envMultiNow = 1;
+    }
     var_r27 = arg0->singleData;
     for (i = 0; i < arg0->singleCount; i++, var_r27++) {
         temp_r18 = var_r27->normal;
@@ -233,37 +309,34 @@ static void SetEnvelop(HSFCENV *arg0) {
         temp_r31 = &Vertextop[temp_r21];
         temp_r22 = &normenv[temp_r18];
         temp_r26 = &normtop[temp_r18];
-        MTXConcat(MtxTop[nMesh + var_r27->target], MtxTop[nMesh + nObj + nObj * Meshno + var_r27->target], sp140);
-        MTXConcat(MtxTop[Meshno], sp140, sp1A0);
-        Hu3DMtxScaleGet(&sp1A0[0], &sp14);
-        if (sp14.x != 1.0f || sp14.y != 1.0f || sp14.z != 1.0f) {
-            MTXScale(spE0, 1.0 / sp14.x, 1.0 / sp14.y, 1.0 / sp14.z);
-            MTXConcat(spE0, sp1A0, sp170);
-            MTXInvXpose(sp170, sp170);
-        } else {
-            MTXInvXpose(sp1A0, sp170);
-        }
+        EnvBoneGet(var_r27->target, &mtx1, &inv1, sp1A0, sp170);
         if (var_r27->posNum == 1) {
-            MTXMultVec(sp1A0, temp_r31, temp_r28);
-            MTXMultVec(sp170, temp_r26, temp_r22);
+            PSMTXMultVec(mtx1, temp_r31, temp_r28);
+            if (var_r27->normalNum != 0) {
+                PSMTXMultVec(inv1, temp_r26, temp_r22);
+            }
         } else if (var_r27->posNum <= 6) {
-            MTXMultVecArray(sp1A0, temp_r31, temp_r28, var_r27->posNum);
-            MTXMultVecArray(sp170, temp_r26, temp_r22, var_r27->normalNum);
+            if (var_r27->posNum != 0) {
+                PSMTXMultVecArray(mtx1, temp_r31, temp_r28, var_r27->posNum);
+            }
+            if (var_r27->normalNum != 0) {
+                PSMTXMultVecArray(inv1, temp_r26, temp_r22, var_r27->normalNum);
+            }
         } else {
-            MTXReorder(sp1A0, (ROMtxPtr) sp140);
-            MTXReorder(sp170, (ROMtxPtr) sp110);
-            MTXROMultVecArray((ROMtxPtr) sp140, temp_r31, temp_r28, var_r27->posNum);
-            MTXROMultVecArray((ROMtxPtr) sp110, temp_r26, temp_r22, var_r27->normalNum);
+            PSMTXReorder(mtx1, (ROMtxPtr) sp140);
+            PSMTXROMultVecArray((ROMtxPtr) sp140, temp_r31, temp_r28, var_r27->posNum);
+            if (var_r27->normalNum != 0) {
+                PSMTXReorder(inv1, (ROMtxPtr) sp110);
+                PSMTXROMultVecArray((ROMtxPtr) sp110, temp_r26, temp_r22, var_r27->normalNum);
+            }
         }
     }
     var_r20 = arg0->dualData;
     for (i = 0; i < arg0->dualCount; i++, var_r20++) {
         spC = var_r20->target1;
         sp8 = var_r20->target2;
-        MTXConcat(MtxTop[nMesh + spC], MtxTop[nMesh + nObj + nObj * Meshno + spC], sp140);
-        MTXConcat(MtxTop[Meshno], sp140, sp1A0);
-        MTXConcat(MtxTop[nMesh + sp8], MtxTop[nMesh + nObj + nObj * Meshno + sp8], sp140);
-        MTXConcat(MtxTop[Meshno], sp140, (float (*)[4]) &spB0[0]);
+        EnvBoneGet(spC, &mtx1, &inv1, sp1A0, sp170);
+        EnvBoneGet(sp8, &mtx2, &inv2, spB0, sp80);
         var_r30 = var_r20->weight;
         for (j = 0; j < var_r20->weightNum; j++, var_r30++) {
             temp_r18 = var_r30->normal;
@@ -272,76 +345,26 @@ static void SetEnvelop(HSFCENV *arg0) {
             temp_r31 = &Vertextop[temp_r21];
             temp_r22 = &normenv[temp_r18];
             temp_r26 = &normtop[temp_r18];
-            temp_f31 = var_r30->weight;
-            sp140[0][0] = sp1A0[0][0] * temp_f31;
-            sp140[1][0] = sp1A0[1][0] * temp_f31;
-            sp140[2][0] = sp1A0[2][0] * temp_f31;
-            sp140[0][1] = sp1A0[0][1] * temp_f31;
-            sp140[1][1] = sp1A0[1][1] * temp_f31;
-            sp140[2][1] = sp1A0[2][1] * temp_f31;
-            sp140[0][2] = sp1A0[0][2] * temp_f31;
-            sp140[1][2] = sp1A0[1][2] * temp_f31;
-            sp140[2][2] = sp1A0[2][2] * temp_f31;
-            sp140[0][3] = sp1A0[0][3] * temp_f31;
-            sp140[1][3] = sp1A0[1][3] * temp_f31;
-            sp140[2][3] = sp1A0[2][3] * temp_f31;
-            temp_f31 = 1.0f - var_r30->weight;
-            sp110[0][0] = spB0[0][0] * temp_f31;
-            sp110[1][0] = spB0[1][0] * temp_f31;
-            sp110[2][0] = spB0[2][0] * temp_f31;
-            sp110[0][1] = spB0[0][1] * temp_f31;
-            sp110[1][1] = spB0[1][1] * temp_f31;
-            sp110[2][1] = spB0[2][1] * temp_f31;
-            sp110[0][2] = spB0[0][2] * temp_f31;
-            sp110[1][2] = spB0[1][2] * temp_f31;
-            sp110[2][2] = spB0[2][2] * temp_f31;
-            sp110[0][3] = spB0[0][3] * temp_f31;
-            sp110[1][3] = spB0[1][3] * temp_f31;
-            sp110[2][3] = spB0[2][3] * temp_f31;
-            if (sp80 == sp110 || sp80 == sp140) {
-                var_r29 = sp50;
-            } else {
-                var_r29 = sp80;
+            w1 = var_r30->weight;
+            w2 = 1.0f - w1;
+            for (k = 0; k < var_r30->posNum; k++) {
+                PSMTXMultVec(mtx1, &temp_r31[k], &p1);
+                PSMTXMultVec(mtx2, &temp_r31[k], &p2);
+                temp_r28[k].x = p1.x * w1 + p2.x * w2;
+                temp_r28[k].y = p1.y * w1 + p2.y * w2;
+                temp_r28[k].z = p1.z * w1 + p2.z * w2;
             }
-            var_r29[0][0] = sp110[0][0] + sp140[0][0];
-            var_r29[0][1] = sp110[0][1] + sp140[0][1];
-            var_r29[0][2] = sp110[0][2] + sp140[0][2];
-            var_r29[0][3] = sp110[0][3] + sp140[0][3];
-            var_r29[1][0] = sp110[1][0] + sp140[1][0];
-            var_r29[1][1] = sp110[1][1] + sp140[1][1];
-            var_r29[1][2] = sp110[1][2] + sp140[1][2];
-            var_r29[1][3] = sp110[1][3] + sp140[1][3];
-            var_r29[2][0] = sp110[2][0] + sp140[2][0];
-            var_r29[2][1] = sp110[2][1] + sp140[2][1];
-            var_r29[2][2] = sp110[2][2] + sp140[2][2];
-            var_r29[2][3] = sp110[2][3] + sp140[2][3];
-            if (var_r29 == sp50) {
-                MTXCopy(sp50, sp80);
-            }
-            Hu3DMtxScaleGet(&sp80[0], &sp14);
-            if (sp14.x != 1.0f || sp14.y != 1.0f || sp14.z != 1.0f) {
-                MTXScale(spE0, 1.0 / sp14.x, 1.0 / sp14.y, 1.0 / sp14.z);
-                MTXConcat(spE0, sp80, sp110);
-                MTXInvXpose(sp110, sp110);
-            } else {
-                MTXInvXpose(sp80, sp110);
-            }
-            if (var_r30->posNum == 1) {
-                MTXMultVec(sp80, temp_r31, temp_r28);
-            } else if (var_r30->posNum <= 6) {
-                MTXMultVecArray(sp80, temp_r31, temp_r28, var_r30->posNum);
-            } else {
-                MTXReorder(sp80, (ROMtxPtr) sp140);
-                MTXROMultVecArray((ROMtxPtr) sp140, temp_r31, temp_r28, var_r30->posNum);
-            }
-            if (var_r30->normalNum != 0) {
-                if (var_r30->normalNum == 1) {
-                    MTXMultVec(sp110, temp_r26, temp_r22);
-                } else if (var_r30->normalNum <= 6) {
-                    MTXMultVecArray(sp110, temp_r26, temp_r22, var_r30->normalNum);
+            for (k = 0; k < var_r30->normalNum; k++) {
+                PSMTXMultVec(inv1, &temp_r26[k], &n1);
+                PSMTXMultVec(inv2, &temp_r26[k], &n2);
+                nOut.x = n1.x * w1 + n2.x * w2;
+                nOut.y = n1.y * w1 + n2.y * w2;
+                nOut.z = n1.z * w1 + n2.z * w2;
+                lenSq = nOut.x * nOut.x + nOut.y * nOut.y + nOut.z * nOut.z;
+                if (lenSq > 1e-8f) {
+                    PSVECNormalize(&nOut, &temp_r22[k]);
                 } else {
-                    MTXReorder(sp110, (ROMtxPtr) sp140);
-                    MTXROMultVecArray((ROMtxPtr) sp140, temp_r26, temp_r22, var_r30->normalNum);
+                    temp_r22[k] = nOut;
                 }
             }
         }
@@ -357,13 +380,10 @@ static void SetEnvelop(HSFCENV *arg0) {
         temp_r26 = &normtop[temp_r18];
         sp38.x = sp38.y = sp38.z = 0.0f;
         sp20.x = sp20.y = sp20.z = 0.0f;
-        sp10 = 0;
         for (j = 0; j < var_r19->weightNum; j++, var_r25++) {
-            MTXConcat(MtxTop[nMesh + var_r25->target], MtxTop[nMesh + nObj + nObj * Meshno + var_r25->target], sp1A0);
-            MTXConcat(MtxTop[Meshno], sp1A0, sp1A0);
-            MTXInvXpose(sp1A0, sp170);
-            MTXMultVec(sp1A0, temp_r31, &sp44);
-            MTXMultVec(sp170, temp_r26, &sp2C);
+            EnvBoneGet(var_r25->target, &mtx1, &inv1, sp1A0, sp170);
+            PSMTXMultVec(mtx1, temp_r31, &sp44);
+            PSMTXMultVec(inv1, temp_r26, &sp2C);
             sp44.x = var_r25->value * (sp44.x - temp_r31->x);
             sp44.y = var_r25->value * (sp44.y - temp_r31->y);
             sp44.z = var_r25->value * (sp44.z - temp_r31->z);

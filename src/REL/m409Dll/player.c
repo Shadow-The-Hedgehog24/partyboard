@@ -9,6 +9,8 @@
 #include "ext_math.h"
 
 #include "REL/m409Dll.h"
+#include "game/data.h"
+#include "game/bowser_mode.h"
 
 #ifndef __MWERKS__
 #include "game/esprite.h"
@@ -23,6 +25,106 @@ s16 lbl_1_bss_108;
 s16 lbl_1_bss_106;
 s16 lbl_1_bss_104;
 unkStruct9 lbl_1_bss_F0;
+
+/* ---- Bowser Mode: Toad's Quick Draw as 4 heroes vs Bowser (Kyle, v17z13) --
+ * Bowser stands where Toad stands and picks the object the heroes must
+ * shoot (app live slot 0, 0xFF = random). Every round all 8 objects fly.
+ * Each hero has M409_LIVES lives: shooting a wrong object costs one, and so
+ * does letting the target get away (every hero still in). A hero with no
+ * lives left is out; Bowser wins the game only if all 4 are out by the end
+ * of the 12 rounds. Bowser's tricks: late switch (slot 1 = the new target,
+ * once a round, while the objects fly) and fast toss (slot 2 = 1, the next
+ * round's objects fly faster, M409_FAST_USES per game) and smoke screen
+ * (slot 3 = 1, v17z14 (Kyle): his fire breath fills the air with smoke for
+ * a moment while the objects fly; computer heroes hold their fire in it).
+ * Status for the app: info 0 round, 1 target + 1, 2 fast tosses left +
+ * 16 x smoke screens left, 3 heroes still in. */
+#define M409_LIVES 3
+#define M409_FAST_USES 3
+#define M409_FAST_SPEED 2.4f
+#define M409_BOWSER_SCALE 0.6f  /* a guess: Bowser in Toad's spot */
+#define M409_BOWSER_DROP 0.0f   /* lower him if he floats */
+#define M409_SIGN_HEIGHT 260.0f /* the picture floats this high over his spot */
+s32 m409Bowser;
+s32 m409Lives[4];
+static s32 m409Switched;
+static s32 m409FastUses;
+static s32 m409Fast;
+static s32 m409Escaped;
+static s32 m409SmokeUses;
+static s32 m409Smoke; /* frames into the smoke screen, 0 = none */
+#define M409_SMOKE_USES 3
+/* v17z19 (Kyle): Bowser breathes real flames toward the balloons, the smoke
+ * builds up slowly, only dims the balloons (never hides them), lasts for
+ * the rest of that round and thins out as the target nears the top. */
+#define M409_FIRE_FROM 10      /* frames into his fire motion when the flames start */
+#define M409_FIRE_TO 70        /* ... and stop */
+#define M409_SMOKE_RISE 40.0f  /* frames for the smoke to build up (v17z44: was 120) */
+#define M409_SMOKE_FALL 45.0f  /* frames for it to clear */
+#define M409_SMOKE_MAX 1800    /* safety: never longer than 30 seconds */
+static f32 m409SmokeLvl;       /* 0 none .. 1 full */
+static s32 m409SmokeRound;     /* used in this round already */
+static s16 m409FireMan = -1;   /* the flames (particles) */
+static s16 m409SmokeMan = -1;  /* v17z44: the smoke puffs (particles) */
+static s32 m409FireBoard; /* 1 = the board's fire sprite, 0 = tinted glow */
+static Vec m409PuffQ[8];
+static s32 m409PuffQN;
+static s16 m409CursorTop = -1;
+/* v17z44: computer Bowser (only when no controller is synced to the app,
+ * BowserModePadSynced, decided at the start) and the fast-toss answer */
+static s32 m409Com;
+static s32 m409FlyT;       /* frames the objects have been flying this round */
+static s32 m409ComSmokeAt; /* COM: frame of the flight to breathe fire, 0 = not this round */
+static s32 m409ComSwitchAt;
+static s32 m409FastAck;    /* the queued fast toss got its laugh */
+static s16 m409BowserMdl = -1;
+static s16 m409BowserMot[3] = { -1, -1, -1 }; /* idle, laugh, fire */
+static s32 m409BowserMotCur;
+
+static void M409BowserMotion(s32 which)
+{
+    if (m409BowserMdl == -1 || m409BowserMot[which] == -1) {
+        return;
+    }
+    Hu3DMotionShiftSet(m409BowserMdl, m409BowserMot[which], 0.0f, 8.0f, which == 0 ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+    m409BowserMotCur = which;
+}
+
+static s32 M409Standing(void)
+{
+    s32 i, n = 0;
+
+    for (i = 0; i < 4; i++) {
+        if (m409Lives[i] > 0) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static void M409LoseLife(s32 player)
+{
+    unkStruct7 *hero;
+
+    if (!m409Bowser || player < 0 || player >= 4 || m409Lives[player] <= 0) {
+        return;
+    }
+    m409Lives[player]--;
+    hero = (unkStruct7 *)lbl_1_bss_3A0[player]->data;
+    omVibrate(player, 0xC, 6, 6);
+    M409BowserMotion(1);
+    if (m409Lives[player] == 0) {
+        BowserModeHeroOut(player);
+        hero->unk1C = 6;
+        /* v17z54 (Kyle): play the loss motion (and its voice) once and hold
+         * the last frame, not on a loop until the game ends */
+        CharMotionShiftSet(hero->unk1, lbl_1_bss_3A0[player]->mtnId[6], 0.0f, 8.0f, HU3D_MOTATTR_NONE);
+        if (M409Standing() == 0) {
+            lbl_1_bss_104 = -1; /* all 4 out: the game ends after this round */
+        }
+    }
+    BowserModeLiveInfo(3, M409Standing());
+}
 
 // data
 u32 lbl_1_data_138 = 0xFFFF0000;
@@ -46,6 +148,34 @@ void fn_1_67E0(Process *arg0)
 
     omMakeGroupEx(arg0, 0, 4);
     omGetGroupMemberListEx(arg0, 0);
+    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+        m409Lives[var_r31] = M409_LIVES;
+    }
+    m409Switched = 0;
+    m409FastUses = M409_FAST_USES;
+    m409Fast = 0;
+    m409Escaped = 0;
+    m409SmokeUses = M409_SMOKE_USES;
+    m409Smoke = 0;
+    m409SmokeLvl = 0.0f;
+    m409SmokeRound = 0;
+    m409FireMan = -1;
+    m409SmokeMan = -1;
+    m409CursorTop = -1;
+    m409CursorSplit = 0;
+    m409PuffQN = 0;
+    m409Com = m409Bowser && !BowserModePadSynced();
+    m409FlyT = 0;
+    m409ComSmokeAt = 0;
+    m409ComSwitchAt = 0;
+    m409FastAck = 0;
+    m409BowserMdl = -1;
+    if (m409Bowser) {
+        BowserModeLiveInfo(0, 0);
+        BowserModeLiveInfo(1, 0);
+        BowserModeLiveInfo(2, M409_FAST_USES | (M409_SMOKE_USES << 4));
+        BowserModeLiveInfo(3, 4);
+    }
 
     for (var_r31 = 0; var_r31 < 4; var_r31++) {
         lbl_1_bss_3A0[var_r31] = var_r30 = omAddObjEx(arg0, 0x30, 3, 7, 0, fn_1_6928);
@@ -63,6 +193,15 @@ void fn_1_67E0(Process *arg0)
 
 void fn_1_6900(void)
 {
+    if (m409Smoke > 0) {
+        m409Smoke = 0;
+        Hu3DFogClear(); /* v17z14: never leave the smoke behind */
+    }
+    if (m409CursorTop != -1) {
+        Hu3DModelKill(m409CursorTop); /* v17z44: the crosshair pass */
+        m409CursorTop = -1;
+    }
+    m409CursorSplit = 0;
     CharModelKill(-1);
     fn_1_C0C0();
 }
@@ -217,6 +356,15 @@ void fn_1_7344(omObjData *arg0)
 
         for (var_r24 = 0; var_r24 < 3; var_r24++) {
             espAttrReset(temp_r31->unk5A[var_r24][0], HUSPR_ATTR_DISPOFF);
+            if (m409Bowser) {
+                /* Bowser Mode: the 3 marks are the hero's lives */
+                if (var_r24 < m409Lives[temp_r31->unk0]) {
+                    espAttrReset(temp_r31->unk5A[var_r24][1], HUSPR_ATTR_DISPOFF);
+                }
+                else {
+                    espAttrSet(temp_r31->unk5A[var_r24][1], HUSPR_ATTR_DISPOFF);
+                }
+            }
         }
         espAttrReset(temp_r31->unk56, HUSPR_ATTR_DISPOFF);
         fn_1_EE24(temp_r31->unk57, 4);
@@ -224,6 +372,15 @@ void fn_1_7344(omObjData *arg0)
         temp_f30 = 0.008f * (temp_f28 * temp_r26);
         temp_f29 = 0.008f * (temp_f28 * temp_r25);
         fn_1_E99C(lbl_1_bss_F0.unk6, lbl_1_bss_F0.unk8, temp_f30, temp_f29, 0.0f);
+    }
+    if (m409Bowser && m409SmokeLvl > 0.5f && temp_r31->unk5 != 0) {
+        temp_r22 = 0; /* computer heroes can't see through the smoke */
+    }
+    if (m409Bowser && m409Lives[temp_r31->unk0] <= 0) {
+        /* out: no crosshair, no shots, always counted as ready */
+        fn_1_ED00(temp_r31->unk57, 4);
+        lbl_1_bss_38C[arg0->work[0]] = 1;
+        temp_r22 = 0;
     }
     switch (lbl_1_bss_108) {
         case 4:
@@ -249,7 +406,7 @@ void fn_1_7344(omObjData *arg0)
         case 2:
         case 3:
         case 5:
-            if (temp_r31->unk59 >= 3) {
+            if (!m409Bowser && temp_r31->unk59 >= 3) {
                 lbl_1_bss_104 = temp_r31->unk0 + 1;
             }
             if (temp_r31->unk60 == 0) {
@@ -277,7 +434,7 @@ void fn_1_7344(omObjData *arg0)
             temp_r31->unk3C.y = fn_1_AD40(temp_r31->unk3C.y, 0.0f, 0.8f);
             temp_r31->unk3C.x = 0.0f;
             if (fn_1_2454(0x80) == 0x80) {
-                if (temp_r31->unk59 >= 3) {
+                if (m409Bowser ? (m409Lives[temp_r31->unk0] > 0) : (temp_r31->unk59 >= 3)) {
                     var_r28 = 5;
                 }
                 else {
@@ -628,7 +785,17 @@ void fn_1_8D6C(unkStruct8 *arg0)
                         var_r29->unk2 = 4;
                         temp_r31->unk34 |= 4;
                         temp_r30 = (unkStruct7 *)lbl_1_bss_3A0[temp_r31->unk70[0]]->data;
-                        if (var_r29->unk48 == lbl_1_bss_106) {
+                        if (m409Bowser) {
+                            /* Bowser Mode: the target is a save, anything else costs a life */
+                            if (var_r29->unk48 == lbl_1_bss_106) {
+                                HuAudFXPlay(9);
+                                temp_r30->unk60++;
+                            }
+                            else {
+                                M409LoseLife(temp_r30->unk0);
+                            }
+                        }
+                        else if (var_r29->unk48 == lbl_1_bss_106) {
                             espAttrSet(temp_r30->unk5A[temp_r30->unk59][0], HUSPR_ATTR_DISPOFF);
                             espAttrReset(temp_r30->unk5A[temp_r30->unk59][1], HUSPR_ATTR_DISPOFF);
                             HuAudFXPlay(9);
@@ -650,6 +817,10 @@ void fn_1_8D6C(unkStruct8 *arg0)
             sp20.z = -1200.0f;
             var_f31 = fn_1_B9E0(&sp20, &temp_r31->unk0, &sp8, &sp14, &sp8);
             if (var_f31 <= 100.0f) {
+                if (m409Bowser) {
+                    /* v17z19 (Kyle): a shot that hits no balloon costs a life */
+                    M409LoseLife(((unkStruct7 *)lbl_1_bss_3A0[temp_r31->unk70[0]]->data)->unk0);
+                }
                 temp_r31->unk0.x = sp14.x;
                 temp_r31->unk0.y = sp14.y;
                 temp_r31->unk0.z = sp14.z;
@@ -665,8 +836,518 @@ void fn_1_8D6C(unkStruct8 *arg0)
         temp_r31->unk0.z = (temp_r31->unk0.z + (200.0f * temp_r31->unk64.z));
         if (--temp_r31->unk70[2] == 0) {
             temp_r31->unk34 |= 4;
+            if (m409Bowser && temp_r31->unk70[3] == 0) {
+                /* v17z19: gone without reaching the wall: a miss too */
+                M409LoseLife(((unkStruct7 *)lbl_1_bss_3A0[temp_r31->unk70[0]]->data)->unk0);
+            }
         }
     }
+}
+
+/* Bowser Mode: the target's picture floats over Bowser (Toad holds it in
+ * his hand; Bowser's model has no known hand hook) */
+static void M409SignShow(OMOBJ *arg0, s32 target)
+{
+    s16 mdl = arg0->mdlId[target + 1];
+
+    Hu3DModelAttrReset(mdl, HU3D_ATTR_DISPOFF);
+    Hu3DModelPosSet(mdl, 419.99997f, 250.0f + M409_SIGN_HEIGHT, -180.0f);
+    Hu3DModelRotSet(mdl, 0.0f, -30.0f, 0.0f);
+    Hu3DModelScaleSet(mdl, 1.5f, 1.5f, 1.5f);
+}
+
+/* v17z44 (Kyle: the fire breath showed stars and hid nothing): real fire
+ * and thick smoke. The flames use the board's own Bowser fire sprite
+ * (DATADIR_BOARD 106, the one his board event breathes), read as a single
+ * file so the whole board folder isn't loaded; the smoke uses the game's
+ * smoke sprite (EFFECT_ANM_smoke). Flames fly from his mouth (itemhook_M_1)
+ * toward the balloon field and turn into smoke puffs in front of it
+ * (z M409_PUFF_Z, the balloons fly at z -1200). Both are drawn in layer 5,
+ * after the balloons and their pictures (the picture system is moved to
+ * layer 4 in Bowser mode), so the smoke really covers them. Only the
+ * heroes' crosshairs are drawn after the smoke (layer 6, see cursor.c
+ * M409CursorTopDraw), so the heroes can still see where they aim. */
+/* v17z54 (Kyle: the fire and smoke still don't look right or hide the
+ * balloons): a real flamethrower. 3 big flames a frame sweep across the field
+ * (right, left, right) instead of random sparks; each flame starts as a
+ * small white-hot core at his mouth, grows to ~5x as it flies, goes
+ * yellow -> orange -> red, wobbles and billows out where it hits the field
+ * instead of vanishing early (the old ones faded out before they arrived,
+ * so almost none of them turned into smoke). Smoke puffs are ~2x bigger,
+ * denser, start sooty orange where a flame hit and turn dark grey, keep
+ * swelling, and the field is kept full (30 puffs). Fog is thicker too. */
+#define M409_FIRE_MAX 150
+#define M409_FIRE_SPEED 36.0f  /* + up to 8 */
+#define M409_FIRE_GROW 420.0f  /* flame size when it reaches the field */
+#define M409_FIRE_BLOOM 0.4f   /* extra life (of its flight time) billowing at the field */
+#define M409_PUFF_MAX 56
+#define M409_PUFF_KEEP 30      /* puffs kept over the field while the smoke is thick */
+#define M409_PUFF_Z -1000.0f   /* in front of the balloons (z -1200) */
+#define M409_PUFF_ALPHA 0xF0   /* how thick one puff is */
+#define M409_PUFF_SIZE 340.0f  /* + up to 200 more */
+
+static f32 M409Rand(void)
+{
+    return fn_1_ABB4() / 65536.0f; /* 0 .. 1 */
+}
+
+static void M409PuffQueue(Vec *at)
+{
+    if (m409PuffQN < 8) {
+        m409PuffQ[m409PuffQN++] = *at;
+    }
+}
+
+/* flame colour over its life u (0 mouth .. 1 field .. 1+BLOOM gone).
+ * The board sprite is already fire coloured (the vertex colour multiplies
+ * it), so it gets a lighter ramp than the plain glow fallback. */
+static const u8 m409FireRamp[2][4][3] = {
+    { { 0xFF, 0xFF, 0xE0 }, { 0xFF, 0xD8, 0x50 }, { 0xFF, 0x78, 0x18 }, { 0xC8, 0x28, 0x08 } }, /* glow */
+    { { 0xFF, 0xFF, 0xFF }, { 0xFF, 0xF0, 0xB0 }, { 0xFF, 0xB0, 0x70 }, { 0xE0, 0x60, 0x38 } }, /* board fire */
+};
+
+static void M409FireColor(HU3DPARTICLEDATA *p, f32 u)
+{
+    const u8(*ramp)[3] = m409FireRamp[m409FireBoard ? 1 : 0];
+    s32 k, c;
+    f32 f, a;
+
+    if (u < 0.12f) {
+        k = 0;
+        f = u / 0.12f;
+    }
+    else if (u < 0.55f) {
+        k = 1;
+        f = (u - 0.12f) / 0.43f;
+    }
+    else {
+        k = 2;
+        f = (u - 0.55f) / 0.45f;
+    }
+    if (f > 1.0f) {
+        f = 1.0f;
+    }
+    for (c = 0; c < 3; c++) {
+        (&p->color.r)[c] = (u8)(ramp[k][c] + f * (ramp[k + 1][c] - ramp[k][c]));
+    }
+    /* full while it flies, fades out while it billows at the field */
+    a = 0xF0;
+    if (u < 0.06f) {
+        a *= 0.4f + 10.0f * u; /* a quick flare at the mouth */
+    }
+    if (u > 0.85f) {
+        a *= 1.0f - (u - 0.85f) / (1.0f - 0.85f + M409_FIRE_BLOOM);
+    }
+    if (a < 0.0f) {
+        a = 0.0f;
+    }
+    p->color.a = (u8)a;
+}
+
+static void M409FireSpawn(HU3DPARTICLEDATA *p, Vec *from)
+{
+    Vec dir;
+    f32 len, u, speed;
+
+    /* the breath sweeps right -> left -> right across the field over the
+     * fire motion, with some spread around the sweep */
+    u = (f32)(m409Smoke - M409_FIRE_FROM) / (f32)(M409_FIRE_TO - M409_FIRE_FROM);
+    dir.x = (480.0f * cosd(360.0f * u) + 360.0f * (M409Rand() - 0.5f)) - from->x;
+    dir.y = (720.0f + 300.0f * sind(540.0f * u) + 300.0f * (M409Rand() - 0.5f)) - from->y;
+    dir.z = M409_PUFF_Z - from->z;
+    len = sqrtf(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    if (len < 1.0f) {
+        len = 1.0f;
+    }
+    speed = M409_FIRE_SPEED + 8.0f * M409Rand();
+    p->pos = *from;
+    p->vel.x = speed * dir.x / len;
+    p->vel.y = speed * dir.y / len;
+    p->vel.z = speed * dir.z / len;
+    p->accel.x = p->accel.z = 0.0f;
+    p->accel.y = 0.0f;
+    p->time = 0;
+    p->scaleBase = len / speed; /* frames to reach the field */
+    if (p->scaleBase < 4.0f) {
+        p->scaleBase = 4.0f;
+    }
+    p->scale = 60.0f + 30.0f * M409Rand();
+    p->colorIdx = (M409_FIRE_GROW * (0.8f + 0.4f * M409Rand()) - p->scale) / p->scaleBase; /* growth a frame */
+    p->speedDecay = (M409Rand() - 0.5f) * 0.12f; /* spin */
+    p->zRot = 6.2831855f * M409Rand();
+    M409FireColor(p, 0.0f);
+}
+
+static void M409FireHook(HU3DMODEL *model, HU3DPARTICLE *particle, Mtx matrix)
+{
+    HU3DPARTICLEDATA *p;
+    s32 i, k;
+    f32 u;
+    Vec from;
+
+    if (particle->count == 0) {
+        for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+            p->scale = 0.0f;
+        }
+        particle->count = 1;
+        particle->dataCnt = 0;
+    }
+    if (m409Smoke >= M409_FIRE_FROM && m409Smoke <= M409_FIRE_TO && m409BowserMdl != -1) {
+        Hu3DModelObjPosGet(m409BowserMdl, "itemhook_M_1", &from);
+        if (from.x == 0.0f && from.y == 0.0f && from.z == 0.0f) {
+            /* no mouth hook found: about where his mouth is */
+            from.x = 419.99997f - 40.0f;
+            from.y = 250.0f + 170.0f * M409_BOWSER_SCALE / 0.6f;
+            from.z = -180.0f - 60.0f;
+        }
+        for (k = 0; k < 3; k++) { /* 3 a frame (they are much bigger now) */
+            for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+                if (p->scale == 0.0f) {
+                    break;
+                }
+            }
+            if (i < particle->maxCnt) {
+                M409FireSpawn(p, &from);
+                particle->dataCnt++;
+            }
+        }
+    }
+    for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+        if (p->scale == 0.0f) {
+            continue;
+        }
+        p->time++;
+        u = p->time / p->scaleBase;
+        if (u >= 1.0f + M409_FIRE_BLOOM) {
+            p->color.a = 0;
+            p->scale = 0.0f;
+            particle->dataCnt--;
+            continue;
+        }
+        p->pos.x += p->vel.x;
+        p->pos.y += p->vel.y;
+        p->pos.z += p->vel.z;
+        /* flicker: a little wobble, and heat rises */
+        p->vel.x += 1.6f * (M409Rand() - 0.5f);
+        p->vel.y += 1.6f * (M409Rand() - 0.5f) + 0.25f;
+        if (u < 1.0f) {
+            p->scale += p->colorIdx;
+        }
+        else {
+            /* reached the field: it slows down and billows out, and some
+             * of it turns into smoke right there */
+            if (p->time == (s16)p->scaleBase + 1 && (fn_1_ABB4() & 1) == 0) {
+                M409PuffQueue(&p->pos);
+            }
+            p->vel.x *= 0.82f;
+            p->vel.y = p->vel.y * 0.82f + 0.6f;
+            p->vel.z *= 0.6f;
+            p->scale += 0.6f * p->colorIdx + 4.0f;
+        }
+        p->zRot += p->speedDecay;
+        M409FireColor(p, u);
+    }
+}
+
+/* smoke puff: accel.x = its grey, accel.y = 1 while it is still sooty
+ * orange from the flame that made it */
+static void M409PuffSpawn(HU3DPARTICLEDATA *p, Vec *at, s32 hot)
+{
+    f32 grey = 0x38 + 0x30 * M409Rand();
+
+    p->pos = *at;
+    p->pos.z = M409_PUFF_Z + 120.0f * (M409Rand() - 0.5f);
+    p->vel.x = 1.2f * (M409Rand() - 0.5f);
+    p->vel.y = 0.2f + 0.5f * M409Rand();
+    p->vel.z = 0.0f;
+    p->scaleBase = M409_PUFF_SIZE + 200.0f * M409Rand(); /* full size */
+    p->scale = 0.3f * p->scaleBase;
+    p->zRot = 6.2831855f * M409Rand();
+    p->speedDecay = 0.008f * (M409Rand() - 0.5f); /* slow turn */
+    p->time = 0;
+    p->accel.x = grey;
+    p->accel.y = hot ? 1.0f : 0.0f;
+    p->color.r = (u8)grey;
+    p->color.g = (u8)grey;
+    p->color.b = (u8)(grey + 6);
+    p->color.a = 1;
+}
+
+static void M409SmokeHook(HU3DMODEL *model, HU3DPARTICLE *particle, Mtx matrix)
+{
+    HU3DPARTICLEDATA *p;
+    s32 i, q, live, hot;
+    f32 thick, a, f, grey;
+    Vec at;
+
+    if (particle->count == 0) {
+        for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+            p->scale = 0.0f;
+        }
+        particle->count = 1;
+        particle->dataCnt = 0;
+        m409PuffQN = 0;
+    }
+    /* how thick the smoke is now: m409SmokeLvl (builds up, thins out as the
+     * target balloon nears the top, clears when the round ends) */
+    thick = m409SmokeLvl * 1.5f;
+    if (thick > 1.0f) {
+        thick = 1.0f;
+    }
+    if (m409Smoke <= 0) {
+        thick = 0.0f;
+        m409PuffQN = 0;
+    }
+    live = 0;
+    for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+        if (p->scale != 0.0f) {
+            live++;
+        }
+    }
+    hot = m409PuffQN; /* queued by flames: these start sooty orange */
+    /* keep the field covered once the flames have reached it (faster
+     * while it is still thin) */
+    if (m409Smoke > M409_FIRE_FROM + 20 && thick > 0.25f && live + m409PuffQN < M409_PUFF_KEEP
+        && (live < M409_PUFF_KEEP / 2 || (fn_1_ABB4() & 3) == 0)) {
+        at.x = 1200.0f * (M409Rand() - 0.5f);
+        at.y = 250.0f + 1000.0f * M409Rand();
+        at.z = M409_PUFF_Z;
+        M409PuffQueue(&at);
+    }
+    for (q = 0; q < m409PuffQN; q++) {
+        for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+            if (p->scale == 0.0f) {
+                break;
+            }
+        }
+        if (i >= particle->maxCnt) {
+            break;
+        }
+        M409PuffSpawn(p, &m409PuffQ[q], q < hot);
+        particle->dataCnt++;
+    }
+    m409PuffQN = 0;
+    for (p = particle->data, i = 0; i < particle->maxCnt; i++, p++) {
+        if (p->scale == 0.0f) {
+            continue;
+        }
+        p->time++;
+        p->pos.x += p->vel.x;
+        p->pos.y += p->vel.y;
+        p->vel.x *= 0.995f;
+        p->zRot += p->speedDecay;
+        if (p->scale < p->scaleBase) {
+            p->scale += 0.04f * (p->scaleBase - p->scale) + 0.6f;
+        }
+        else {
+            p->scale += 0.25f; /* keeps swelling slowly */
+        }
+        /* sooty orange where a flame hit, dark grey after ~40 frames */
+        grey = p->accel.x;
+        if (p->accel.y > 0.0f && p->time < 40) {
+            f = 1.0f - p->time / 40.0f;
+            p->color.r = (u8)(grey + f * (0xC0 - grey));
+            p->color.g = (u8)(grey + f * (0x70 - grey));
+            p->color.b = (u8)(grey + f * (0x38 - grey));
+        }
+        else {
+            p->color.r = (u8)grey;
+            p->color.g = (u8)grey;
+            p->color.b = (u8)(grey + 6);
+        }
+        /* fade in over 15 frames, then follow the smoke's thickness */
+        a = M409_PUFF_ALPHA * thick;
+        if (p->time < 15) {
+            a *= p->time / 15.0f;
+        }
+        if (a > p->color.a + 10.0f) {
+            a = p->color.a + 10.0f;
+        }
+        if (a < 1.0f) {
+            if (thick <= 0.0f || p->time > 15) {
+                p->color.a = 0;
+                p->scale = 0.0f;
+                particle->dataCnt--;
+                continue;
+            }
+            a = 1.0f;
+        }
+        p->color.a = (u8)a;
+    }
+}
+
+static void M409FireCreate(void)
+{
+    ANIMDATA *anim;
+    void *data;
+    s32 board = 1;
+
+    /* layers: balloons 3, their pictures 4 (was 6), fire + smoke 5,
+     * crosshairs 6 */
+    Hu3DModelLayerSet(lbl_1_bss_F0.unk4, 4);
+    m409CursorTop = Hu3DHookFuncCreate(M409CursorTopDraw);
+    if (m409CursorTop != -1) {
+        Hu3DModelLayerSet(m409CursorTop, 6);
+        m409CursorSplit = 1;
+    }
+
+    /* v17z54: smoke first, so the flames (additive) are drawn over it and
+     * glow through the smoke instead of being covered by it */
+    anim = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_EFFECT, 3), HU_MEMNUM_OVL)); /* EFFECT_ANM_smoke */
+    if (anim != NULL) {
+        m409SmokeMan = Hu3DParticleCreate(anim, M409_PUFF_MAX);
+        if (m409SmokeMan != -1) {
+            Hu3DModelPosSet(m409SmokeMan, 0.0f, 0.0f, 0.0f);
+            Hu3DModelScaleSet(m409SmokeMan, 1.0f, 1.0f, 1.0f);
+            Hu3DParticleScaleSet(m409SmokeMan, 1.0f);
+            Hu3DParticleBlendModeSet(m409SmokeMan, 0); /* normal: it hides what is behind */
+            Hu3DParticleHookSet(m409SmokeMan, M409SmokeHook);
+            Hu3DModelLayerSet(m409SmokeMan, 5);
+        }
+    }
+
+    data = HuDataReadNumHeapShortForce(DATA_MAKE_NUM(DATADIR_BOARD, 106), HU_MEMNUM_OVL, HEAP_MODEL);
+    if (data == NULL) {
+        /* no board fire file: the glow sprite tinted orange */
+        board = 0;
+        data = HuDataReadNum(DATA_MAKE_NUM(DATADIR_EFFECT, 1), HU_MEMNUM_OVL);
+    }
+    m409FireBoard = board;
+    anim = data ? HuSprAnimRead(data) : NULL;
+    HuDataDirClose(DATADIR_EFFECT);
+    if (anim != NULL) {
+        m409FireMan = Hu3DParticleCreate(anim, M409_FIRE_MAX);
+        if (m409FireMan != -1) {
+            Hu3DModelPosSet(m409FireMan, 0.0f, 0.0f, 0.0f);
+            Hu3DModelScaleSet(m409FireMan, 1.0f, 1.0f, 1.0f);
+            Hu3DParticleColSet(m409FireMan, 0xFF, 0xFF, 0xFF);
+            Hu3DParticleScaleSet(m409FireMan, 1.0f);
+            Hu3DParticleBlendModeSet(m409FireMan, 1); /* additive, like the board's */
+            Hu3DParticleHookSet(m409FireMan, M409FireHook);
+            Hu3DModelLayerSet(m409FireMan, 5);
+        }
+    }
+}
+
+/* v17z19 smoke: builds up over M409_SMOKE_RISE frames once the flames reach
+ * the balloons, stays for the rest of the round, thins out as the target
+ * balloon nears the top and clears when the round ends. Only dims: at full
+ * smoke the balloons (~2300 away) are about half grey. */
+static void M409SmokeUpdate(void)
+{
+    f32 want = 0.0f;
+    unkStruct10 *t;
+
+    if (m409Smoke <= 0) {
+        return;
+    }
+    m409Smoke++;
+    if (lbl_1_bss_108 == 4 && m409Smoke >= M409_FIRE_FROM + 25 && lbl_1_bss_106 >= 0 && lbl_1_bss_106 < 8) {
+        t = &lbl_1_bss_10C[lbl_1_bss_106];
+        if (t->unk2 == 3) {
+            want = (1250.0f - t->unkC.y) / 350.0f; /* thins out over the last 350 of its climb */
+            if (want > 1.0f) {
+                want = 1.0f;
+            }
+            if (want < 0.0f) {
+                want = 0.0f;
+            }
+        }
+    }
+    if (m409SmokeLvl < want) {
+        m409SmokeLvl += 1.0f / M409_SMOKE_RISE;
+        if (m409SmokeLvl > want) {
+            m409SmokeLvl = want;
+        }
+    }
+    else if (m409SmokeLvl > want) {
+        m409SmokeLvl -= 1.0f / M409_SMOKE_FALL;
+        if (m409SmokeLvl < want) {
+            m409SmokeLvl = want;
+        }
+    }
+    if ((m409Smoke > M409_FIRE_TO + 30 && m409SmokeLvl <= 0.0f) || m409Smoke > M409_SMOKE_MAX) {
+        m409Smoke = 0;
+        m409SmokeLvl = 0.0f;
+        Hu3DFogClear();
+        return;
+    }
+    /* v17z54: thicker (balloons ~2300 away are ~80% grey at full smoke) */
+    Hu3DFogSet(300.0f + (1.0f - m409SmokeLvl) * 20000.0f, 2800.0f + (1.0f - m409SmokeLvl) * 20000.0f, 0x5C, 0x58, 0x54);
+}
+
+/* Bowser Mode, every frame: Bowser back to idle after a laugh or fire, and
+ * his late switch while the objects fly (once a round, to an object still
+ * in the air) */
+static void M409BowserLive(OMOBJ *arg0)
+{
+    s32 want, old;
+
+    if (m409BowserMdl != -1 && m409BowserMotCur != 0 && Hu3DMotionEndCheck(m409BowserMdl)) {
+        M409BowserMotion(0);
+    }
+    M409SmokeUpdate();
+    /* QA3: asked every frame, not once at the start: a controller synced (or lost) during the game hands Bowser over */
+    m409Com = !BowserModePadSynced();
+    if (lbl_1_bss_108 == 4) {
+        m409FlyT++;
+    }
+    if (!m409FastAck && m409FastUses > 0 && BowserModeLive(2, 0) == 1) {
+        /* v17z44: a fast toss is queued for the next round: Bowser laughs
+         * so his player knows the L press got through */
+        m409FastAck = 1;
+        HuAudFXPlay(0x558);
+        M409BowserMotion(1);
+    }
+    if (m409Com && lbl_1_bss_108 == 4 && m409ComSmokeAt > 0 && m409FlyT == m409ComSmokeAt) {
+        bowserModeWork.mg_plan[3] = 1; /* COM: fire breath */
+    }
+    if (m409Com && lbl_1_bss_108 == 4 && m409ComSwitchAt > 0 && m409FlyT >= m409ComSwitchAt && !m409Switched) {
+        s32 k, pick = fn_1_ABB4() & 7;
+        for (k = 0; k < 8; k++, pick = (pick + 1) & 7) {
+            if (pick != lbl_1_bss_106 && lbl_1_bss_10C[pick].unk2 == 3 && lbl_1_bss_10C[pick].unkC.y < 900.0f) {
+                bowserModeWork.mg_plan[1] = pick; /* COM: late switch */
+                break;
+            }
+        }
+        m409ComSwitchAt = 0;
+    }
+    if (lbl_1_bss_108 == 4 && m409Smoke == 0 && !m409SmokeRound && m409SmokeUses > 0 && BowserModeLive(3, 0) == 1) {
+        bowserModeWork.mg_plan[3] = 0xFF;
+        m409SmokeUses--;
+        m409SmokeRound = 1;
+        m409Smoke = 1;
+        m409SmokeLvl = 0.0f;
+        HuAudFXPlay(BOWSER_SE_ROAR); /* Bowser's roar, as on the board */
+        M409BowserMotion(2); /* the fire breath that makes the smoke */
+        BowserModeLiveInfo(2, m409FastUses | (m409SmokeUses << 4));
+    }
+    if (lbl_1_bss_108 != 4 || m409Switched) {
+        return;
+    }
+    want = BowserModeLive(1, 0xFF);
+    if (want >= 8) {
+        return;
+    }
+    bowserModeWork.mg_plan[1] = 0xFF;
+    old = lbl_1_bss_106;
+    if (want == old || lbl_1_bss_10C[want].unk2 != 3) {
+        return; /* already the target, or not in the air any more */
+    }
+    m409Switched = 1;
+    arg0->work[1] = lbl_1_bss_106 = want;
+    Hu3DModelAttrSet(arg0->mdlId[old + 1], HU3D_ATTR_DISPOFF);
+    if (m409BowserMdl != -1) {
+        M409SignShow(arg0, want);
+    }
+    else {
+        Hu3DModelHookReset(arg0->mdlId[0]);
+        Hu3DModelAttrReset(arg0->mdlId[want + 1], HU3D_ATTR_DISPOFF);
+        Hu3DModelHookSet(arg0->mdlId[0], "g001mk-itemhook_r", arg0->mdlId[want + 1]);
+    }
+    HuAudFXPlay(0x558);
+    M409BowserMotion(1);
+    BowserModeLiveInfo(1, want + 1);
 }
 
 void fn_1_91C0(omObjData *arg0)
@@ -687,6 +1368,26 @@ void fn_1_91C0(omObjData *arg0)
     Hu3DMotionSet(var_r28, arg0->motion[0]);
     omSetTra(arg0, 419.99997f, 250.0f, -180.0f);
     omSetRot(arg0, 0.0f, -30.0f, 0.0f);
+    if (m409Bowser) {
+        /* Bowser takes Toad's spot (Toad stays, hidden, for the game's own
+         * motion calls). DATADIR_BKOOPA 7 is Bowser as m418 loads him;
+         * motions 8 idle, 11 laugh, 13 fire breath. */
+        m409BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+        if (m409BowserMdl != -1) {
+            m409BowserMot[0] = Hu3DJointMotionFile(m409BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+            m409BowserMot[1] = Hu3DJointMotionFile(m409BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+            m409BowserMot[2] = Hu3DJointMotionFile(m409BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 13));
+            Hu3DMotionSet(m409BowserMdl, m409BowserMot[0]);
+            Hu3DModelAttrSet(m409BowserMdl, HU3D_MOTATTR_LOOP);
+            m409BowserMotCur = 0;
+            Hu3DModelPosSet(m409BowserMdl, 419.99997f, 250.0f - M409_BOWSER_DROP, -180.0f);
+            Hu3DModelRotSet(m409BowserMdl, 0.0f, -30.0f, 0.0f);
+            Hu3DModelScaleSet(m409BowserMdl, M409_BOWSER_SCALE, M409_BOWSER_SCALE, M409_BOWSER_SCALE);
+            Hu3DModelShadowSet(m409BowserMdl);
+            Hu3DModelAttrSet(arg0->mdlId[0], HU3D_ATTR_DISPOFF);
+            M409FireCreate();
+        }
+    }
 
     for (var_r30 = 0; var_r30 < 4; var_r30++) {
         arg0->work[var_r30] = 0;
@@ -758,6 +1459,47 @@ void fn_1_962C(omObjData *arg0)
         case 1:
             arg0->work[0] = (s32)((fn_1_ABB4() / 65536.0f) * 3.0f) + 6;
             arg0->work[1] = lbl_1_bss_106 = (u16)((fn_1_ABB4() / 65536.0f) * *arg0->work);
+            if (m409Bowser) {
+                /* all 8 objects fly; Bowser's pick is the target */
+                s32 want = BowserModeLive(0, 0xFF);
+                arg0->work[0] = 8;
+                if (want < 8) {
+                    arg0->work[1] = lbl_1_bss_106 = want;
+                }
+                m409Switched = 0;
+                m409Escaped = 0;
+                m409Fast = 0;
+                m409SmokeRound = 0;
+                if (BowserModeLive(2, 0) == 1 && m409FastUses > 0) {
+                    m409Fast = 1;
+                    m409FastUses--;
+                }
+                else if (m409Com && m409FastUses > 0 && arg0->work[2] >= 2 && (fn_1_ABB4() & 3) == 0) {
+                    m409Fast = 1; /* v17z44 COM: a fast toss now and then */
+                    m409FastUses--;
+                }
+                m409FastAck = 0;
+                m409FlyT = 0;
+                m409ComSmokeAt = 0;
+                m409ComSwitchAt = 0;
+                if (m409Com) {
+                    /* v17z44 COM: fire breath in about 1 round of 3 (more
+                     * often late in the game), late switch in 1 of 4 */
+                    if (m409SmokeUses > 0 && ((fn_1_ABB4() % 3) == 0 || arg0->work[2] >= 12 - 2 * m409SmokeUses)) {
+                        m409ComSmokeAt = 20 + (fn_1_ABB4() % 40);
+                    }
+                    if ((fn_1_ABB4() & 3) == 0) {
+                        m409ComSwitchAt = 70 + (fn_1_ABB4() % 60);
+                    }
+                }
+                bowserModeWork.mg_plan[1] = 0xFF;
+                bowserModeWork.mg_plan[2] = 0xFF;
+                bowserModeWork.mg_plan[3] = 0xFF;
+                BowserModeLiveInfo(0, arg0->work[2] + 1);
+                BowserModeLiveInfo(1, lbl_1_bss_106 + 1);
+                BowserModeLiveInfo(2, m409FastUses | (m409SmokeUses << 4));
+                BowserModeLiveInfo(3, M409Standing());
+            }
             arg0->work[2]++;
             if (arg0->work[2] >= 12) {
                 lbl_1_bss_104 = -1;
@@ -769,9 +1511,15 @@ void fn_1_962C(omObjData *arg0)
             lbl_1_bss_108++;
             break;
         case 3:
-            Hu3DModelAttrReset(var_r26 = arg0->model[lbl_1_bss_106 + 1], HU3D_ATTR_DISPOFF);
-            Hu3DModelHookSet(arg0->model[0], "g001mk-itemhook_r", var_r26);
-            Hu3DMotionShiftSet(arg0->model[0], arg0->motion[1], 0.0f, 8.0f, HU3D_MOTATTR_NONE);
+            Hu3DModelAttrReset(var_r26 = arg0->mdlId[lbl_1_bss_106 + 1], HU3D_ATTR_DISPOFF);
+            if (m409BowserMdl != -1) {
+                M409SignShow(arg0, lbl_1_bss_106);
+                M409BowserMotion(2); /* fire breath: shoot now */
+            }
+            else {
+                Hu3DModelHookSet(arg0->mdlId[0], "g001mk-itemhook_r", var_r26);
+            }
+            Hu3DMotionShiftSet(arg0->mdlId[0], arg0->mtnId[1], 0.0f, 8.0f, HU3D_MOTATTR_NONE);
             HuAudFXPlay(0x558);
             lbl_1_bss_108++;
             for (var_r29 = 0; var_r29 < 4; var_r29++) {
@@ -781,6 +1529,13 @@ void fn_1_962C(omObjData *arg0)
             break;
         case 5:
             if (arg0->work[3] == 0) {
+                if (m409Bowser && m409Escaped) {
+                    /* the target got away: every hero still in loses a life */
+                    for (var_r29 = 0; var_r29 < 4; var_r29++) {
+                        M409LoseLife(var_r29);
+                    }
+                    m409Escaped = 0;
+                }
                 fn_1_AC08(sp8, arg0->work[0]);
                 for (var_r29 = 0, var_r28 = 1; var_r29 < arg0->work[0]; var_r29++) {
                     var_r31 = &lbl_1_bss_10C[sp8[var_r29]];
@@ -813,6 +1568,9 @@ void fn_1_962C(omObjData *arg0)
             break;
     }
 
+    if (m409Bowser) {
+        M409BowserLive(arg0);
+    }
     var_r31 = &lbl_1_bss_10C[0];
     for (var_r29 = 0; var_r29 < 8; var_r29++, var_r31++) {
         fn_1_DEF4(var_r31->unk1, 0, 0);
@@ -832,6 +1590,9 @@ void fn_1_962C(omObjData *arg0)
                 var_r31->unk18.z = ((fn_1_ABB4() - 0x8000) / 32768.0f) * 60.0f;
                 var_r31->unk4 = ((100.0f - var_r31->unkC.y) * 0.5f);
                 var_r31->unk8 = 100.0f * ((((fn_1_ABB4() / 65536.0f) * 0.006f) + 0.0128f) + (0.000035f * var_r31->unk4));
+                if (m409Fast) {
+                    var_r31->unk8 *= M409_FAST_SPEED; /* Bowser's fast toss */
+                }
                 var_r31->unk4C = ((fn_1_ABB4() - 0x8000) / 32768.0f) * 360.0f;
                 var_r31->unk2++;
             case 2:
@@ -868,6 +1629,9 @@ void fn_1_962C(omObjData *arg0)
                 }
                 if (var_r31->unkC.y >= 1250.0f) {
                     var_r31->unk2 = 4;
+                    if (m409Bowser && var_r31->unk48 == lbl_1_bss_106) {
+                        m409Escaped = 1; /* nobody hit the target */
+                    }
                 }
                 break;
             case 4:

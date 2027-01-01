@@ -1,5 +1,6 @@
 #ifndef _GAME_MINIGAME_SEQ_H
 #define _GAME_MINIGAME_SEQ_H
+#include "version.h"
 
 #include "game/object.h"
 #include <stdarg.h>

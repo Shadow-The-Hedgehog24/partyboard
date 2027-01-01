@@ -103,9 +103,7 @@ s32 BoardCharWheelInit(s32 arg0, s32 arg1) {
     } else {
         temp_r31->unk04 = 3600;
     }
-#ifdef NON_MATCHING
     return 0;
-#endif
 }
 
 BOOL BoardCharWheelCheck(void) {
@@ -135,12 +133,10 @@ static void ExecCharWheel(omObjData *arg0) {
     temp_r31 = OM_GET_WORK_PTR(arg0, CharWheelWork);;
     if (temp_r31->unk00_field0 != 0 || BoardIsKill()) {
         KillCharWheelSpr();
-        #if VERSION_PAL
         if (wheelFXStat != -1) {
             HuAudFXStop(wheelFXStat);
             wheelFXStat = -1;
         }
-        #endif
         charWheelObj = NULL;
         omDelObjEx(HuPrcCurrentGet(), arg0);
         return;
@@ -331,13 +327,9 @@ static void UpdateCharWheel(CharWheelWork *arg0) {
     }
     var_f23 = 8191.0f - 8191.0f * (var_f25 / wheelSpeed);
     OSf32tos16(&var_f23, &var_r17);
-    #if VERSION_PAL
-    if(wheelFXStat != -1) {
+    if (wheelFXStat != -1) {
         HuAudFXPitchSet(wheelFXStat, -var_r17);
     }
-    #else
-    HuAudFXPitchSet(wheelFXStat, -var_r17);
-    #endif
     if (var_f25 > -0.0000001f && var_f25 < 0.0000001f) {
         arg0->unk00_field3 = 3;
         if (wheelFXStat != -1) {
@@ -347,7 +339,7 @@ static void UpdateCharWheel(CharWheelWork *arg0) {
         HuAudFXPlay(0x30B);
     }
     var_f24 += var_f25;
-    if (var_f24 > 360.0f) {
+    if (var_f24 >= 360.0f) {
         var_f24 -= 360.0f;
     }
     HuSprZRotSet(wheelSprGrp, 8, var_f24);
@@ -365,8 +357,18 @@ static void StopCharWheel(CharWheelWork *arg0) {
         arg0->unk06 >>= 4;
         if (arg0->unk00_field1 == 0) {
             wheelPos = arg0->unk06 / 120;
+            if (wheelPos < 0) {
+                wheelPos = 0;
+            } else if (wheelPos > 2) {
+                wheelPos = 2;
+            }
         } else {
             wheelPos = arg0->unk06 / 90;
+            if (wheelPos < 0) {
+                wheelPos = 0;
+            } else if (wheelPos > 3) {
+                wheelPos = 3;
+            }
         }
     }
     var_r30 = arg0->unk03 % 6;

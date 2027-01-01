@@ -1,4 +1,5 @@
 #include "game/hu3d.h"
+#include "game/chrman.h"
 #include "game/ClusterExec.h"
 #include "game/data.h"
 #include "game/EnvelopeExec.h"
@@ -28,6 +29,42 @@ SHARED_SYM HU3DMODEL Hu3DData[HU3D_MODEL_MAX];
 SHARED_SYM HU3DCAMERA Hu3DCamera[HU3D_CAM_MAX];
 static s16 layerNum[8];
 static void (*layerHook[8])(s16);
+/* v17z245: MP7's Hu3DLayerHookSet takes layers 0-15: 8-15 run after layer n-8 is drawn. MP4's
+ * array has 8, so Target Tag's Hu3DLayerHookSet(8, m711_f1_6470) wrote past it, over
+ * reflectAnim[0] (the next static): the shine texture became a code pointer, the targets crashed
+ * (v17z236) or vanished (v17z237). */
+static void (*layerHookPost[8])(s16);
+
+/* ---- MP7 engine pieces (Mario Party 7 minigames call these by MP7's names) ---- */
+#include "game/hu3dmp7.h"
+HU3DMATHOOK Hu3DMatHookTbl[HU3D_MODEL_MAX];
+static HSFMATERIAL *Hu3DMp7TpMat[HU3D_MODEL_MAX];
+/* [camera][0-7] runs before layer n is drawn, [camera][8-15] after it (MP7 layout). */
+static HU3DLAYERHOOK Hu3DCamLayerHook[HU3D_CAM_MAX][16];
+static struct {
+    s32 on;
+    Mtx mtx;
+} Hu3DCamReflect[HU3D_CAM_MAX];
+s32 Hu3DReflectCamF;
+
+static void Hu3DMp7HookClear(void)
+{
+    s16 i, j;
+    for (i = 0; i < HU3D_CAM_MAX; i++) {
+        for (j = 0; j < 16; j++) {
+            Hu3DCamLayerHook[i][j] = NULL;
+        }
+        Hu3DCamReflect[i].on = FALSE;
+    }
+    for (i = 0; i < 8; i++) {
+        layerHookPost[i] = NULL; /* v17z245 */
+    }
+    for (i = 0; i < HU3D_MODEL_MAX; i++) {
+        Hu3DMatHookTbl[i] = NULL;
+        Hu3DMp7TpMat[i] = NULL;
+    }
+    Hu3DReflectCamF = FALSE;
+}
 ANIMDATA *reflectAnim[5];
 SHARED_SYM ANIMDATA *hiliteAnim[4];
 HU3DPROJECTION Hu3DProjection[4];
@@ -44,6 +81,11 @@ s16 reflectMapNo;
 ANIMDATA *toonAnim;
 SHARED_SYM s16 Hu3DShadowCamBit;
 SHARED_SYM s32 Hu3DShadowF;
+static s16 Hu3DShadowCasterBit;
+static BOOL Hu3DShadowCamFirst(s16 camNo);
+static void Hu3DShadowExecAll(void);
+static void Hu3DShadowCamUse(s16 camNo);
+void Hu3DShadowMultiKill(void);
 SHARED_SYM s32 shadowModelDrawF;
 s16 Hu3DProjectionNum;
 SHARED_SYM s16 Hu3DCameraNo;
@@ -69,6 +111,64 @@ s32 modelKillAllF;
 #include "hiliteData3.inc"
 #include "hiliteData4.inc"
 #endif
+extern BOOL omMp7OvlNow(void); /* batch-1214, objmain.c */
+
+
+/* v17z238: MP4's built-in reflection/hilite/toon maps live in main.dol data and are used in place.
+ * In Target Tag m711 something overwrites refMapData0's header (bmp pointer 0xF3E100F8), so the
+ * "kanagu" target fittings crashed (v17z236) or vanished (v17z237). Keep a copy of each map's
+ * header and first picture entry and put it back when FaceDraw finds it damaged. */
+#define HU3D_TEXMAP_SNAP_MAX 10
+typedef struct {
+    ANIMDATA *anim;
+    ANIMDATA head;
+    ANIMBMP bmp0;
+} HU3DTEXMAPSNAP;
+static HU3DTEXMAPSNAP Hu3DTexMapSnapTbl[HU3D_TEXMAP_SNAP_MAX];
+
+static void Hu3DTexMapSnapOne(s16 no, ANIMDATA *anim)
+{
+    HU3DTEXMAPSNAP *snap = &Hu3DTexMapSnapTbl[no];
+    snap->anim = anim;
+    if (anim == NULL || anim->bmp == NULL) {
+        snap->anim = NULL;
+        return;
+    }
+    snap->head = *anim;
+    snap->bmp0 = anim->bmp[0];
+}
+
+void Hu3DTexMapSnap(void)
+{
+    s16 i;
+    for (i = 0; i < 5; i++) {
+        Hu3DTexMapSnapOne(i, reflectAnim[i]);
+    }
+    for (i = 0; i < 4; i++) {
+        Hu3DTexMapSnapOne(5 + i, hiliteAnim[i]);
+    }
+    Hu3DTexMapSnapOne(9, toonAnim);
+}
+
+BOOL Hu3DTexMapRepair(ANIMDATA *anim)
+{
+    s16 i;
+    for (i = 0; i < HU3D_TEXMAP_SNAP_MAX; i++) {
+        HU3DTEXMAPSNAP *snap = &Hu3DTexMapSnapTbl[i];
+        if (snap->anim != NULL && snap->anim == anim) {
+            static s32 repairLogs;
+            if (repairLogs < 16) {
+                repairLogs++;
+                OSReport("hsfman: texture map %d damaged (bank %08X pat %08X bmp %08X num %d/%d/%d use %d), restored\n", i,
+                (u32)(uintptr_t)anim->bank, (u32)(uintptr_t)anim->pat, (u32)(uintptr_t)anim->bmp, anim->bankNum, anim->patNum, anim->bmpNum, anim->useNum);
+            }
+            *anim = snap->head;
+            anim->bmp[0] = snap->bmp0;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
 
 void Hu3DInit(void) {
     HU3DMODEL* data;
@@ -91,6 +191,7 @@ void Hu3DInit(void) {
         layerNum[i] = 0;
         layerHook[i] = 0;
     }
+    Hu3DMp7HookClear();
 #if defined(__MWERKS__) || defined(BYTESWAPPING)
     reflectAnim[0] = HuSprAnimRead(refMapData0);
     reflectAnim[1] = HuSprAnimRead(refMapData1);
@@ -137,6 +238,7 @@ void Hu3DInit(void) {
         hiliteAnim[3] = HuSprAnimRead(dvd_data);
     }
 #endif
+    Hu3DTexMapSnap();
     Hu3DFogClear();
     Hu3DAnimInit();
     Hu3DParManInit();
@@ -200,17 +302,18 @@ void Hu3DExec(void) {
             cameraBit = (s16) (1 << Hu3DCameraNo);
             Hu3DCameraBit = cameraBit;
             if (NoSyncF == 0) {
-                if (Hu3DCameraNo == 0 && Hu3DShadowF != 0 && Hu3DShadowCamBit != 0) {
-                    Hu3DShadowExec();
+                if (Hu3DShadowCamFirst(Hu3DCameraNo) && Hu3DShadowF != 0 && Hu3DShadowCamBit != 0) {
+                    Hu3DShadowExecAll();
                     syncF = TRUE;
                     GXSetDrawDone();
                 } else if (Hu3DCameraNo != 0) {
                     syncF = TRUE;
                     GXSetDrawDone();
                 }
-            } else if (Hu3DCameraNo == 0 && Hu3DShadowF != 0 && Hu3DShadowCamBit != 0) {
-                Hu3DShadowExec();
+            } else if (Hu3DShadowCamFirst(Hu3DCameraNo) && Hu3DShadowF != 0 && Hu3DShadowCamBit != 0) {
+                Hu3DShadowExecAll();
             }
+            Hu3DShadowCamUse(Hu3DCameraNo);
             var_r26 = &Hu3DProjection[0];
             for (i = 0; i < 4; i++, var_r26++) {
                 if (var_r26->anim != 0) {
@@ -225,6 +328,11 @@ void Hu3DExec(void) {
                 GXSetFog(FogData.fogType, FogData.fogStart, FogData.fogEnd, camera->nnear, camera->ffar, FogData.color);
             }
             for (j = 0; j < 8; j++) {
+                if (Hu3DCamLayerHook[Hu3DCameraNo][j] != 0) {
+                    Hu3DCameraSet(Hu3DCameraNo, Hu3DCameraMtx);
+                    PSMTXInvXpose(Hu3DCameraMtx, Hu3DCameraMtxXPose);
+                    Hu3DCamLayerHook[Hu3DCameraNo][j](j);
+                }
                 if (layerHook[j] != 0) {
                     Hu3DCameraSet(Hu3DCameraNo, Hu3DCameraMtx);
                     MTXInvXpose(Hu3DCameraMtx, Hu3DCameraMtxXPose);
@@ -269,7 +377,7 @@ void Hu3DExec(void) {
                                             }
                                             var_r25 = 1;
                                         }
-                                        if ((data->attr & (HU3D_ATTR_ENVELOPE_OFF|HU3D_ATTR_HOOKFUNC)) == 0 && (data->motAttr & HU3D_MOTATTR_PAUSE) == 0) {
+                                        if ((data->attr & (HU3D_ATTR_ENVELOPE_OFF|HU3D_ATTR_HOOKFUNC)) == 0 && ((data->motAttr & HU3D_MOTATTR_PAUSE) == 0 || data->motIdShift != -1)) {
                                             var_r25 = 1;
                                             InitVtxParm(data->hsf);
                                             if (data->motIdShape != -1) {
@@ -311,9 +419,20 @@ void Hu3DExec(void) {
                     }
                     Hu3DDrawPost();
                 }
+                if (Hu3DCamLayerHook[Hu3DCameraNo][j + 8] != 0) {
+                    Hu3DCameraSet(Hu3DCameraNo, Hu3DCameraMtx);
+                    PSMTXInvXpose(Hu3DCameraMtx, Hu3DCameraMtxXPose);
+                    Hu3DCamLayerHook[Hu3DCameraNo][j + 8](j);
+                }
+                if (layerHookPost[j] != 0) { /* v17z245 */
+                    Hu3DCameraSet(Hu3DCameraNo, Hu3DCameraMtx);
+                    PSMTXInvXpose(Hu3DCameraMtx, Hu3DCameraMtxXPose);
+                    layerHookPost[j](j);
+                }
             }
         }
     }
+    Hu3DShadowCamUse(-1);
     HuSprDispInit();
     HuSprExec(0);
     data = Hu3DData;
@@ -329,6 +448,7 @@ void Hu3DExec(void) {
 
 void Hu3DAllKill(void) {
     s16 i;
+    KoopaKidColorDealReset(); /* Koopa Kid colours: a new scene deals new colours */
     Hu3DModelAllKill();
     Hu3DMotionAllKill();
     Hu3DCameraAllKill();
@@ -347,17 +467,20 @@ void Hu3DAllKill(void) {
     reflectAnim[0] = HuSprAnimRead(refMapData0);
 #endif
 #endif
+    Hu3DTexMapSnap();
     if(Hu3DShadowData.buf) {
         HuMemDirectFree(Hu3DShadowData.buf);
         Hu3DShadowCamBit = 0;
         Hu3DShadowData.buf = NULL;
         Hu3DShadowF = 0;
     }
+    Hu3DShadowMultiKill();
     Hu3DFogClear();
     for(i=0; i<8; i++) {
         layerNum[i] = 0;
         layerHook[i] = NULL;
     }
+    Hu3DMp7HookClear();
     for(i=0; i<4; i++) {
         if(Hu3DProjection[i].anim) {
             Hu3DProjectionKill(i);
@@ -374,7 +497,13 @@ void Hu3DBGColorSet(u8 arg0, u8 arg1, u8 arg2) {
 }
 
 void Hu3DLayerHookSet(s16 layer, void (*func)(s16)) {
-    layerHook[layer] = func;
+    if (layer >= 0 && layer < 8) {
+        layerHook[layer] = func;
+    } else if (layer >= 8 && layer < 16) {
+        layerHookPost[layer - 8] = func; /* v17z245: MP7 after-layer hook */
+    } else {
+        OSReport("Hu3DLayerHookSet: layer %d out of range, ignored\n", layer);
+    }
 }
 
 void Hu3DPauseSet(BOOL arg0) {
@@ -385,12 +514,77 @@ void Hu3DNoSyncSet(BOOL noSync) {
     NoSyncF = noSync;
 }
 
+static void Hu3DModelFlushHsf(HSFDATA *hsf) {
+    s32 i;
+    s32 size;
+    uintptr_t addr;
+    uintptr_t base;
+    u32 hsz;
+
+    if (hsf == NULL) {
+        return;
+    }
+    addr = (uintptr_t)hsf;
+    for (i = 0; i < HEAP_MAX; i++) {
+        base = (uintptr_t)HuMemHeapPtrGet((HeapID)i);
+        hsz = HuMemHeapSizeGet((HeapID)i);
+        if (base != 0 && addr >= base + 32 && addr < base + hsz) {
+            size = HuMemMemorySizeGet(hsf);
+            if (size > 0) {
+                DCStoreRange(hsf, size);
+                return;
+            }
+            break;
+        }
+    }
+    if (hsf->vertex != NULL) {
+        for (i = 0; i < hsf->vertexNum; i++) {
+            if (hsf->vertex[i].data != NULL && hsf->vertex[i].count > 0) {
+                DCStoreRangeNoSync(hsf->vertex[i].data, hsf->vertex[i].count * sizeof(Vec));
+            }
+        }
+    }
+    if (hsf->normal != NULL) {
+        s32 nrmElem = (hsf->cenvNum != 0) ? (s32)sizeof(Vec) : 3;
+        for (i = 0; i < hsf->normalNum; i++) {
+            if (hsf->normal[i].data != NULL && hsf->normal[i].count > 0) {
+                DCStoreRangeNoSync(hsf->normal[i].data, hsf->normal[i].count * nrmElem);
+            }
+        }
+    }
+    if (hsf->st != NULL) {
+        for (i = 0; i < hsf->stNum; i++) {
+            if (hsf->st[i].data != NULL && hsf->st[i].count > 0) {
+                DCStoreRangeNoSync(hsf->st[i].data, hsf->st[i].count * sizeof(HuVec2f));
+            }
+        }
+    }
+    if (hsf->color != NULL) {
+        for (i = 0; i < hsf->colorNum; i++) {
+            if (hsf->color[i].data != NULL && hsf->color[i].count > 0) {
+                DCStoreRangeNoSync(hsf->color[i].data, hsf->color[i].count * 4);
+            }
+        }
+    }
+    if (hsf->palette != NULL) {
+        for (i = 0; i < hsf->paletteNum; i++) {
+            if (hsf->palette[i].data != NULL && hsf->palette[i].palSize > 0) {
+                DCStoreRangeNoSync(hsf->palette[i].data, hsf->palette[i].palSize * 2);
+            }
+        }
+    }
+    PPCSync();
+}
+
 s16 Hu3DModelCreate(void *arg0) {
     HSFDATA* temp_r0;
     HU3DMODEL* var_r31;
     s16 i;
     s16 var_r30;
 
+    if (arg0 == NULL) {
+        return -1;
+    }
     var_r31 = Hu3DData;
 
     for (var_r30 = 0; var_r30 < HU3D_MODEL_MAX; var_r30++, var_r31++) {
@@ -403,6 +597,9 @@ s16 Hu3DModelCreate(void *arg0) {
         return -1;
     }
     var_r31->hsf = LoadHSF(arg0);
+    if (var_r31->hsf == NULL) {
+        return -1;
+    }
     var_r31->mallocNo = Hu3DMallocNo = (uintptr_t)var_r31->hsf;
     var_r31->attr = HU3D_ATTR_NONE;
     var_r31->motAttr = HU3D_ATTR_NONE;
@@ -418,19 +615,21 @@ s16 Hu3DModelCreate(void *arg0) {
     var_r31->motWork.time = 0.0f;
     if (var_r31->hsf->motionNum != 0) {
         var_r31->motId = var_r31->motIdSrc = Hu3DMotionModelCreate(var_r30);
-        if (var_r31->hsf->cenvNum != 0) {
-            Hu3DMotionExec(var_r30, var_r31->motId, 0.0f, 0);
-            EnvelopeProc(var_r31->hsf);
-            PPCSync();
+        if (var_r31->motId != -1) {
+            if (var_r31->hsf->cenvNum != 0) {
+                Hu3DMotionExec(var_r30, var_r31->motId, 0.0f, 0);
+                EnvelopeProc(var_r31->hsf);
+                PPCSync();
+            }
+            if (var_r31->hsf->clusterNum != 0) {
+                Hu3DMotionClusterSet(var_r30, var_r31->motId);
+            }
+            if (var_r31->hsf->shapeNum != 0) {
+                Hu3DMotionShapeSet(var_r30, var_r31->motId);
+            }
+            var_r31->motWork.start = 0.0f;
+            var_r31->motWork.end = Hu3DMotionMaxTimeGet(var_r30);
         }
-        if (var_r31->hsf->clusterNum != 0) {
-            Hu3DMotionClusterSet(var_r30, var_r31->motId);
-        }
-        if (var_r31->hsf->shapeNum != 0) {
-            Hu3DMotionShapeSet(var_r30, var_r31->motId);
-        }
-        var_r31->motWork.start = 0.0f;
-        var_r31->motWork.end = Hu3DMotionMaxTimeGet(var_r30);
     } else {
         var_r31->motIdSrc = var_r31->motId = -1;
     }
@@ -453,10 +652,11 @@ s16 Hu3DModelCreate(void *arg0) {
     var_r31->tick = (u8) var_r30;
     MTXIdentity(var_r31->mtx);
     layerNum[0] += 1;
-    HuMemDCFlush(HEAP_DATA);
-    if ((var_r31->hsf->sceneNum != 0) && ((var_r31->hsf->scene->fogStart) || (var_r31->hsf->scene->fogEnd))) {
+    Hu3DModelFlushHsf(var_r31->hsf);
+    if ((var_r31->hsf->sceneNum != 0) && var_r31->hsf->scene != NULL && ((var_r31->hsf->scene->fogStart) || (var_r31->hsf->scene->fogEnd))) {
         Hu3DFogSet(var_r31->hsf->scene->fogStart, var_r31->hsf->scene->fogEnd, var_r31->hsf->scene->color.r, var_r31->hsf->scene->color.g, var_r31->hsf->scene->color.b);
     }
+    KoopaKidColorAuto(var_r30); /* Koopa Kid colours: minigame Koopa Kids wear a colour the player did not pick */
     return var_r30;
 }
 
@@ -467,7 +667,13 @@ s16 Hu3DModelLink(s16 arg0) {
     s16 var_r28;
     s16 i;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return -1;
+    }
     temp_r30 = &Hu3DData[arg0];
+    if (temp_r30->hsf == NULL || temp_r30->hsf == (HSFDATA *)-1 || (temp_r30->attr & (HU3D_ATTR_HOOKFUNC | HU3D_ATTR_CAMERA))) {
+        return -1;
+    }
     var_r31 = Hu3DData;
     for (var_r28 = 0; var_r28 < HU3D_MODEL_MAX; var_r28++, var_r31++) {
         if (var_r31->hsf == 0x0) {
@@ -478,10 +684,18 @@ s16 Hu3DModelLink(s16 arg0) {
         return -1;
     }
     var_r31->hsfLink = temp_r30->hsf;
-    var_r31->hsf = HuMemDirectMallocNum(HEAP_DATA, sizeof(HSFDATA), var_r31->mallocNoLink);
+    var_r31->hsf = HuMemDirectMalloc(HEAP_MODEL, sizeof(HSFDATA));
+    if (var_r31->hsf == NULL) {
+        return -1;
+    }
     var_r31->mallocNoLink = (uintptr_t)var_r31->hsf;
     *var_r31->hsf = *temp_r30->hsf;
     temp_r3_2 = Hu3DObjDuplicate(var_r31->hsf, var_r31->mallocNoLink);
+    if (temp_r3_2 == NULL) {
+        HuMemDirectFree(var_r31->hsf);
+        var_r31->hsf = NULL;
+        return -1;
+    }
     var_r31->hsf->root = (HSFOBJECT*)((uintptr_t)temp_r3_2 + ((uintptr_t)var_r31->hsf->root - (uintptr_t)var_r31->hsf->object));
     var_r31->hsf->object = temp_r3_2;
     var_r31->mallocNo = temp_r30->mallocNo;
@@ -581,31 +795,37 @@ void Hu3DModelKill(s16 arg0) {
     s16 var_r27;
     s16 i;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     var_r28 = temp_r31->hsf;
+    Hu3DMatHookTbl[arg0] = NULL;
+    Hu3DMp7TpMat[arg0] = NULL;
     if (var_r28 != 0) {
         if ((temp_r31->attr & HU3D_ATTR_SHADOW) != 0) {
             Hu3DShadowCamBit -= 1;
         }
-        layerNum[temp_r31->layerNo] -= 1;
+        if (temp_r31->layerNo >= 0 && temp_r31->layerNo < 8) {
+            layerNum[temp_r31->layerNo] -= 1;
+        }
 
         if ((temp_r31->attr & HU3D_ATTR_HOOKFUNC) != 0) {
-            HuMemDirectFreeNum(HEAP_DATA, temp_r31->mallocNo);
+            HuMemDirectFreeNum(HEAP_MODEL, temp_r31->mallocNo);
             if ((temp_r31->attr & HU3D_ATTR_PARTICLE_KILL) != 0) {
                 copy = temp_r31->hookData;
-                HuSprAnimKill(copy->anim);
+                if (copy != NULL) {
+                    HuSprAnimKill(copy->anim);
+                }
             }
             temp_r31->hsf = NULL;
-            if (modelKillAllF == 0) {
-                HuMemDCFlush(HEAP_DATA);
-            }
             return;
         }
         if ((temp_r31->attr & HU3D_ATTR_CAMERA) != 0) {
             if (temp_r31->motId != -1) {
                 Hu3DMotionKill(temp_r31->motId);
             }
-            HuMemDirectFreeNum(HEAP_DATA, temp_r31->mallocNo);
+            HuMemDirectFreeNum(HEAP_MODEL, temp_r31->mallocNo);
             temp_r31->hsf = NULL;
             return;
         }
@@ -615,7 +835,7 @@ void Hu3DModelKill(s16 arg0) {
             KillHSF(temp_r31->hsf);
 #endif
             HuMemDirectFree(temp_r31->hsf);
-            HuMemDirectFreeNum(HEAP_DATA, temp_r31->mallocNoLink);
+            HuMemDirectFreeNum(HEAP_MODEL, temp_r31->mallocNoLink);
             var_r28 = temp_r31->hsfLink;
             temp_r31->hsf = var_r28;
         }
@@ -636,24 +856,20 @@ void Hu3DModelKill(s16 arg0) {
                     }
                 }
             }
-            if (modelKillAllF == 0) {
-                HuMemDCFlush(HEAP_DATA);
-            }
             return;
         }
         if (temp_r31->motIdSrc != -1 && Hu3DMotionKill(temp_r31->motIdSrc) == 0) {
             Hu3DMotion[temp_r31->motIdSrc].modelId = -1;
-            HuMemDirectFreeNum(HEAP_DATA, temp_r31->mallocNo);
+            HuMemDirectFreeNum(HEAP_MODEL, temp_r31->mallocNo);
             temp_r31->hsf = NULL;
-            if (modelKillAllF == 0) {
-                HuMemDCFlush(HEAP_DATA);
-            }
             return;
         }
         HuMemDirectFree(temp_r31->hsf);
-        HuMemDirectFreeNum(HEAP_DATA, temp_r31->mallocNo);
+        HuMemDirectFreeNum(HEAP_MODEL, temp_r31->mallocNo);
         for (i = 0; i < temp_r31->lightNum; i++) {
-            Hu3DGLightKill(temp_r31->lightId[i]);
+            if (temp_r31->lightId[i] >= 0) {
+                Hu3DGLightKill(temp_r31->lightId[i]);
+            }
         }
         for (i = 0; i < 8; i++) {
             if (temp_r31->lLightId[i] != -1) {
@@ -661,9 +877,6 @@ void Hu3DModelKill(s16 arg0) {
             }
         }
         temp_r31->hsf = NULL;
-        if (modelKillAllF == 0) {
-            HuMemDCFlush(HEAP_DATA);
-        }
     }
 }
 
@@ -685,13 +898,16 @@ void Hu3DModelAllKill(void) {
         layerNum[i] = 0;
         layerHook[i] = NULL;
     }
+    Hu3DMp7HookClear();
     Hu3DParManAllKill();
-    HuMemDCFlush(HEAP_DATA);
 }
 
 void Hu3DModelPosSet(s16 index, f32 x, f32 y, f32 z) {
     HU3DMODEL* temp_r31;
 
+    if (index < 0 || index >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[index];
     temp_r31->pos.x = x;
     temp_r31->pos.y = y;
@@ -701,6 +917,9 @@ void Hu3DModelPosSet(s16 index, f32 x, f32 y, f32 z) {
 void Hu3DModelPosSetV(s16 arg0, Vec *arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->pos = *arg1;
 }
@@ -708,6 +927,9 @@ void Hu3DModelPosSetV(s16 arg0, Vec *arg1) {
 void Hu3DModelRotSet(s16 index, f32 x, f32 y, f32 z) {
     HU3DMODEL* temp_r31;
 
+    if (index < 0 || index >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[index];
     temp_r31->rot.x = x;
     temp_r31->rot.y = y;
@@ -717,6 +939,9 @@ void Hu3DModelRotSet(s16 index, f32 x, f32 y, f32 z) {
 void Hu3DModelRotSetV(s16 arg0, Vec *arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->rot = *arg1;
 }
@@ -724,6 +949,9 @@ void Hu3DModelRotSetV(s16 arg0, Vec *arg1) {
 void Hu3DModelScaleSet(s16 index, f32 x, f32 y, f32 z) {
     HU3DMODEL* temp_r31;
 
+    if (index < 0 || index >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[index];
     temp_r31->scale.x = x;
     temp_r31->scale.y = y;
@@ -733,6 +961,9 @@ void Hu3DModelScaleSet(s16 index, f32 x, f32 y, f32 z) {
 void Hu3DModelScaleSetV(s16 arg0, Vec *arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->scale = *arg1;
 }
@@ -740,6 +971,9 @@ void Hu3DModelScaleSetV(s16 arg0, Vec *arg1) {
 void Hu3DModelAttrSet(s16 arg0, u32 arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     if ((arg1 & HU3D_MOTATTR) != 0) {
         temp_r31->motAttr |= arg1 & ~HU3D_MOTATTR;
@@ -751,6 +985,9 @@ void Hu3DModelAttrSet(s16 arg0, u32 arg1) {
 void Hu3DModelAttrReset(s16 arg0, u32 arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     if ((arg1 & HU3D_MOTATTR) != 0) {
         temp_r31->motAttr &= ~arg1;
@@ -760,12 +997,22 @@ void Hu3DModelAttrReset(s16 arg0, u32 arg1) {
 }
 
 u32 Hu3DModelAttrGet(s16 arg0) {
-    HU3DMODEL *copy = &Hu3DData[arg0];
+    HU3DMODEL *copy;
+
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0;
+    }
+    copy = &Hu3DData[arg0];
     return copy->attr;
 }
 
 u32 Hu3DModelMotionAttrGet(s16 arg0) {
-    HU3DMODEL *copy = &Hu3DData[arg0];
+    HU3DMODEL *copy;
+
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0;
+    }
+    copy = &Hu3DData[arg0];
     return copy->motAttr;
 }
 
@@ -773,6 +1020,9 @@ void Hu3DModelClusterAttrSet(s16 arg0, s16 arg1, s32 arg2) {
     HU3DMODEL* temp_r31;
     s32 temp_r6;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 < 0 || arg1 >= 4) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->clusterAttr[arg1] |= arg2;
 }
@@ -780,20 +1030,32 @@ void Hu3DModelClusterAttrSet(s16 arg0, s16 arg1, s32 arg2) {
 void Hu3DModelClusterAttrReset(s16 arg0, s16 arg1, s32 arg2) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 < 0 || arg1 >= 4) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->clusterAttr[arg1] &= ~arg2;
 }
 
 void Hu3DModelCameraSet(s16 arg0, u16 arg1) {
-    HU3DMODEL* copy = &Hu3DData[arg0];
+    HU3DMODEL* copy;
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
+    copy = &Hu3DData[arg0];
     copy->cameraBit = arg1;
 }
 
 void Hu3DModelLayerSet(s16 arg0, s16 arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 < 0 || arg1 >= 8) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
-    layerNum[temp_r31->layerNo] -= 1;
+    if (temp_r31->layerNo >= 0 && temp_r31->layerNo < 8) {
+        layerNum[temp_r31->layerNo] -= 1;
+    }
     temp_r31->layerNo = arg1;
     layerNum[arg1] += 1;
 }
@@ -808,13 +1070,19 @@ HSFOBJECT* Hu3DModelObjPtrGet(s16 arg0, char *arg1) {
     HSFOBJECT* var_r28;
     u32 var_r4;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 == NULL) {
+        return NULL;
+    }
     temp_r31 = Hu3DData[arg0].hsf;
+    if (temp_r31 == NULL || temp_r31 == (HSFDATA *)-1 || temp_r31->object == NULL) {
+        return NULL;
+    }
     var_r29 = temp_r31->object;
     strcpy(name, MakeObjectName(arg1));
 
     for (var_r30 = 0; var_r30 < temp_r31->objectNum; var_r29++, var_r30++) {
         var_r28 = var_r29;
-        if (strcmp(name, var_r28->name) == 0) {
+        if (var_r28->name != NULL && strcmp(name, var_r28->name) == 0) {
             return var_r29;
         }
     }
@@ -833,6 +1101,50 @@ static inline void inlineFunc(HSFOBJECT* var_r26, u32 a) {
     }
 }
 
+/* v17z233: MP7 keeps the see-through level per model. MP4 writes it into the materials, which a
+   Hu3DModelLink copy shares with its source and every other copy, so fading one model faded all of
+   them (Oil Crisis m719: a collected barrel fades out and every barrel went invisible). In an MP7
+   overlay a linked model gets its own material list before the first change. */
+static void Hu3DMp7TpMatOwn(s16 mdlId)
+{
+    extern BOOL omMp7OvlNow(void);
+    HU3DMODEL *model = &Hu3DData[mdlId];
+    HSFDATA *hsf = model->hsf;
+    HSFMATERIAL *mat;
+    u32 size;
+
+    if (!omMp7OvlNow() || hsf == NULL || hsf == (HSFDATA *)-1 || hsf->material == NULL || hsf->materialNum <= 0) {
+        return;
+    }
+    if (model->linkMdlId == -1 && !(model->attr & HU3D_ATTR_LINK)) {
+        return;
+    }
+    if (Hu3DMp7TpMat[mdlId] == hsf->material) {
+        return;
+    }
+    size = hsf->materialNum * sizeof(HSFMATERIAL);
+    mat = HuMemDirectMallocNum(HEAP_MODEL, size, (model->linkMdlId != -1) ? model->mallocNoLink : model->mallocNo);
+    if (mat == NULL) {
+        return;
+    }
+    memcpy(mat, hsf->material, size);
+    {
+        /* batch-1214: meshes draw from obj->mesh.material, not hsf->material. Without this the
+           copy was never drawn: TPLvl did nothing on MP7 linked models (Fun Run pushers showed
+           their blue collision hulls, which MP7 fades to 0). */
+        HSFMATERIAL *old = hsf->material;
+        HSFOBJECT *obj = hsf->object;
+        s16 i;
+        for (i = 0; i < hsf->objectNum; i++, obj++) {
+            if (obj->type == HSF_OBJ_MESH && obj->mesh.material >= old && obj->mesh.material < old + hsf->materialNum) {
+                obj->mesh.material = mat + (obj->mesh.material - old);
+            }
+        }
+    }
+    hsf->material = mat;
+    Hu3DMp7TpMat[mdlId] = mat;
+}
+
 void Hu3DModelTPLvlSet(s16 arg0, f32 arg8) {
     HSFMATERIAL* var_r31;
     HSFDATA* temp_r30;
@@ -842,23 +1154,34 @@ void Hu3DModelTPLvlSet(s16 arg0, f32 arg8) {
     HSFOBJECT* var_r26;
     HSFCONSTDATA* temp_r25;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r28 = &Hu3DData[arg0];
     temp_r30 = temp_r28->hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1) {
+        return;
+    }
+    Hu3DMp7TpMatOwn(arg0);
     var_r31 = temp_r30->material;
-    for (i = 0; i < temp_r30->materialNum; i++, var_r31++) {
-        var_r31->invAlpha = 1.0f - arg8;
-        if (1.0f != arg8) {
-            var_r31->pass = (var_r31->pass & 0xF0) | 1;
-        } else {
-            var_r31->pass &= 0xF0;
+    if (var_r31 != NULL) {
+        for (i = 0; i < temp_r30->materialNum; i++, var_r31++) {
+            var_r31->invAlpha = 1.0f - arg8;
+            if (1.0f != arg8) {
+                var_r31->pass = (var_r31->pass & 0xF0) | 1;
+            } else {
+                var_r31->pass &= 0xF0;
+            }
         }
     }
     var_r26 = temp_r30->object;
-    for (i = 0; i < temp_r30->objectNum; var_r26++, i++) {
-        var_r27 = var_r26;
-        if (var_r27->type == HSF_OBJ_MESH) {
-            temp_r25 = var_r27->constData;
-            temp_r25->attr |= 1;
+    if (var_r26 != NULL) {
+        for (i = 0; i < temp_r30->objectNum; var_r26++, i++) {
+            var_r27 = var_r26;
+            if (var_r27->type == 2 && var_r27->constData != NULL) {
+                temp_r25 = var_r27->constData;
+                temp_r25->attr |= 1;
+            }
         }
     }
     temp_r28->attr |= HU3D_ATTR_TPLVL_SET;
@@ -872,12 +1195,18 @@ void Hu3DModelHiliteMapSet(s16 arg0, ANIMDATA *arg1) {
     HSFOBJECT* var_r27;
     HSFCONSTDATA* temp_r25;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r30 = &Hu3DData[arg0];
     temp_r29 = temp_r30->hsf;
+    if (temp_r29 == NULL || temp_r29 == (HSFDATA *)-1 || temp_r29->object == NULL) {
+        return;
+    }
     var_r27 = temp_r29->object;
     for (i = 0; i < temp_r29->objectNum; var_r27++, i++) {
         copy = var_r27;
-        if (copy->type == HSF_OBJ_MESH) {
+        if (copy->type == HSF_OBJ_MESH && copy->constData != NULL) {
             copy->flags |= 0x100;
             temp_r25 = copy->constData;
             temp_r25->attr |= 0x8000;
@@ -913,8 +1242,17 @@ void Hu3DModelShadowSet(s16 arg0) {
     HSFOBJECT* var_r27;
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
+    if (temp_r31->attr & HU3D_ATTR_HOOKFUNC) {
+        return;
+    }
     temp_r30 = temp_r31->hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1 || temp_r30->object == NULL) {
+        return;
+    }
     if ((temp_r31->attr & HU3D_ATTR_SHADOW) == 0) {
         Hu3DShadowCamBit++;
     }
@@ -934,8 +1272,17 @@ void Hu3DModelShadowReset(s16 arg0) {
     HSFDATA* temp_r30;
     HSFOBJECT* copy;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r31 = &Hu3DData[(s16) arg0];
+    if (temp_r31->attr & HU3D_ATTR_HOOKFUNC) {
+        return;
+    }
     temp_r30 = temp_r31->hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1 || temp_r30->object == NULL) {
+        return;
+    }
     temp_r31->attr &= ~HU3D_ATTR_SHADOW;
     Hu3DShadowCamBit -= 1;
     var_r27 = temp_r30->object;
@@ -947,6 +1294,9 @@ void Hu3DModelShadowReset(s16 arg0) {
 void Hu3DModelShadowDispOn(s16 arg0) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->attr |= HU3D_ATTR_SHADOW;
 }
@@ -954,6 +1304,9 @@ void Hu3DModelShadowDispOn(s16 arg0) {
 void Hu3DModelShadowDispOff(s16 arg0) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->attr &= ~HU3D_ATTR_SHADOW;
 }
@@ -965,7 +1318,16 @@ void Hu3DModelShadowMapSet(s16 arg0) {
     HSFOBJECT* var_r28;
     HSFOBJECT* copy;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    if (Hu3DData[arg0].attr & HU3D_ATTR_HOOKFUNC) {
+        return;
+    }
     temp_r31 = Hu3DData[arg0].hsf;
+    if (temp_r31 == NULL || temp_r31 == (HSFDATA *)-1 || temp_r31->object == NULL) {
+        return;
+    }
     var_r28 = temp_r31->object;
     for (i = 0; i < temp_r31->objectNum; i++, var_r28++) {
         constDataFlagSet(var_r28, 8);
@@ -980,13 +1342,19 @@ void Hu3DModelShadowMapObjSet(s16 arg0, char *arg1) {
     HSFOBJECT* copy;
     HSFCONSTDATA* temp_r27;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 == NULL) {
+        return;
+    }
     temp_r30 = Hu3DData[arg0].hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1 || temp_r30->object == NULL) {
+        return;
+    }
     var_r28 = temp_r30->object;
     strcpy(name, MakeObjectName(arg1));
 
     for (i = 0; i < temp_r30->objectNum; i++, var_r28++) {
         copy = var_r28;
-        if (copy->constData != 0x0 && strcmp(name, copy->name) == 0) {
+        if (copy->constData != 0x0 && copy->name != NULL && strcmp(name, copy->name) == 0) {
             temp_r27 = copy->constData;
             temp_r27->attr |= 8;
             break;
@@ -997,11 +1365,17 @@ void Hu3DModelShadowMapObjSet(s16 arg0, char *arg1) {
 void Hu3DModelAmbSet(s16 arg0, f32 arg8, f32 arg9, f32 argA) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->ambR = arg8;
     temp_r31->ambG = arg9;
     temp_r31->ambB = argA;
 }
+
+static void Hu3DMp7HookUprightSet(s16 modelId, char *objName, HSFCONSTDATA *constData); /* v17z233 */
+static void Hu3DMp7HookAliasUpright(s16 modelId, char *objName, char *aliasName);
 
 void Hu3DModelHookSet(s16 arg0, char *arg1, s16 arg2) {
     char name[0x100];
@@ -1011,17 +1385,32 @@ void Hu3DModelHookSet(s16 arg0, char *arg1, s16 arg2) {
     HSFCONSTDATA *constData;
     HSFOBJECT* copy;
     HSFOBJECT* var_r27;
+    char *alias;
+    u32 allocNo;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg2 < 0 || arg2 >= HU3D_MODEL_MAX || arg1 == NULL) {
+        return;
+    }
     temp_r30 = Hu3DData[arg0].hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1 || temp_r30->object == NULL) {
+        return;
+    }
+    if (omMp7OvlNow()) {
+        /* batch-1214: MP6/MP7 HookSet first poses the model (Hu3DMotionCalc). MP7 games read hook
+           points with ObjPosGet right after creating a model: without the pose Dart Attack put its
+           target hit spheres at the board's file pose, not where the targets are drawn. */
+        Hu3DMotionCalc(arg0);
+    }
     var_r27 = temp_r30->object;
     strcpy(name, MakeObjectName(arg1));
 
     for (i = 0; i < temp_r30->objectNum; i++, var_r27++) {
         copy = var_r27;
         if (copy->constData != 0) {
-            if (strcmp(name, copy->name) == 0) {
+            if (copy->name != NULL && strcmp(name, copy->name) == 0) {
                 constData = copy->constData;
                 constData->hookMdlId = arg2;
+                Hu3DMp7HookUprightSet(arg0, arg1, constData);
                 data = &Hu3DData[arg2];
                 data->attr |= HU3D_ATTR_HOOK;
                 (void)data;
@@ -1029,7 +1418,154 @@ void Hu3DModelHookSet(s16 arg0, char *arg1, s16 arg2) {
             }
         }
     }
+    /* Allow hooking props onto NULL and JOINT nodes (host roots, Sailor Koopa, cross-rig character bones) */
+    var_r27 = temp_r30->object;
+    allocNo = (Hu3DData[arg0].linkMdlId != -1) ? Hu3DData[arg0].mallocNoLink : Hu3DData[arg0].mallocNo;
+    for (i = 0; i < temp_r30->objectNum; i++, var_r27++) {
+        copy = var_r27;
+        if (copy->constData == 0 && (copy->type == HSF_OBJ_NULL1 || copy->type == HSF_OBJ_JOINT || copy->type == HSF_OBJ_NULL2 || copy->type == HSF_OBJ_NULL3)) {
+            if (copy->name != NULL && strcmp(name, copy->name) == 0) {
+                constData = HuMemDirectMallocNum(HEAP_MODEL, sizeof(HSFCONSTDATA), allocNo);
+                if (constData == NULL) {
+                    return;
+                }
+                memset(constData, 0, sizeof(HSFCONSTDATA));
+                constData->hookMdlId = arg2;
+                constData->hiliteMap = NULL;
+                copy->constData = constData;
+                Hu3DMp7HookUprightSet(arg0, arg1, constData);
+                data = &Hu3DData[arg2];
+                data->attr |= HU3D_ATTR_HOOK;
+                return;
+            }
+        }
+    }
+    /* Resolve missing standard item hooks (e.g. Bowser itemhook-body/fl/fr) via cross-rig alias table */
+    alias = Hu3DMp7HookAlias(arg0, arg1, TRUE);
+    if (alias != NULL) {
+        Hu3DModelHookSet(arg0, alias, arg2);
+        Hu3DMp7HookAliasUpright(arg0, arg1, alias);
+        return;
+    }
     OSReport("Error: Not Found %s for HookSet\n", arg1);
+}
+
+/* v17z223: MP7 minigames hang things on the character's item hooks a-itemhook-fl / -fr (feet:
+   snowboards, pogo sticks, karts) and -body (gliders). MP7's minigame character models have
+   them, and so do MP4's heroes and most guests, but the Bowser guest model only has
+   itemhook-l/-r and itemhook_C/L/M/R (Pyramid Scheme, Air Farce logs). While an MP7 game runs, a
+   missing item hook is looked for under these names in turn. HookSet needs a mesh object (only
+   meshes draw what hangs on them); a position lookup takes any object. */
+static BOOL Hu3DModelObjFind(HSFDATA *hsf, char *objName, BOOL needConst)
+{
+    char name[0x100];
+    HSFOBJECT *obj;
+    s16 i;
+
+    if (hsf == NULL || hsf->object == NULL || objName == NULL) {
+        return FALSE;
+    }
+    strcpy(name, MakeObjectName(objName));
+    for (i = 0, obj = hsf->object; i < hsf->objectNum; i++, obj++) {
+        if ((!needConst || obj->constData != 0 || obj->type == HSF_OBJ_NULL1 || obj->type == HSF_OBJ_JOINT || obj->type == HSF_OBJ_NULL2 || obj->type == HSF_OBJ_NULL3) && obj->name != NULL && strcmp(name, obj->name) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* v17z233: Air Farce (m756) gliders hang on a-itemhook-body. Bowser has no such bone (the alias
+   above puts the glider on a-itemhook_C) and Koopa Kid's (an MP6 model, never in MP7's roster)
+   points another way, so their gliders flew upside down. For those two the glider now takes the
+   character's own root orientation at the hook's position (hsfdraw.c, HU3D_CONST_MP7_UPRIGHT). */
+static HSFCONSTDATA *Hu3DMp7HookConst(s16 modelId, char *objName)
+{
+    char name[0x100];
+    HSFDATA *hsf;
+    HSFOBJECT *obj;
+    s16 i;
+
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX || objName == NULL) {
+        return NULL;
+    }
+    hsf = Hu3DData[modelId].hsf;
+    if (hsf == NULL || hsf == (HSFDATA *)-1 || hsf->object == NULL) {
+        return NULL;
+    }
+    strcpy(name, MakeObjectName(objName));
+    for (i = 0, obj = hsf->object; i < hsf->objectNum; i++, obj++) {
+        if (obj->constData != 0 && obj->name != NULL && strcmp(name, obj->name) == 0) {
+            return obj->constData;
+        }
+    }
+    return NULL;
+}
+
+static void Hu3DMp7HookUprightSet(s16 modelId, char *objName, HSFCONSTDATA *constData)
+{
+    extern BOOL omMp7OvlNow(void);
+    s16 guest;
+
+    constData->attr &= ~HU3D_CONST_MP7_UPRIGHT;
+    if (!omMp7OvlNow() || strcmp(MakeObjectName(objName), "itemhook-body") != 0) {
+        return;
+    }
+    guest = CharGuestOfModel(modelId);
+    if (guest == CHAR_GUEST_KOOPAKID || guest == CHAR_GUEST_BOWSER) {
+        constData->attr |= HU3D_CONST_MP7_UPRIGHT;
+        OSReport("hsfman: %s on model %d (guest %d) hangs upright\n", objName, modelId, guest);
+    }
+}
+
+static void Hu3DMp7HookAliasUpright(s16 modelId, char *objName, char *aliasName)
+{
+    HSFCONSTDATA *constData;
+
+    if (strcmp(MakeObjectName(objName), "itemhook-body") != 0) {
+        return;
+    }
+    constData = Hu3DMp7HookConst(modelId, aliasName);
+    if (constData != NULL) {
+        constData->attr |= HU3D_CONST_MP7_UPRIGHT;
+        OSReport("hsfman: %s on model %d hangs on %s, upright\n", objName, modelId, aliasName);
+    }
+}
+
+char *Hu3DMp7HookAlias(s16 modelId, char *objName, BOOL forHook)
+{
+    static char *aliasTbl[][12] = {
+        { "itemhook-fl", "a-ske_L_shoe2", "a-ske_L_shoe1", "a-ske_L_foot2", "a-ske_l_shoe1", "a-eff_Lleg", "Foot_L", "LFoot", NULL, NULL, NULL, NULL },
+        { "itemhook-fr", "a-ske_R_shoe2", "a-ske_R_shoe1", "a-ske_R_foot2", "a-ske_r_shoe1", "a-eff_Rleg", "Foot_R", "RFoot", NULL, NULL, NULL, NULL },
+        { "itemhook-body", "a-itemhook_C", "a-ske_body", "a-eff_body", "a-root_body", "a-ske_body1", "Spine", "Spine2", "a-ske_hip", NULL, NULL, NULL },
+        { "itemhook-l", "a-itemhook_L", "a-ske_L_hand", "a-ske_L_hand1", "a-ns_Lhand", "Sword_Point_L", "a-ske_l_hand", "Hand_L", "LHand", "a-ske_L_arm2", NULL, NULL },
+        { "itemhook-r", "a-itemhook_R", "a-ske_R_hand", "a-ske_R_hand1", "a-ns_Rhand", "Sword_Point_R", "a-ske_r_hand", "Hand_R", "RHand", "a-ske_R_arm2", NULL, NULL },
+        { "ske_R_shoe1", "a-ske_r_shoe1", "a-ske_R_shoe2", "a-ske_R_foot2", "Foot_R", "RFoot", "a-eff_Rleg", NULL, NULL, NULL, NULL, NULL },
+        { "ske_head", "a-obj_head1", "a-null_sp_head1", "Head", "a-root_head", NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    };
+    HSFDATA *hsf;
+    char *base;
+    s32 i, j;
+
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX || Hu3DData[modelId].hsf == NULL || Hu3DData[modelId].hsf == (HSFDATA *)-1 || objName == NULL) {
+        return NULL;
+    }
+    hsf = Hu3DData[modelId].hsf;
+    base = MakeObjectName(objName);
+    for (i = 0; i < (s32)(sizeof(aliasTbl) / sizeof(aliasTbl[0])); i++) {
+        if (strcmp(base, aliasTbl[i][0]) != 0) {
+            continue;
+        }
+        if (Hu3DModelObjFind(hsf, objName, FALSE)) {
+            return NULL;
+        }
+        for (j = 1; j < 12 && aliasTbl[i][j] != NULL; j++) {
+            if (Hu3DModelObjFind(hsf, aliasTbl[i][j], forHook)) {
+                return aliasTbl[i][j];
+            }
+        }
+        return NULL;
+    }
+    return NULL;
 }
 
 void Hu3DModelHookReset(s16 arg0) {
@@ -1041,7 +1577,13 @@ void Hu3DModelHookReset(s16 arg0) {
     HSFOBJECT* var_r26;
     s16 temp_r0;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r30 = Hu3DData[arg0].hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1 || temp_r30->object == NULL) {
+        return;
+    }
     var_r26 = temp_r30->object;
     for (var_r27 = 0; var_r27 < temp_r30->objectNum; var_r27++, var_r26++) {
         copy = var_r26;
@@ -1049,10 +1591,13 @@ void Hu3DModelHookReset(s16 arg0) {
             temp_r31 = copy->constData;
             if (temp_r31->hookMdlId != -1) {
                 temp_r0 = temp_r31->hookMdlId;
-                temp_r28 = &Hu3DData[temp_r0];
-                temp_r28->attr &= ~HU3D_ATTR_HOOK;
+                if (temp_r0 >= 0 && temp_r0 < HU3D_MODEL_MAX) {
+                    temp_r28 = &Hu3DData[temp_r0];
+                    temp_r28->attr &= ~HU3D_ATTR_HOOK;
+                    (void)temp_r28;
+                }
                 temp_r31->hookMdlId = -1;
-                (void)temp_r28;
+                temp_r31->attr &= ~HU3D_CONST_MP7_UPRIGHT;
             }
         }
     }
@@ -1067,24 +1612,39 @@ void Hu3DModelHookObjReset(s16 arg0, char *arg1) {
     s16 i;
     HSFOBJECT* var_r26;
     s16 temp_r0;
+    char *alias;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 == NULL) {
+        return;
+    }
     temp_r30 = Hu3DData[arg0].hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1 || temp_r30->object == NULL) {
+        return;
+    }
     var_r26 = temp_r30->object;
     strcpy(name, MakeObjectName(arg1));
 
     for (i = 0; i < temp_r30->objectNum; i++, var_r26++) {
         copy = var_r26;
-        if (copy->constData != 0) {
-            if (strcmp(name, copy->name) == 0) {
+        if (copy->name != NULL && strcmp(name, copy->name) == 0) {
+            if (copy->constData != 0) {
                 temp_r29 = copy->constData;
                 temp_r0 = temp_r29->hookMdlId;
-                temp_r28 = &Hu3DData[temp_r0];
-                temp_r28->attr &= ~HU3D_ATTR_HOOK;
+                if (temp_r0 >= 0 && temp_r0 < HU3D_MODEL_MAX) {
+                    temp_r28 = &Hu3DData[temp_r0];
+                    temp_r28->attr &= ~HU3D_ATTR_HOOK;
+                    (void)temp_r28;
+                }
                 temp_r29->hookMdlId = -1;
-                (void)temp_r28;
-                return;
+                temp_r29->attr &= ~HU3D_CONST_MP7_UPRIGHT;
             }
+            return;
         }
+    }
+    alias = Hu3DMp7HookAlias(arg0, arg1, TRUE);
+    if (alias != NULL) {
+        Hu3DModelHookObjReset(arg0, alias);
+        return;
     }
 
     OSReport("Error: Not Found %s for HookReset\n", arg1);
@@ -1093,6 +1653,9 @@ void Hu3DModelHookObjReset(s16 arg0, char *arg1) {
 void Hu3DModelProjectionSet(s16 arg0, s16 arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->projBit = temp_r31->projBit | (1 << arg1);
 }
@@ -1100,6 +1663,9 @@ void Hu3DModelProjectionSet(s16 arg0, s16 arg1) {
 void Hu3DModelProjectionReset(s16 arg0, s16 arg1) {
     HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r31 = &Hu3DData[arg0];
     temp_r31->projBit &= ~(1 << arg1);
 }
@@ -1112,8 +1678,14 @@ void Hu3DModelHiliteTypeSet(s16 arg0, s16 arg1) {
     s16 i;
     s32 temp;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r5 = &Hu3DData[arg0];
     temp_r30 = temp_r5->hsf;
+    if (temp_r30 == NULL || temp_r30 == (HSFDATA *)-1 || temp_r30->material == NULL) {
+        return;
+    }
     var_r31 = temp_r30->material;
 
     arg1 = ((s16) arg1) * 0x10;
@@ -1128,7 +1700,12 @@ void Hu3DModelHiliteTypeSet(s16 arg0, s16 arg1) {
 }
 
 void Hu3DModelReflectTypeSet(s16 arg0, s16 arg1) {
-    HU3DMODEL *copy = &Hu3DData[arg0];
+    HU3DMODEL *copy;
+
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    copy = &Hu3DData[arg0];
     copy->reflectType = arg1;
 }
 
@@ -1301,6 +1878,12 @@ void Hu3DCameraSet(s32 arg0, Mtx arg1) {
     }
     GXSetScissor(temp_r31->scissorX, temp_r31->scissorY, temp_r31->scissorW, temp_r31->scissorH);
     C_MTXLookAt(arg1, &temp_r31->pos, &temp_r31->up, &temp_r31->target);
+    if (Hu3DCamReflect[arg0].on) {
+        Hu3DReflectCamF = TRUE;
+        PSMTXConcat(arg1, Hu3DCamReflect[arg0].mtx, arg1);
+    } else {
+        Hu3DReflectCamF = FALSE;
+    }
 }
 
 BOOL Hu3DModelCameraInfoSet(s16 arg0, u16 arg1) {
@@ -1360,6 +1943,9 @@ s16 Hu3DModelCameraCreate(s16 arg0, u16 arg1) {
     s16 temp_r3;
 
     temp_r3 = Hu3DHookFuncCreate((HU3DMODELHOOK)-1);
+    if (temp_r3 < 0) {
+        return -1;
+    }
     temp_r31 = &Hu3DData[(s16) temp_r3];
     temp_r31->attr &= ~HU3D_ATTR_HOOKFUNC;
     temp_r31->attr |= HU3D_ATTR_CAMERA | HU3D_ATTR_CAMERA_MOTON;
@@ -1372,6 +1958,9 @@ void Hu3DCameraMotionOn(s16 arg0, s8 arg1) {
     HU3DMODEL* copy;
     HU3DMODEL* copy2;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) { /* v17z192: MP7 checks the model id, MP7 games pass -1 */
+        return;
+    }
     copy2 = &Hu3DData[arg0];
     copy2->camInfoBit = arg1;
     copy = &Hu3DData[arg0];
@@ -1384,6 +1973,9 @@ void Hu3DCameraMotionStart(s16 modelId, u16 cameraBit) {
     HU3DMODEL* temp_r28;
     HU3DMODEL* temp_r27;
 
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r28 = &Hu3DData[modelId];
     temp_r27 = &Hu3DData[modelId];
     temp_r27->camInfoBit = cameraBit;
@@ -1398,6 +1990,9 @@ void Hu3DCameraMotionStart(s16 modelId, u16 cameraBit) {
 void Hu3DCameraMotionOff(s16 modelId) {
     HU3DMODEL* modelP;
 
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX) {
+        return;
+    }
     modelP = &Hu3DData[modelId];
     modelP->attr &= ~HU3D_ATTR_CAMERA_MOTON;
 }
@@ -1435,7 +2030,7 @@ s16 Hu3DGLightCreate(f32 posX, f32 posY, f32 posZ, f32 dirX, f32 dirY, f32 dirZ,
     return Hu3DGLightCreateV(&pos, &dir, &color);
 }
 
-inline s16 Hu3DLightCreateV(HU3DLIGHT *light, Vec *arg0, Vec *arg1, GXColor *arg2) {
+static inline void Hu3DLightCreateV(HU3DLIGHT *light, Vec *arg0, Vec *arg1, GXColor *arg2) {
     light->type = 0;
     light->pos = *arg0;
     light->dir = *arg1;
@@ -1490,6 +2085,9 @@ s16 Hu3DLLightCreateV(s16 modelId, Vec* pos, Vec* dir, GXColor* color) {
     s16 lLightId;
     HU3DLIGHT* lightP;
 
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX) {
+        return -1;
+    }
     modelP = &Hu3DData[modelId];
     lightP = Hu3DLocalLight;
     for (lightId = 0; lightId < 0x20; lightId++, lightP++) {
@@ -1580,8 +2178,11 @@ void Hu3DLLightPointSet(s16 modelId, s16 lightId, f32 refDistance, f32 refBright
     Hu3DLightPointSet(light, refDistance, refBrightness, distFunc);
 }
 
-void Hu3DGLightKill(s16 lightId) {
-    Hu3DGlobalLight[lightId].type = -1;
+void Hu3DGLightKill(s16 index) {
+    if (index < 0 || index >= 8) {
+        return;
+    }
+    Hu3DGlobalLight[index].type = -1;
 }
 
 void Hu3DLLightKill(s16 modelId, s16 lightId) {
@@ -1589,7 +2190,13 @@ void Hu3DLLightKill(s16 modelId, s16 lightId) {
     HU3DLIGHT* lightP;
     s16 i;
 
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX || lightId < 0 || lightId >= 8) {
+        return;
+    }
     modelP = &Hu3DData[modelId];
+    if (modelP->lLightId[lightId] < 0 || modelP->lLightId[lightId] >= 0x20) {
+        return;
+    }
     lightP = &Hu3DLocalLight[modelP->lLightId[lightId]];
     lightP->type = -1;
     modelP->lLightId[lightId] = -1;
@@ -1802,8 +2409,9 @@ s32 Hu3DModelLightInfoSet(s16 modelId, s16 staticF) {
         spE = obj->light.r;
         lightId = Hu3DGLightCreate(obj->light.pos.x, obj->light.pos.y, obj->light.pos.z,
                                 lightDir.x, lightDir.y, lightDir.z, spE, spD, spC);
-
-
+        if (lightId < 0) {
+            break;
+        }
         modelP->lightId[lightNum] = lightId;
         lightP = &Hu3DGlobalLight[lightId];
         Hu3DGLightStaticSet(lightId, staticF);
@@ -1913,6 +2521,7 @@ void Hu3DReflectMapSet(ANIMDATA* arg0) {
     assert(0 == 1);
     OSReport("PC TODO: Hu3DReflectMapSet ran which tries to reallocate an anim\n");
 #endif
+    Hu3DTexMapSnap();
     reflectMapNo = 0;
 }
 
@@ -1938,7 +2547,7 @@ void Hu3DFogClear(void) {
 void Hu3DShadowCreate(f32 arg8, f32 arg9, f32 argA) {
     Hu3DShadowData.size = 0xC0;
     if (Hu3DShadowData.buf == 0) {
-        Hu3DShadowData.buf = HuMemDirectMalloc(HEAP_DATA, SHADOW_HEAP_SIZE);
+        Hu3DShadowData.buf = HuMemDirectMalloc(HEAP_MODEL, SHADOW_HEAP_SIZE);
     }
     Hu3DShadowData.fov = arg8;
     Hu3DShadowData.nnear = arg9;
@@ -1971,7 +2580,172 @@ void Hu3DShadowSizeSet(u16 arg0) {
     if (Hu3DShadowData.buf != 0) {
         HuMemDirectFree(Hu3DShadowData.buf);
     }
-    Hu3DShadowData.buf = HuMemDirectMalloc(HEAP_DATA, arg0 * arg0);
+    Hu3DShadowData.buf = HuMemDirectMalloc(HEAP_MODEL, arg0 * arg0);
+}
+
+/* v17z219: MP7 keeps one shadow camera per screen (Hu3DShadowMulti*, camera bit). MP4 had one
+   shadow for every screen, so in split screen games every screen showed the shadows of all
+   players (Hop-O-Matic 4000 and Spider Stomp draw one copy of the stage per screen at the same
+   place). Cameras 0-3 can now get their own shadow camera and texture; their shadow pass only
+   draws models that the camera shows. Cameras without one use the normal shadow. */
+#define HU3D_SHADOW_CAM_MAX 4
+
+static HU3DSHADOW Hu3DShadowCamData[HU3D_SHADOW_CAM_MAX];
+static s16 Hu3DShadowCamBuf[HU3D_SHADOW_CAM_MAX]; /* size the buffer was made for */
+static s16 Hu3DShadowCamMask;
+static HU3DSHADOW Hu3DShadowCamSave;
+static s16 Hu3DShadowCamSaved;
+
+void Hu3DShadowCamCreate(f32 fov, f32 nnear, f32 ffar, s32 camBit) {
+    s16 i;
+
+    if (Hu3DShadowF == 0 || Hu3DShadowData.buf == NULL) {
+        Hu3DShadowCreate(fov, nnear, ffar);
+    }
+    for (i = 0; i < HU3D_SHADOW_CAM_MAX; i++) {
+        if (camBit & (1 << i)) {
+            void *buf = Hu3DShadowCamData[i].buf;
+            if ((Hu3DShadowCamMask & (1 << i)) == 0) {
+                Hu3DShadowCamData[i] = Hu3DShadowData;
+                Hu3DShadowCamData[i].buf = buf;
+            }
+            Hu3DShadowCamData[i].fov = fov;
+            Hu3DShadowCamData[i].nnear = nnear;
+            Hu3DShadowCamData[i].ffar = ffar;
+            C_MTXLightPerspective(Hu3DShadowCamData[i].projMtx, fov, HU_DISP_ASPECT, 0.5f, -0.5f, 0.5f, 0.5f);
+            Hu3DShadowCamMask |= 1 << i;
+        }
+    }
+}
+
+void Hu3DShadowCamPosSet(HuVecF *pos, HuVecF *up, HuVecF *target, s32 camBit) {
+    s16 i;
+
+    for (i = 0; i < HU3D_SHADOW_CAM_MAX; i++) {
+        if ((camBit & (1 << i)) && (Hu3DShadowCamMask & (1 << i))) {
+            Hu3DShadowCamData[i].camPos = *pos;
+            Hu3DShadowCamData[i].camUp = *up;
+            Hu3DShadowCamData[i].camTarget = *target;
+            VECNormalize(&Hu3DShadowCamData[i].camUp, &Hu3DShadowCamData[i].camUp);
+        }
+    }
+    /* screens without their own shadow camera, and MP4 code, keep the old single shadow */
+    if (camBit & 1 || (Hu3DShadowCamMask & camBit) != camBit) {
+        Hu3DShadowPosSet(pos, up, target);
+    }
+}
+
+void Hu3DShadowCamTPLvlSet(f32 tpLvl, s32 camBit) {
+    s16 i;
+
+    for (i = 0; i < HU3D_SHADOW_CAM_MAX; i++) {
+        if ((camBit & (1 << i)) && (Hu3DShadowCamMask & (1 << i))) {
+            Hu3DShadowCamData[i].alpha = 255.0f * tpLvl;
+        }
+    }
+    Hu3DShadowTPLvlSet(tpLvl);
+}
+
+void Hu3DShadowMultiKill(void) {
+    s16 i;
+
+    for (i = 0; i < HU3D_SHADOW_CAM_MAX; i++) {
+        if (Hu3DShadowCamData[i].buf) {
+            HuMemDirectFree(Hu3DShadowCamData[i].buf);
+        }
+        Hu3DShadowCamData[i].buf = NULL;
+        Hu3DShadowCamBuf[i] = 0;
+    }
+    Hu3DShadowCamMask = 0;
+    Hu3DShadowCamSaved = 0;
+}
+
+/* the shadow pass runs before the first screen is drawn: camera 0, or with per-camera shadows the
+   first live camera (MP7 winner screens kill camera 0 and keep camera 1) */
+static BOOL Hu3DShadowCamFirst(s16 camNo) {
+    s16 i;
+
+    if (Hu3DShadowCamMask == 0) {
+        return camNo == 0;
+    }
+    for (i = 0; i < camNo; i++) {
+        if (-1.0f != Hu3DCamera[i].fov) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static BOOL Hu3DShadowCamReady(s16 i) {
+    u16 size = Hu3DShadowData.size;
+    s32 len;
+
+    if ((Hu3DShadowCamMask & (1 << i)) == 0 || -1.0f == Hu3DCamera[i].fov || size == 0) {
+        return FALSE;
+    }
+    if (Hu3DShadowCamData[i].buf == NULL || Hu3DShadowCamBuf[i] != size) {
+        if (Hu3DShadowCamData[i].buf) {
+            HuMemDirectFree(Hu3DShadowCamData[i].buf);
+        }
+        len = (size == 0xC0) ? SHADOW_HEAP_SIZE : size * size;
+        Hu3DShadowCamData[i].buf = HuMemDirectMalloc(HEAP_MODEL, len);
+        Hu3DShadowCamBuf[i] = size;
+        if (Hu3DShadowCamData[i].buf == NULL) {
+            Hu3DShadowCamMask &= ~(1 << i);
+            return FALSE;
+        }
+    }
+    Hu3DShadowCamData[i].size = size;
+    return TRUE;
+}
+
+static void Hu3DShadowExecAll(void) {
+    HU3DSHADOW base;
+    s16 i;
+    s16 own = 0;
+    s16 live = 0;
+
+    if (Hu3DShadowCamMask == 0) {
+        Hu3DShadowExec();
+        return;
+    }
+    base = Hu3DShadowData;
+    for (i = 0; i < HU3D_CAM_MAX; i++) {
+        if (-1.0f != Hu3DCamera[i].fov) {
+            live |= 1 << i;
+        }
+    }
+    for (i = 0; i < HU3D_SHADOW_CAM_MAX; i++) {
+        if (Hu3DShadowCamReady(i)) {
+            Hu3DShadowData = Hu3DShadowCamData[i];
+            Hu3DShadowCasterBit = 1 << i;
+            Hu3DShadowExec();
+            PSMTXCopy(Hu3DShadowData.lookAtMtx, Hu3DShadowCamData[i].lookAtMtx);
+            own |= 1 << i;
+        }
+    }
+    Hu3DShadowCasterBit = 0;
+    Hu3DShadowData = base;
+    if ((live & ~own) != 0) {
+        Hu3DShadowExec();
+    }
+    Hu3DShadowCamSave = Hu3DShadowData;
+    Hu3DShadowCamSaved = own;
+}
+
+/* camNo >= 0: the screen about to be drawn uses its own shadow; -1: back to the normal shadow */
+static void Hu3DShadowCamUse(s16 camNo) {
+    if (Hu3DShadowCamSaved == 0) {
+        return;
+    }
+    if (camNo >= 0 && camNo < HU3D_SHADOW_CAM_MAX && (Hu3DShadowCamSaved & (1 << camNo))) {
+        Hu3DShadowData = Hu3DShadowCamData[camNo];
+    } else {
+        Hu3DShadowData = Hu3DShadowCamSave;
+    }
+    if (camNo < 0) {
+        Hu3DShadowCamSaved = 0;
+    }
 }
 
 void Hu3DShadowExec(void) {
@@ -2006,7 +2780,8 @@ void Hu3DShadowExec(void) {
     GXSetFog(GX_FOG_NONE, 0.0f, 0.0f, 0.0f, 0.0f, BGColor);
 
     for (var_r30 = 0; var_r30 < HU3D_MODEL_MAX; var_r30++, var_r31++) {
-        if (var_r31->hsf != 0 && (var_r31->attr & HU3D_ATTR_SHADOW) != 0 && (var_r31->attr & HU3D_ATTR_DISPOFF) == 0 && (var_r31->attr & HU3D_ATTR_HOOK) == 0) {
+        if (var_r31->hsf != 0 && (var_r31->attr & HU3D_ATTR_SHADOW) != 0 && (var_r31->attr & HU3D_ATTR_DISPOFF) == 0 && (var_r31->attr & HU3D_ATTR_HOOK) == 0
+            && (Hu3DShadowCasterBit == 0 || (var_r31->cameraBit & Hu3DShadowCasterBit) != 0)) {
             if ((var_r31->attr & HU3D_ATTR_MOTION_OFF) != 0) {
                 test2 = 0;
                 if (var_r31->motId != -1) {
@@ -2153,11 +2928,17 @@ void Hu3DMipMapSet(char* arg0, s16 arg1, char *arg2, f32 arg8) {
     void* temp_r22;
     ANIMDATA* temp_r3;
 
+    if (arg1 < 0 || arg1 >= HU3D_MODEL_MAX || arg0 == NULL || arg2 == NULL) {
+        return;
+    }
     temp_r25 = &Hu3DData[arg1];
     temp_r27 = temp_r25->hsf;
+    if (temp_r27 == NULL || temp_r27 == (HSFDATA *)-1 || temp_r27->attribute == NULL) {
+        return;
+    }
     var_r26 = temp_r27->attribute;
     for (i = 0; i < temp_r27->attributeNum; i++, var_r26++) {
-        if (strcmp(arg2, var_r26->bitmap->name) == 0) {
+        if (var_r26->bitmap != NULL && var_r26->bitmap->name != NULL && strcmp(arg2, var_r26->bitmap->name) == 0) {
             break;
         }
     }
@@ -2171,7 +2952,7 @@ void Hu3DMipMapSet(char* arg0, s16 arg1, char *arg2, f32 arg8) {
     for ( i = 0, var_r24 = i; i < temp_r3->bmpNum; i++, var_r30++) {
         var_r24 += var_r30->dataSize;
     }
-    var_r23 = HuMemDirectMallocNum(HEAP_DATA, var_r24, temp_r25->mallocNo);
+    var_r23 = HuMemDirectMallocNum(HEAP_MODEL, var_r24, temp_r25->mallocNo);
     temp_r22 = var_r23;
     var_r30 = temp_r3->bmp;
     temp_r31->data = temp_r22;
@@ -2202,4 +2983,148 @@ void Hu3DMipMapSet(char* arg0, s16 arg1, char *arg2, f32 arg8) {
         var_r23 = (void*) ((intptr_t) var_r23 + var_r30->dataSize);
     }
     DCFlushRange(temp_r22, var_r24);
+}
+
+/* ---- MP7 engine pieces (behaviour read from MP7's main.dol) ---- */
+
+void Hu3DModelMatHookSet(s16 modelId, HU3DMATHOOK hook)
+{
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX) {
+        return;
+    }
+    Hu3DMatHookTbl[modelId] = hook;
+}
+
+void Hu3DCameraLayerHookSet(s16 camBit, s16 layerNo, HU3DLAYERHOOK hook)
+{
+    s16 i;
+    if (layerNo < 0 || layerNo >= 16) {
+        return;
+    }
+    for (i = 0; i < HU3D_CAM_MAX; i++) {
+        if (camBit & (1 << i)) {
+            Hu3DCamLayerHook[i][layerNo] = hook;
+        }
+    }
+}
+
+void Hu3DCameraLayerHookReset(s16 camBit, s16 layerNo)
+{
+    s16 i;
+    if (layerNo < 0 || layerNo >= 16) {
+        return;
+    }
+    for (i = 0; i < HU3D_CAM_MAX; i++) {
+        if (camBit & (1 << i)) {
+            Hu3DCamLayerHook[i][layerNo] = NULL;
+        }
+    }
+}
+
+/* Mirror matrix for the plane n.xyz . p = -n.w (MP7 CameraReflectSet). */
+static void Hu3DCameraReflectMtxSet(Mtx dst, f32 *plane)
+{
+    Quaternion q;
+    Vec v;
+    Mtx rot, inv;
+    f32 s;
+
+    if (plane[2] > 0.99999f && plane[2] < 1.00001f) {
+        q.x = 0.0f;
+        q.y = 1.0f;
+        q.z = 0.0f;
+        q.w = 0.0f;
+    } else {
+        s = sqrtf(2.0f + 2.0f * plane[2]);
+        q.x = plane[1] / s;
+        q.y = -plane[0] / s;
+        q.z = 0.0f;
+        q.w = s * 0.5f;
+    }
+    PSVECScale((Vec *)plane, &v, -plane[3]);
+    PSMTXQuat(rot, &q);
+    PSMTXMultVecSR(rot, &v, &v);
+    rot[0][3] = v.x;
+    rot[1][3] = v.y;
+    rot[2][3] = v.z;
+    PSMTXInverse(rot, inv);
+    rot[2][0] = -rot[2][0];
+    rot[2][1] = -rot[2][1];
+    rot[2][2] = -rot[2][2];
+    rot[2][3] = -rot[2][3];
+    PSMTXConcat(inv, rot, dst);
+}
+
+void Hu3DCameraReflectCreate(s16 camBit, f32 x, f32 y, f32 z, f32 d)
+{
+    f32 plane[4];
+    s32 i;
+
+    for (i = 0; camBit != 0 && i < HU3D_CAM_MAX; i++, camBit >>= 1) {
+        if (camBit & 1) {
+            plane[0] = x;
+            plane[1] = y;
+            plane[2] = z;
+            plane[3] = d;
+            PSVECNormalize((Vec *)plane, (Vec *)plane);
+            Hu3DCameraReflectMtxSet(Hu3DCamReflect[i].mtx, plane);
+            Hu3DCamReflect[i].on = TRUE;
+        }
+    }
+}
+
+void Hu3DCameraReflectKill(s16 camBit)
+{
+    s32 i;
+
+    for (i = 0; camBit != 0 && i < HU3D_CAM_MAX; i++, camBit >>= 1) {
+        if (camBit & 1) {
+            Hu3DCamReflect[i].on = FALSE;
+        }
+    }
+}
+
+/* MP7 Hu3DZClear (layer hook): clears the depth buffer with a far quad (MP5 hsfman.c). */
+void Hu3DZClear(s16 layerNo)
+{
+    HU3DCAMERA *cameraP = &Hu3DCamera[Hu3DCameraNo];
+    Mtx44 proj;
+    Mtx modelview;
+    Vec pos, target, up;
+    f32 z;
+
+    C_MTXPerspective(proj, cameraP->fov, cameraP->aspect, cameraP->nnear, cameraP->ffar);
+    GXSetProjection(proj, GX_PERSPECTIVE);
+    GXSetViewport(cameraP->viewportX, cameraP->viewportY, cameraP->viewportW, cameraP->viewportH, cameraP->viewportNear, cameraP->viewportFar);
+    GXSetScissor(cameraP->scissorX, cameraP->scissorY, cameraP->scissorW, cameraP->scissorH);
+    GXClearVtxDesc();
+    GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0);
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ONE);
+    GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
+    GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetNumTexGens(0);
+    GXSetNumTevStages(1);
+    GXSetCullMode(GX_CULL_NONE);
+    GXSetAlphaCompare(GX_GEQUAL, 0, GX_AOP_AND, GX_GEQUAL, 0);
+    GXSetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
+    GXSetColorUpdate(GX_FALSE);
+    pos.x = pos.y = pos.z = 0.0f;
+    target.x = target.y = 0.0f;
+    target.z = -100.0f;
+    up.x = up.z = 0.0f;
+    up.y = 1.0f;
+    C_MTXLookAt(modelview, &pos, &up, &target);
+    GXLoadPosMtxImm(modelview, GX_PNMTX0);
+    z = cameraP->ffar - 1.0f;
+    pos.x = pos.y = z * tanf(3.1415927f * cameraP->fov / 360.0f);
+    pos.x *= HU_DISP_ASPECT;
+    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+    GXPosition3f32(-pos.x, -pos.y, -z);
+    GXPosition3f32(pos.x, -pos.y, -z);
+    GXPosition3f32(pos.x, pos.y, -z);
+    GXPosition3f32(-pos.x, pos.y, -z);
+    GXSetColorUpdate(GX_TRUE);
 }

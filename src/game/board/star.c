@@ -1,4 +1,7 @@
+#include "game/bowser_mode.h"
+#include "game/board/itemdx.h"
 #include "game/board/star.h"
+#include "game/board/mp3board.h"
 #include "game/audio.h"
 #include "game/data.h"
 #include "game/disp.h"
@@ -53,45 +56,81 @@ typedef struct {
     s8 unk01;
 } ShowNextWork;
 
-static void ExecStar(void);
-static void DestroyStar(void);
-static void GiveStarMain(omObjData *arg0);
-static void UpdateStarAngle(GiveStarWork *arg0, omObjData *arg1);
-static void InitGiveStar(GiveStarWork *arg0, omObjData *arg1);
-static void MoveGiveStar(GiveStarWork *arg0, omObjData *arg1);
-static void ShrinkGiveStar(GiveStarWork *arg0, omObjData *arg1);
-static void StopGiveStar(void);
-static void InitGiveStarEffect(void);
-static void KillGiveStarEffect(void);
-static void ShowNextUpdate(omObjData *arg0);
-static void HideNextHost(s32 arg0);
+static void
+ExecStar(void);
+static void
+DestroyStar(void);
+static void
+GiveStarMain(omObjData* arg0);
+static void
+UpdateStarAngle(GiveStarWork* arg0, omObjData* arg1);
+static void
+InitGiveStar(GiveStarWork* arg0, omObjData* arg1);
+static void
+MoveGiveStar(GiveStarWork* arg0, omObjData* arg1);
+static void
+ShrinkGiveStar(GiveStarWork* arg0, omObjData* arg1);
+static void
+StopGiveStar(void);
+static void
+InitGiveStarEffect(void);
+static void
+KillGiveStarEffect(void);
+static void
+ShowNextUpdate(omObjData* arg0);
+static void
+HideNextHost(s32 arg0);
 
 static Vec starCharPos;
 
 static s16 hostMot[2];
-static omObjData *showNextObj;
+static omObjData* showNextObj;
 static s16 starDoneF;
-static ANIMDATA *starEffAnim;
-static omObjData *giveStarObj;
-static Process *starProc;
+static ANIMDATA* starEffAnim;
+static omObjData* giveStarObj;
+static Process* starProc;
 
 static s16 starParman = -1;
 static s16 hostMdl = -1;
 
-static const s32 starMesTbl1[9] = { MAKE_MESSID(12, 0), MAKE_MESSID(12, 9), MAKE_MESSID(12, 18), MAKE_MESSID(12, 27), MAKE_MESSID(12, 36),
-    MAKE_MESSID(12, 45), MAKE_MESSID(12, 0), MAKE_MESSID(12, 0), MAKE_MESSID(12, 0) };
+/* game/board/mp6hook.h (Super Mario Party boards); the helpers are at the end of the file: Bowser Mode patches calls at
+   fixed distances from BoardStarExec (bowser_mode_board.c), so ExecStar must stay short */
+s32 (*boardStarPriceHook)(void) = NULL;
+uintptr_t (*boardStarMesHook)(s32 line) = NULL;
+s32 (*boardStarAskHook)(s32 player) = NULL;
+static s32
+StarPrice(void);
+static uintptr_t
+StarMes(s32 line);
+static uintptr_t
+StarNextMes(s32 first, s32 line);
+static s32
+StarAsk(s32 player);
+static void
+StarGot(void);
 
-static const s32 starMesTbl2[9][2]
-    = { { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) }, { MAKE_MESSID(21, 35), MAKE_MESSID(21, 41) }, { MAKE_MESSID(21, 36), MAKE_MESSID(21, 42) },
-          { MAKE_MESSID(21, 37), MAKE_MESSID(21, 43) }, { MAKE_MESSID(21, 38), MAKE_MESSID(21, 44) }, { MAKE_MESSID(21, 39), MAKE_MESSID(21, 45) },
-          { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) }, { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) }, { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) } };
+static const s32 starMesTbl1[9] = {
+    MAKE_MESSID(12, 0),
+    MAKE_MESSID(12, 9),
+    MAKE_MESSID(12, 18),
+    MAKE_MESSID(12, 27),
+    MAKE_MESSID(12, 36),
+    MAKE_MESSID(12, 45),
+    MAKE_MESSID(12, 0),
+    MAKE_MESSID(12, 0),
+    MAKE_MESSID(12, 0)
+};
+
+static const s32 starMesTbl2[9][2] = { { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) }, { MAKE_MESSID(21, 35), MAKE_MESSID(21, 41) }, { MAKE_MESSID(21, 36), MAKE_MESSID(21, 42) }, { MAKE_MESSID(21, 37), MAKE_MESSID(21, 43) }, { MAKE_MESSID(21, 38), MAKE_MESSID(21, 44) }, { MAKE_MESSID(21, 39), MAKE_MESSID(21, 45) }, { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) }, { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) }, { MAKE_MESSID(21, 34), MAKE_MESSID(21, 40) } };
 
 s32 boardStarSndTbl[] = { 0x00000120, 0x00000160, 0x000001A0, 0x000001E0, 0x00000220, 0x00000260, 0x000002A0, 0x000002E0 };
 
 static s32 hostMotTbl[9][2] = { { DATA_MAKE_NUM(DATADIR_W01, 33), DATA_MAKE_NUM(DATADIR_BOARD, 157) },
-    { DATA_MAKE_NUM(DATADIR_W02, 7), DATA_MAKE_NUM(DATADIR_BOARD, 158) }, { DATA_MAKE_NUM(DATADIR_W03, 31), DATA_MAKE_NUM(DATADIR_BOARD, 159) },
-    { DATA_MAKE_NUM(DATADIR_W04, 11), DATA_MAKE_NUM(DATADIR_BOARD, 160) }, { DATA_MAKE_NUM(DATADIR_W05, 9), DATA_MAKE_NUM(DATADIR_BOARD, 161) },
-    { DATA_MAKE_NUM(DATADIR_W06, 21), DATA_MAKE_NUM(DATADIR_BOARD, 162) } };
+                                { DATA_MAKE_NUM(DATADIR_W02, 7), DATA_MAKE_NUM(DATADIR_BOARD, 158) },
+                                { DATA_MAKE_NUM(DATADIR_W03, 31), DATA_MAKE_NUM(DATADIR_BOARD, 159) },
+                                { DATA_MAKE_NUM(DATADIR_W04, 11), DATA_MAKE_NUM(DATADIR_BOARD, 160) },
+                                { DATA_MAKE_NUM(DATADIR_W05, 9), DATA_MAKE_NUM(DATADIR_BOARD, 161) },
+                                { DATA_MAKE_NUM(DATADIR_W06, 21), DATA_MAKE_NUM(DATADIR_BOARD, 162) } };
 
 static HU3DPARMANPARAM starEffParam = {
     0x001E,
@@ -105,23 +144,72 @@ static HU3DPARMANPARAM starEffParam = {
     20.0f,
     0.98f,
     0x0002,
-    {
-        0xFF, 0xFF, 0xFF, 0xFF,
-        0xFF, 0xFF, 0x40, 0xFF,
-        0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00
-    },
-    {
-        0xFF, 0x80, 0x80, 0x00,
-        0xFF, 0x40, 0x20, 0x00,
-        0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00
-    }
+    { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x40, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+    { 0xFF, 0x80, 0x80, 0x00, 0xFF, 0x40, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
 };
 
-void BoardStarHostSet(s16 arg0)
+/* v17z407: parts hung under an MP3 board's host, as in the board select (mentDll Mp3SelPartsCreate; MP7 Pokey's
+   body segments): file 109 = count, file, hook0, hook1, pos/rot/scale of the first and of each next */
+typedef struct {
+    s32 count;
+    s32 file;
+    char hook0[16];
+    char hook1[16];
+    float first[9];
+    float next[9];
+} StarHostParts;
+
+static void
+StarHostPartsCreate(s16 host)
+{
+    StarHostParts* parts = HuDataSelHeapReadNum(DATA_MAKE_NUM(DATADIR_W01, 109), HU_MEMNUM_OVL, HEAP_MODEL);
+    s16 prev = host;
+    s16 part;
+    s32 i;
+    s32 cnt, file;
+    float* p;
+
+    if (parts == NULL) {
+        return;
+    }
+    cnt = (s32)PpcLoadBe32(&parts->count);
+    file = (s32)PpcLoadBe32(&parts->file);
+    if (cnt > 0 && cnt <= 8) {
+        parts->hook0[15] = 0;
+        parts->hook1[15] = 0;
+        for (i = 0; i < cnt; i++) {
+            part = BoardModelCreate(DATA_MAKE_NUM(DATADIR_W01, file), NULL, 0);
+            if (part < 0) {
+                break;
+            }
+            Hu3DModelHookSet(BoardModelIDGet(prev), (i == 0) ? parts->hook0 : parts->hook1, BoardModelIDGet(part));
+            p = (i == 0) ? parts->first : parts->next;
+            BoardModelPosSet(part, PpcLoadBeF32(&p[0]), PpcLoadBeF32(&p[1]), PpcLoadBeF32(&p[2]));
+            BoardModelRotSet(part, PpcLoadBeF32(&p[3]), PpcLoadBeF32(&p[4]), PpcLoadBeF32(&p[5]));
+            BoardModelScaleSet(part, PpcLoadBeF32(&p[6]), PpcLoadBeF32(&p[7]), PpcLoadBeF32(&p[8]));
+            prev = part;
+        }
+    }
+    HuMemDirectFree(parts);
+}
+
+void
+BoardStarHostSet(s16 arg0)
 {
     hostMdl = arg0;
+    if (GWBoardCustomIsMP3() && arg0 >= 0 && arg0 != BoardModelHostFitGet()) {
+        /* v17z407: the board select's host gives the Stars (files 29-33 of the board, add_mp3select.py);
+           file 107 = scale, lift, 1.0 when files 29-33 are that host (else Toad stays as he is) */
+        float* fit = HuDataSelHeapReadNum(DATA_MAKE_NUM(DATADIR_W01, 107), HU_MEMNUM_OVL, HEAP_MODEL);
+
+        if (fit != NULL) {
+            if (PpcLoadBeF32(&fit[2]) == 1.0f) {
+                BoardModelHostFitSet(arg0, PpcLoadBeF32(&fit[0]), PpcLoadBeF32(&fit[1]));
+                StarHostPartsCreate(arg0);
+            }
+            HuMemDirectFree(fit);
+        }
+    }
     if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
         return;
     }
@@ -130,12 +218,14 @@ void BoardStarHostSet(s16 arg0)
     }
 }
 
-s16 BoardStarHostMdlGet(void)
+s16
+BoardStarHostMdlGet(void)
 {
     return hostMdl;
 }
 
-void BoardStarExec(s32 arg0, s32 arg1)
+void
+BoardStarExec(s32 arg0, s32 arg1)
 {
     if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
         return;
@@ -151,7 +241,8 @@ void BoardStarExec(s32 arg0, s32 arg1)
     }
 }
 
-static void ExecStar(void)
+static void
+ExecStar(void)
 {
     Vec sp24;
     Vec sp18;
@@ -171,7 +262,7 @@ static void ExecStar(void)
     s32 temp_r27;
     s32 temp_r31;
     s32 var_r22;
-    BoardSpace *var_r23;
+    BoardSpace* var_r23;
 
     temp_r31 = GWSystem.player_curr;
     temp_r27 = GWBoardGet();
@@ -227,15 +318,19 @@ static void ExecStar(void)
     }
     BoardModelMotionShiftSet(temp_r30, 1, 0.0f, 10.0f, HU3D_MOTATTR_LOOP);
     BoardCameraViewSet(3);
+#ifdef TARGET_PC
+    BowserHook_StarCamWait();
+#else
     BoardCameraMotionWait();
+#endif
     if (GWStarsGet(temp_r31) >= 999) {
         temp_r29 = starMesTbl1[temp_r27] + 5;
         BoardWinCreate(0, temp_r29, BoardWinPortraitGetStar());
         BoardWinWait();
         BoardWinKill();
     }
-    else if (BoardPlayerCoinsGet(temp_r31) < 20 && GWSystem.last5_effect != 4) {
-        temp_r29 = starMesTbl1[temp_r27] + 2;
+    else if (BowserHook_StarCoinsGet(temp_r31) < StarPrice() && GWSystem.last5_effect != 4) {
+        temp_r29 = StarMes(2);
         BoardWinCreate(2, temp_r29, BoardWinPortraitGetStar());
         BoardWinWait();
         BoardWinKill();
@@ -245,7 +340,7 @@ static void ExecStar(void)
         while (!BoardStatusStopCheck(0) || !BoardStatusStopCheck(1) || !BoardStatusStopCheck(2) || !BoardStatusStopCheck(3)) {
             HuPrcVSleep();
         }
-        temp_r29 = starMesTbl1[temp_r27];
+        temp_r29 = StarMes(0);
         BoardWinCreate(2, temp_r29, BoardWinPortraitGetStar());
         BoardWinInsertMesSet(BoardPlayerGetCharMess(temp_r31), 0);
         BoardWinWait();
@@ -262,11 +357,18 @@ static void ExecStar(void)
                 BoardWinWait();
                 break;
             }
-            temp_r29 = starMesTbl1[temp_r27] + 1;
+            i = StarAsk(temp_r31);
+            if (i == 0) {
+                goto block_A;
+            }
+            if (i > 0) {
+                goto block_B;
+            }
+            temp_r29 = StarMes(1);
             BoardWinCreateChoice(1, temp_r29, BoardWinPortraitGetStar(), 0);
             BoardWinAttrSet(0x10);
             if (GWPlayer[temp_r31].com) {
-                if (BoardPlayerCoinsGet(temp_r31) >= 20) {
+                if (BowserHook_StarCoinsGet(temp_r31) >= StarPrice()) {
                     BoardComKeySetUp();
                 }
                 else {
@@ -276,8 +378,8 @@ static void ExecStar(void)
             BoardWinWait();
             switch (BoardWinChoiceGet()) {
                 case 0:
-                    if (BoardPlayerCoinsGet(temp_r31) < 20) {
-                        temp_r29 = starMesTbl1[temp_r27] + 2;
+                    if (BowserHook_StarCoinsGet(temp_r31) < StarPrice()) {
+                        temp_r29 = StarMes(2);
                         BoardWinCreate(2, temp_r29, BoardWinPortraitGetStar());
                         BoardWinWait();
                         BoardStatusShowSet(temp_r31, 0);
@@ -309,18 +411,19 @@ static void ExecStar(void)
             }
         }
     block_A:
-        temp_r29 = starMesTbl1[temp_r27] + 3;
+        temp_r29 = StarMes(3);
         BoardWinCreate(2, temp_r29, BoardWinPortraitGetStar());
         BoardWinWait();
         BoardWinKill();
         if (GWSystem.last5_effect != 4) {
-            for (i = 0; i < 20; i++) {
-                BoardPlayerCoinsAdd(temp_r31, -1);
+            for (i = 0; i < StarPrice(); i++) {
+                BowserHook_StarCoinsAdd(temp_r31, -1);
                 HuAudFXPlay(0xE);
                 HuPrcSleep(3);
             }
             HuAudFXPlay(0xF);
         }
+        ItemDxDoubleStarAsk(temp_r31); /* Deluxe: use the Double Star Card here? (55:152) */
         _SetFlag(0x10017);
         BoardModelMotionShiftSet(temp_r30, hostMot[0], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
         HuPrcSleep(30);
@@ -329,6 +432,7 @@ static void ExecStar(void)
         BoardModelPosGet(temp_r30, &sp24);
         sp24.y += 130.0f;
         BoardStarGive(temp_r31, &sp24);
+        StarGot();
         BoardStatusShowSet(temp_r31, 0);
         while (!BoardStatusStopCheck(temp_r31)) {
             HuPrcVSleep();
@@ -364,7 +468,8 @@ block_B:
     HuPrcEnd();
 }
 
-static void DestroyStar(void)
+static void
+DestroyStar(void)
 {
     s32 i;
 
@@ -378,9 +483,10 @@ static void DestroyStar(void)
     starProc = NULL;
 }
 
-static void GiveStarMain(omObjData *arg0)
+static void
+GiveStarMain(omObjData* arg0)
 {
-    GiveStarWork *temp_r30;
+    GiveStarWork* temp_r30;
 
     temp_r30 = OM_GET_WORK_PTR(arg0, GiveStarWork);
     if (temp_r30->unk00_field0 != 0 || BoardIsKill()) {
@@ -417,7 +523,8 @@ static void GiveStarMain(omObjData *arg0)
     }
 }
 
-static void UpdateStarAngle(GiveStarWork *arg0, omObjData *arg1)
+static void
+UpdateStarAngle(GiveStarWork* arg0, omObjData* arg1)
 {
     float var_f31;
 
@@ -433,7 +540,8 @@ static void UpdateStarAngle(GiveStarWork *arg0, omObjData *arg1)
     }
 }
 
-static void InitGiveStar(GiveStarWork *arg0, omObjData *arg1)
+static void
+InitGiveStar(GiveStarWork* arg0, omObjData* arg1)
 {
     Vec sp8;
 
@@ -453,7 +561,8 @@ static void InitGiveStar(GiveStarWork *arg0, omObjData *arg1)
     InitGiveStarEffect();
 }
 
-static void MoveGiveStar(GiveStarWork *arg0, omObjData *arg1)
+static void
+MoveGiveStar(GiveStarWork* arg0, omObjData* arg1)
 {
     Vec sp8;
     float temp_f31;
@@ -481,7 +590,8 @@ static void MoveGiveStar(GiveStarWork *arg0, omObjData *arg1)
     }
 }
 
-static void ShrinkGiveStar(GiveStarWork *arg0, omObjData *arg1)
+static void
+ShrinkGiveStar(GiveStarWork* arg0, omObjData* arg1)
 {
     Vec sp8;
     float var_f30;
@@ -522,9 +632,10 @@ static void ShrinkGiveStar(GiveStarWork *arg0, omObjData *arg1)
     }
 }
 
-static void StopGiveStar(void)
+static void
+StopGiveStar(void)
 {
-    GiveStarWork *temp_r31;
+    GiveStarWork* temp_r31;
 
     if (giveStarObj) {
         temp_r31 = OM_GET_WORK_PTR(giveStarObj, GiveStarWork);
@@ -532,10 +643,11 @@ static void StopGiveStar(void)
     }
 }
 
-static void InitGiveStarEffect(void)
+static void
+InitGiveStarEffect(void)
 {
     s16 temp_r3;
-    void *var_r30;
+    void* var_r30;
 
     var_r30 = HuDataSelHeapReadNum(DATA_MAKE_NUM(DATADIR_EFFECT, 1), MEMORY_DEFAULT_NUM, HEAP_DATA);
     starEffAnim = HuSprAnimRead(var_r30);
@@ -548,7 +660,8 @@ static void InitGiveStarEffect(void)
     HuDataDirClose(DATADIR_EFFECT);
 }
 
-static void KillGiveStarEffect(void)
+static void
+KillGiveStarEffect(void)
 {
     if (starParman != -1) {
         Hu3DParManKill(starParman);
@@ -557,25 +670,28 @@ static void KillGiveStarEffect(void)
     }
 }
 
-static inline void StarInlineFunc00(void)
+static inline void
+StarInlineFunc00(void)
 {
-    GiveStarWork *temp_r28 = OM_GET_WORK_PTR(giveStarObj, GiveStarWork);
+    GiveStarWork* temp_r28 = OM_GET_WORK_PTR(giveStarObj, GiveStarWork);
 
     temp_r28->unk01 = 0;
 }
 
-static inline void StarInlineFunc01(void)
+static inline void
+StarInlineFunc01(void)
 {
-    GiveStarWork *temp_r27 = OM_GET_WORK_PTR(giveStarObj, GiveStarWork);
+    GiveStarWork* temp_r27 = OM_GET_WORK_PTR(giveStarObj, GiveStarWork);
 
     while (temp_r27->unk01 != 4) {
         HuPrcVSleep();
     }
 }
 
-static inline void StarInlineFunc02(void)
+static inline void
+StarInlineFunc02(void)
 {
-    GiveStarWork *temp_r29 = OM_GET_WORK_PTR(giveStarObj, GiveStarWork);
+    GiveStarWork* temp_r29 = OM_GET_WORK_PTR(giveStarObj, GiveStarWork);
 
     temp_r29->unk00_field1 = 1;
     temp_r29->unk04 = 45;
@@ -583,11 +699,12 @@ static inline void StarInlineFunc02(void)
     temp_r29->unk01 = 2;
 }
 
-void BoardStarGive(s32 arg0, Vec *arg1)
+void
+BoardStarGive(s32 arg0, Vec* arg1)
 {
     Vec sp8;
     s32 temp_r25;
-    GiveStarWork *temp_r31;
+    GiveStarWork* temp_r31;
 
     if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
         return;
@@ -626,7 +743,7 @@ void BoardStarGive(s32 arg0, Vec *arg1)
     BoardPlayerVoiceEnableSet(arg0, 7, 0);
     BoardPlayerMotionShiftSet(arg0, 7, 0.0f, 8.0f, HU3D_MOTATTR_NONE);
     HuAudFXPlay(boardStarSndTbl[GWPlayer[arg0].character]);
-    BoardPlayerStarsAdd(arg0, 1);
+    BoardPlayerStarsAdd(arg0, ItemDxDoubleStarTake(arg0) ? 2 : 1); /* Deluxe Double Star Card (#038) */
     HuAudFXPlay(8);
     HuPrcSleep(10);
     if (_CheckFlag(FLAG_ID_MAKE(1, 11))) {
@@ -642,7 +759,8 @@ void BoardStarGive(s32 arg0, Vec *arg1)
     BoardPlayerVoiceEnableSet(arg0, 7, 1);
 }
 
-void BoardStarShowNext(s32 arg0)
+void
+BoardStarShowNext(s32 arg0)
 {
     Mtx spBC;
     Mtx sp8C;
@@ -653,7 +771,7 @@ void BoardStarShowNext(s32 arg0)
     Vec sp2C;
     Vec sp20;
     float temp_f31;
-    WipeState *var_r26;
+    WipeState* var_r26;
     s32 var_r28;
     s32 var_r30;
     s16 var_r27;
@@ -663,7 +781,16 @@ void BoardStarShowNext(s32 arg0)
     if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
         return;
     }
+    if (GWBoardStarHiddenCheck()) {
+        return; /* v17z126: Pyramid Park in the MP7 style has no star to show */
+    }
     _SetFlag(0x1001C);
+    if (Mp3StarShowExec(arg0)) {
+        return; /* MP1 thread 12-20: a Mario Party 1 board's Toad shows the next Star its own way (mp1boards.c) */
+    }
+    if (GWBoardCustomIsMP2()) {
+        OSReport("mp2dbg: BoardStarShowNext enter (arg0=%d)\n", arg0);
+    }
     var_r26 = &wipeData;
     if (var_r26->mode == 0) {
         WipeColorSet(0, 0, 0);
@@ -713,6 +840,12 @@ void BoardStarShowNext(s32 arg0)
     else {
         var_r27 = 0x78;
     }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA) {
+        /* v17z117 Pagoda Peak: the Star is at the summit, so the view climbs to its
+           height (view.c arcs it over the mountain) instead of staying at the player's */
+        BoardModelPosGet(BoardStarHostMdlGet(), &sp50);
+        var_r27 = 0xF0;
+    }
     BoardViewMoveStart(&sp38, &sp50, var_r27);
     showNextObj->trans.x = 68.0f;
     showNextObj->trans.y = HU_DISP_HEIGHT - 50;
@@ -738,12 +871,7 @@ void BoardStarShowNext(s32 arg0)
     while (WipeStatGet() != 0) {
         HuPrcVSleep();
     }
-    if (var_r28 == 0) {
-        var_r30 = starMesTbl1[GWBoardGet()] + 6;
-    }
-    else {
-        var_r30 = starMesTbl2[GWBoardGet()][0];
-    }
+    var_r30 = StarNextMes(var_r28, 0);
     BoardWinCreate(3, var_r30, -1);
     BoardWinPause();
     BoardViewMoveEnd();
@@ -753,12 +881,7 @@ void BoardStarShowNext(s32 arg0)
     HuPrcSleep(30);
     BoardWinKill();
     HuPrcSleep(3);
-    if (var_r28 == 0) {
-        var_r30 = starMesTbl1[GWBoardGet()] + 7;
-    }
-    else {
-        var_r30 = starMesTbl2[GWBoardGet()][1];
-    }
+    var_r30 = StarNextMes(var_r28, 1);
     BoardWinCreate(3, var_r30, -1);
     BoardWinWait();
     BoardWinKill();
@@ -790,12 +913,16 @@ void BoardStarShowNext(s32 arg0)
     if (!_CheckFlag(FLAG_ID_MAKE(1, 23))) {
         BoardMusStartBoard();
     }
+    if (GWBoardCustomIsMP2()) {
+        OSReport("mp2dbg: BoardStarShowNext exit (star_pos=%d)\n", GWSystem.star_pos);
+    }
     _ClearFlag(FLAG_ID_MAKE(1, 28));
 }
 
-static void ShowNextUpdate(omObjData *arg0)
+static void
+ShowNextUpdate(omObjData* arg0)
 {
-    ShowNextWork *temp_r30 = OM_GET_WORK_PTR(arg0, ShowNextWork);
+    ShowNextWork* temp_r30 = OM_GET_WORK_PTR(arg0, ShowNextWork);
     Vec sp8;
 
     if (temp_r30->unk00_field0 != 0 || BoardIsKill()) {
@@ -816,16 +943,80 @@ static void ShowNextUpdate(omObjData *arg0)
             sp8.z = arg0->scale.z;
             BoardModelLayerSet(BoardStarHostMdlGet(), 0);
             BoardModelRotSet(BoardStarHostMdlGet(), 0.0f, 0.0f, 0.0f);
-            BoardModelScaleSet(BoardStarHostMdlGet(), 1.0f, 1.0f, 1.0f);
+            {
+                float s = GWBoardCustomIsMP2() ? 0.6f : 1.0f; /* Mp2ToadCreate uses 1.2 * MP2_MDL_SCALE = 0.6 */
+                BoardModelScaleSet(BoardStarHostMdlGet(), s, s, s);
+            }
             temp_r30->unk00_field0 = 1;
             break;
     }
     BoardModelPosSetV(BoardStarHostMdlGet(), &sp8);
 }
 
-static void HideNextHost(s32 arg0)
+static void
+HideNextHost(s32 arg0)
 {
-    ShowNextWork *temp_r31 = OM_GET_WORK_PTR(showNextObj, ShowNextWork);
+    ShowNextWork* temp_r31 = OM_GET_WORK_PTR(showNextObj, ShowNextWork);
 
     temp_r31->unk01 = arg0;
+}
+
+/* ---- Super Mario Party boards (mp6hook.h); no hook = Mario Party 4 as it is ---- */
+static s32
+StarPrice(void)
+{
+    return boardStarPriceHook ? boardStarPriceHook() : 20;
+}
+
+static uintptr_t
+StarMes(s32 line)
+{
+    uintptr_t mes = boardStarMesHook ? boardStarMesHook(line) : 0;
+
+    return mes ? mes : (u32)(starMesTbl1[GWBoardGet()] + line);
+}
+
+/* line 0 as the view sets off to the Star, 1 when it is there; first = the game's first Star */
+static uintptr_t
+StarNextMes(s32 first, s32 line)
+{
+    uintptr_t mes = boardStarMesHook ? boardStarMesHook((first && line == 0) ? 10 : 6 + line) : 0;
+
+    if (mes) {
+        return mes;
+    }
+    return first ? starMesTbl2[GWBoardGet()][line] : starMesTbl1[GWBoardGet()] + 6 + line;
+}
+
+/* the board's own question: -1 = it has none, 0 = sold, else no */
+static s32
+StarAsk(s32 player)
+{
+    s32 no;
+
+    if (boardStarAskHook == NULL) {
+        return -1;
+    }
+    no = boardStarAskHook(player);
+    if (no == 0) {
+        return 0;
+    }
+    BoardStatusShowSet(player, 0);
+    while (!BoardStatusStopCheck(player)) {
+        HuPrcVSleep();
+    }
+    BoardStatusShowSetAll(1);
+    return 1;
+}
+
+static void
+StarGot(void)
+{
+    uintptr_t mes = boardStarMesHook ? boardStarMesHook(9) : 0;
+
+    if (mes) {
+        BoardWinCreate(2, mes, BoardWinPortraitGetStar());
+        BoardWinWait();
+        BoardWinKill();
+    }
 }

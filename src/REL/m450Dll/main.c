@@ -18,11 +18,13 @@
 
 #include "game/gamework.h"
 #include "game/gamework_data.h"
+#include "game/bowser_mode.h"
 
 #include "game/mapspace.h"
 #include "game/pad.h"
 #include "game/printfunc.h"
 
+#include "game/hsfload.h"
 #include "game/hu3d.h"
 
 #include "game/esprite.h"
@@ -801,6 +803,64 @@ float lbl_1_bss_128;
 float lbl_1_bss_124;
 s32 lbl_1_bss_120;
 s32 lbl_1_bss_11C;
+
+static s32 relayActive;
+static s32 relayIndex;
+static s16 relayPads[4];
+static s32 relayPhase;
+
+/* v17z114/v17z115 (Kyle: "the final battle does not switch through players
+ * like a relay race and bowser controls the heroes" and "the hero should
+ * switch too, like Dungeon Duos"). Each leg of the gauntlet is run by its
+ * own hero, model and controller both (M450RelaySwap). A leg whose hero is
+ * a computer (m450 has no computer runner) or sits on Bowser's port passes
+ * to the next human hero, so Bowser's controller never drives a hero. */
+static s32 RelayPlayer(s32 idx)
+{
+    s32 i, bowserPort = BowserModePadPort();
+
+    for (i = 0; i < 4; i++) {
+        s32 p = (idx + i) & 3;
+        if (!GWPlayerCfg[p].iscom && relayPads[p] != bowserPort) {
+            return p;
+        }
+    }
+    return idx & 3;
+}
+
+/* v17z210 (Kyle: "add this version to the minigame selection screen so I can test it without
+ * playing a full Bowser Mode game"): Final Battle started from Mini-Game Mode's Free Play runs
+ * as the relay too, with the four players picked there. */
+static s32 M450FreePlayRelay(void)
+{
+    OMOVLHIS *prev;
+
+    if (BowserModeIsActive()) {
+        return 0;
+    }
+    prev = omOvlHisGet(1);
+    return prev != NULL && prev->ovl == DLL_mgmodedll;
+}
+
+/* v17z210: route recorder for the coming computer runner. While a human runs a leg, the
+ * Dolphin log gets "m450rec stage frame x y z stickX stickY buttons" every 10 frames and on
+ * every button press, so the runner can follow a real run of each stage. */
+static s32 m450RecStage = -1;
+static s32 m450RecFrame;
+
+static void M450RecFrame(WorkPlayerOld *w, s32 stage)
+{
+    if (stage != m450RecStage) {
+        m450RecStage = stage;
+        m450RecFrame = 0;
+        OSReport("m450rec start stage %d runner %d char %d\n", stage, lbl_1_bss_120, GWPlayerCfg[lbl_1_bss_120].character);
+    }
+    if ((m450RecFrame % 10) == 0 || w->unk_28 != 0) {
+        OSReport("m450rec %d %d %d %d %d %d %d %04x %04x\n", stage, m450RecFrame, (s32)w->unk_6C.x, (s32)w->unk_6C.y,
+            (s32)w->unk_6C.z, (s32)w->unk_20, (s32)w->unk_24, (u32)w->unk_2C & 0xFFFF, (u32)w->unk_28 & 0xFFFF);
+    }
+    m450RecFrame++;
+}
 s32 lbl_1_bss_118;
 s32 lbl_1_bss_114;
 s32 lbl_1_bss_110;
@@ -921,7 +981,75 @@ void fn_1_2C00(PlayerOldFind find, float yDist)
     lbl_1_bss_1A8 = yDist;
 }
 
-void fn_1_2C1C(WorkPlayerOld *player, omObjData *obj, s32 arg2, s32 arg3, s32 *arg4, s32 arg5, Vec *pos, float arg7)
+/* v17z115 (Kyle: "bowser should be able to control the koopa kids and
+ * bowser when they are in the arena"). With a synced controller on Bowser's
+ * side, it drives the arena enemies; without one the game plays them as
+ * before. Koopa Kids (stage 2): stick moves the Kid you hold, A or B attacks
+ * (hammer Kid: hammer throw; the other Kid: Bob-omb onto the nearest panel
+ * ahead), L, R or Z swaps Kids, the other Kid keeps its own moves. Clown
+ * Car (stage 4): stick moves the car, A or B throws once the throw is
+ * ready. Bowser (last stage): stick walks, A charges, B fire breath, X or Y
+ * throws a Bob-omb ahead; each attack ends in the same rest the game uses. */
+static s32 m450BowserCtl;
+static s32 m450KidCtl;
+
+static void M450BowserPadFrame(void)
+{
+    m450BowserCtl = 0;
+    if (!relayActive || lbl_1_bss_10 != 0) {
+        return; /* a speech reads Bowser's controller itself (fn_1_7C14) */
+    }
+    BowserModePadUpdate();
+    m450BowserCtl = BowserModePadSynced();
+    if (m450BowserCtl && (bowserPadBtnDown & (PAD_TRIGGER_L | PAD_TRIGGER_R | PAD_TRIGGER_Z))) {
+        m450KidCtl ^= 1;
+    }
+}
+
+/* Bowser's stick as a hero's stick, turned like the hero's on stages 2-4 */
+static void M450BowserStick(WorkPlayerOld *player)
+{
+    s32 x = bowserPadStkX;
+    s32 y = bowserPadStkY;
+
+    if (bowserPadBtn & PAD_BUTTON_LEFT) {
+        x = -72;
+    }
+    if (bowserPadBtn & PAD_BUTTON_RIGHT) {
+        x = 72;
+    }
+    if (bowserPadBtn & PAD_BUTTON_UP) {
+        y = 72;
+    }
+    if (bowserPadBtn & PAD_BUTTON_DOWN) {
+        y = -72;
+    }
+    if ((lbl_1_bss_118 >= 2) && (lbl_1_bss_118 <= 4)) {
+        player->unk_20 = y;
+        player->unk_24 = -x;
+    }
+    else {
+        player->unk_20 = x;
+        player->unk_24 = y;
+    }
+}
+
+/* a point dist ahead of pos along dir, kept inside the last stage's ring */
+static void M450Aim(Vec *pos, float dir, float dist, Vec *out)
+{
+    float r;
+
+    out->x = pos->x + (dist * sind(dir));
+    out->y = pos->y;
+    out->z = pos->z + (dist * cosd(dir));
+    r = sqrtf((out->x * out->x) + (out->z * out->z));
+    if (r > 650.0f) {
+        out->x *= 650.0f / r;
+        out->z *= 650.0f / r;
+    }
+}
+
+void fn_1_2C1C(WorkPlayerOld *player, OMOBJ *obj, s32 arg2, s32 arg3, s32 *arg4, s32 arg5, Vec *pos, float arg7)
 {
     player->unk_00 = obj;
     player->unk_18 = arg2;
@@ -2180,11 +2308,32 @@ void fn_1_7B90(s32 arg0, u32 arg1)
     HuWinMesSet(arg0, arg1);
 }
 
+/* v17z91 (Kyle: "the final battle cannot proceed as Bowser can't skip text
+ * and cpu doesn't do it"). The boss's speeches wait for A from the fighting
+ * hero's controller only. A computer hero has no controller to press, and
+ * Bowser's own controller was never asked. In Bowser Mode any controller
+ * closes a speech now, Bowser's too, and a speech nobody closes goes on by
+ * itself after M450_TEXT_FRAMES. */
+#define M450_TEXT_FRAMES (4 * REFRESH_RATE)
+
 void fn_1_7C14(s32 arg0, s32 arg1)
 {
     HuWinComKeyReset();
     if (arg1 > 0) {
         HuPrcSleep(arg1);
+    }
+    else if (relayActive) {
+        s32 t = 0;
+
+        winData[arg0].active_pad = 0xF;
+        while (winData[arg0].stat != 0) {
+            BowserModePadUpdate();
+            if (++t >= M450_TEXT_FRAMES || (bowserPadBtnDown & PAD_BUTTON_A)) {
+                HuWinComKeySet(PAD_BUTTON_A, PAD_BUTTON_A, PAD_BUTTON_A, PAD_BUTTON_A);
+                t = 0;
+            }
+            HuPrcVSleep();
+        }
     }
     else {
         winData[arg0].active_pad = 1 << lbl_1_bss_C;
@@ -2945,7 +3094,8 @@ void fn_1_AD58(omObjData *object)
             VECSubtract(&((UnkM450Struct5 *)lbl_1_bss_138->data)->unk_00.unk_6C, &var_r31->unk_00.unk_6C, &spF0);
             var_r31->unk_00.unk_9C = fn_1_1E20(var_r31->unk_00.unk_9C, atan2d(spF0.x, spF0.z), 0.4f);
             var_r31->unk_100 -= 1.0f;
-            if (0.0f > var_r31->unk_100) {
+            /* v17z115: Bowser's controller throws when the throw is ready */
+            if ((0.0f > var_r31->unk_100) && (!m450BowserCtl || (bowserPadBtnDown & (PAD_BUTTON_A | PAD_BUTTON_B)))) {
                 var_r31->unk_150 = 0xBC2;
                 var_r31->unk_154 |= 0x10;
                 fn_1_AAB0(var_r31, var_r31->unk_C8, 0);
@@ -2953,6 +3103,27 @@ void fn_1_AD58(omObjData *object)
                 Hu3DModelAttrReset(object->model[0], HU3D_MOTATTR_LOOP);
                 Hu3DMotionShiftSet(object->model[0], object->motion[10], 0.0f, 8.0f, 0);
             }
+            if (m450BowserCtl) {
+                /* v17z115: the stick moves the car inside the box its own loop covers */
+                M450BowserStick(&var_r31->unk_00);
+                var_r31->unk_00.unk_6C.x += 0.12f * var_r31->unk_00.unk_20;
+                var_r31->unk_00.unk_6C.z -= 0.12f * var_r31->unk_00.unk_24;
+                var_r31->unk_00.unk_20 = 0;
+                var_r31->unk_00.unk_24 = 0;
+                if (var_r31->unk_00.unk_6C.x > var_r31->unk_D4.x) {
+                    var_r31->unk_00.unk_6C.x = var_r31->unk_D4.x;
+                }
+                if (var_r31->unk_00.unk_6C.x < var_r31->unk_D4.x - 400.0f) {
+                    var_r31->unk_00.unk_6C.x = var_r31->unk_D4.x - 400.0f;
+                }
+                if (var_r31->unk_00.unk_6C.z > var_r31->unk_D4.z + 800.0f) {
+                    var_r31->unk_00.unk_6C.z = var_r31->unk_D4.z + 800.0f;
+                }
+                if (var_r31->unk_00.unk_6C.z < var_r31->unk_D4.z - 800.0f) {
+                    var_r31->unk_00.unk_6C.z = var_r31->unk_D4.z - 800.0f;
+                }
+            }
+            else {
             var_r31->unk_EC += 0.5f;
             if (360.0f <= var_r31->unk_EC) {
                 var_r31->unk_EC -= 360.0f;
@@ -2960,6 +3131,7 @@ void fn_1_AD58(omObjData *object)
             var_r31->unk_00.unk_6C.x
                 = var_r31->unk_D4.x - (400.0 * (1.0 - (0.0 > cosd(var_r31->unk_EC) ? -cosd(var_r31->unk_EC) : cosd(var_r31->unk_EC))));
             var_r31->unk_00.unk_6C.z = var_r31->unk_D4.z + (800.0 * sind(var_r31->unk_EC));
+            }
             if ((var_r31->unk_150 == 0xBC1) && (lbl_1_bss_1A4->work[0] >= 0x40E)) {
                 var_r31->unk_150 = 0xBC3;
                 var_r31->unk_D4 = var_r31->unk_00.unk_6C;
@@ -3031,9 +3203,39 @@ void fn_1_AD58(omObjData *object)
             break;
         case 0xBC7:
             var_r31->unk_00.unk_B8 = fn_1_AB88(var_r31);
-            fn_1_19A10(&var_r31->unk_00, &spE4);
+            if (m450BowserCtl) {
+                M450BowserStick(&var_r31->unk_00);
+            }
+            else {
+                fn_1_19A10(&var_r31->unk_00, &spE4);
+            }
             fn_1_40C0(&var_r31->unk_00);
             var_r31->unk_E0 += 1.0f;
+            if (m450BowserCtl) {
+                /* v17z115: Bowser's controller picks the attack (after half a second on his feet) */
+                s32 pick = 0;
+
+                if (30.0f < var_r31->unk_E0) {
+                    if (bowserPadBtnDown & PAD_BUTTON_A) {
+                        pick = 0xBC9;
+                    }
+                    else if (bowserPadBtnDown & PAD_BUTTON_B) {
+                        pick = (lbl_1_data_A0C[1].unk_14 <= 2) ? 0xBCB : 0xBCA;
+                    }
+                    else if (bowserPadBtnDown & (PAD_BUTTON_X | PAD_BUTTON_Y)) {
+                        pick = 0xBCC;
+                    }
+                }
+                if (pick != 0) {
+                    M450Aim(&var_r31->unk_00.unk_6C, var_r31->unk_00.unk_9C, (pick == 0xBC9) ? 1300.0f : 700.0f, &var_r31->unk_114);
+                    var_r31->unk_150 = pick;
+                    var_r31->unk_154 &= ~0x70;
+                    var_r31->unk_E0 = 0.0f;
+                    var_r31->unk_00.unk_3C |= 0x20;
+                    fn_1_4ED8(&var_r31->unk_00, 0);
+                }
+                break;
+            }
             spC8 = (REFRESH_RATE * (3.0f + lbl_1_data_A0C[1].unk_14));
             if (spC8 < var_r31->unk_E0) {
                 var_r31->unk_150++;
@@ -3137,7 +3339,12 @@ void fn_1_AD58(omObjData *object)
             else {
                 var_r20 = 1;
                 var_r31->unk_00.unk_B8 = 0.25f;
-                fn_1_19A10(&var_r31->unk_00, &spE4);
+                if (m450BowserCtl) {
+                    M450BowserStick(&var_r31->unk_00); /* v17z115: Bowser walks the flame himself */
+                }
+                else {
+                    fn_1_19A10(&var_r31->unk_00, &spE4);
+                }
                 fn_1_40C0(&var_r31->unk_00);
                 var_r31->unk_E0 += 1.0f;
                 if (3 * REFRESH_RATE < var_r31->unk_E0) {
@@ -3165,8 +3372,8 @@ void fn_1_AD58(omObjData *object)
                 var_r31->unk_150 = 0xBC6;
                 var_r31->unk_E0 = 0.0f;
                 var_r31->unk_154 |= 0x20;
-                Hu3DMotionShiftSet(object->model[0], object->motion[0], 0.0f, 8.0f, 0x40000001);
-                if (((var_r31->unk_154 & 0x40) == 0) && (lbl_1_data_A0C[1].unk_14 <= 2)) {
+                Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[0], 0.0f, 8.0f, 0x40000001);
+                if (!m450BowserCtl && ((var_r31->unk_154 & 0x40) == 0) && (lbl_1_data_A0C[1].unk_14 <= 2)) {
                     var_r31->unk_150 = 0xBCD;
                     var_r31->unk_154 |= 0x40;
                 }
@@ -3535,7 +3742,33 @@ void fn_1_EB6C(UnkM450Struct3 *arg0, omObjData *arg1)
     fn_1_E0E8(arg1->work[0], 0x3F);
 }
 
-void fn_1_ED4C(omObjData *object)
+/* v17z115: the Bob-omb Kid's throw lands on the panel nearest a point ahead */
+static void M450KidAim(UnkM450Struct3 *arg0)
+{
+    UnkData1380Struct *spots = &lbl_1_data_1380;
+    Vec aim;
+    float best = -1.0f;
+    float d;
+    s32 i;
+
+    aim.x = arg0->unk_00.unk_6C.x + (500.0f * sind(arg0->unk_00.unk_9C));
+    aim.z = arg0->unk_00.unk_6C.z + (500.0f * cosd(arg0->unk_00.unk_9C));
+    for (i = 0; i < spots->unk_08; i++) {
+        if (spots->unk_24[i] < 0) {
+            continue;
+        }
+        d = ((spots->unk_30[i].x - aim.x) * (spots->unk_30[i].x - aim.x)) + ((spots->unk_30[i].z - aim.z) * (spots->unk_30[i].z - aim.z));
+        if ((best < 0.0f) || (d < best)) {
+            best = d;
+            arg0->unk_F8 = spots->unk_24[i];
+        }
+    }
+    arg0->unk_120.x = 0.0f;
+    arg0->unk_120.y = 0.0f;
+    arg0->unk_120.z = 0.0f;
+}
+
+void fn_1_ED4C(OMOBJ *object)
 {
     Vec spEC;
     float spDC;
@@ -3686,6 +3919,27 @@ void fn_1_ED4C(omObjData *object)
                     Hu3DMotionShiftSet(object->model[0], object->motion[3], 0.0f, 8.0f, 0);
                 }
             }
+            if ((var_r31->unk_150 == 0xFAB) && m450BowserCtl && (object->work[0] == m450KidCtl) && (lbl_1_bss_1A4->work[0] < 0x3FC)) {
+                /* v17z115: this Kid is on Bowser's controller */
+                var_r31->unk_154 |= 4; /* the other Kid never waits for this one */
+                var_r31->unk_100 -= 1.0f;
+                if ((var_r31->unk_154 & 0x80) == 0) {
+                    M450BowserStick(&var_r31->unk_00);
+                    if ((bowserPadBtnDown & (PAD_BUTTON_A | PAD_BUTTON_B)) && (0.0f > var_r31->unk_100)) {
+                        var_r31->unk_150 = 0xFAC;
+                        var_r31->unk_100 = 90.0f;
+                        fn_1_E478(var_r31, object);
+                        if (object->work[0] != 0) {
+                            M450KidAim(var_r31);
+                        }
+                        var_r31->unk_154 |= 0x10;
+                        Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[5], 0.0f, 8.0f, 0);
+                        break;
+                    }
+                }
+                fn_1_40C0(&var_r31->unk_00);
+                break;
+            }
             var_r31->unk_154 &= ~4;
             var_r31->unk_100 -= 1.0f;
             if ((var_r18->unk_154 & 4) && (0.0f > var_r31->unk_100)) {
@@ -3714,6 +3968,37 @@ void fn_1_ED4C(omObjData *object)
             break;
         case 0xFAC:
             var_r31->unk_154 &= ~0x84;
+            if (m450BowserCtl && (object->work[0] == m450KidCtl) && (var_r31->unk_154 & 0x10) && (lbl_1_bss_1A4->work[0] < 0x3FC)) {
+                /* v17z115: Bowser's attack, in place, aimed where the Kid faces */
+                var_r31->unk_154 |= 4;
+                var_r31->unk_100 -= 1.0f;
+                if ((var_r31->unk_154 & 0x20) == 0) {
+                    if (object->work[0] == 0) {
+                        if ((Hu3DMotionShiftIDGet(object->mdlId[0]) < 0) && (20.0f < Hu3DMotionTimeGet(object->mdlId[0]))) {
+                            var_r31->unk_154 |= 0x20;
+                            spEC = var_r31->unk_00.unk_6C;
+                            spEC.x += (200.0 * sind(var_r31->unk_00.unk_9C));
+                            spEC.y += 100.0f;
+                            spEC.z += (200.0 * cosd(var_r31->unk_00.unk_9C));
+                            fn_1_17360(&spEC, var_r31->unk_00.unk_9C);
+                        }
+                    }
+                    else if ((Hu3DMotionShiftIDGet(object->mdlId[0]) < 0) && (Hu3DMotionEndCheck(object->mdlId[0]) != 0)) {
+                        var_r31->unk_154 |= 0x20;
+                        fn_1_16BC4(&var_r31->unk_00.unk_6C, &var_r31->unk_120, var_r31->unk_F8);
+                    }
+                }
+                if ((((var_r31->unk_154 & 0x20) != 0) && (Hu3DMotionShiftIDGet(object->mdlId[0]) < 0)
+                        && ((Hu3DMotionEndCheck(object->mdlId[0]) != 0) || (0.0f > var_r31->unk_100)))
+                    || (-120.0f > var_r31->unk_100)) {
+                    var_r31->unk_150 = 0xFAB;
+                    var_r31->unk_154 &= ~0x30;
+                    var_r31->unk_100 = 40.0f; /* a short rest before the next attack */
+                    Hu3DMotionShiftSet(object->mdlId[0], object->mtnId[10], 0.0f, 8.0f, 0x40000001);
+                }
+                fn_1_40C0(&var_r31->unk_00);
+                break;
+            }
             var_r31->unk_100 -= 1.0f;
             if (0.0f > var_r31->unk_100) {
                 var_r31->unk_FC++;
@@ -5061,7 +5346,31 @@ void fn_1_15BAC(Vec *arg0, Vec *arg1, float arg8, s32 arg2, float *arg3, float *
     }
 }
 
-void fn_1_160AC(UnkM450Struct5 *arg0, omObjData *object, Vec *arg2)
+static HSFOBJECT *M450FindObjQuiet(s16 mdlId, char *objName)
+{
+    char targetName[0x100];
+    HSFDATA *hsf;
+    HSFOBJECT *obj;
+    s16 i;
+
+    if (mdlId < 0 || mdlId >= HU3D_MODEL_MAX || objName == NULL || objName[0] == '\0') {
+        return NULL;
+    }
+    hsf = Hu3DData[mdlId].hsf;
+    if (hsf == NULL) {
+        return NULL;
+    }
+    strcpy(targetName, MakeObjectName(objName));
+    obj = hsf->object;
+    for (i = 0; i < hsf->objectNum; i++, obj++) {
+        if (strcmp(targetName, obj->name) == 0) {
+            return obj;
+        }
+    }
+    return NULL;
+}
+
+void fn_1_160AC(UnkM450Struct5 *arg0, OMOBJ *object, Vec *arg2)
 {
     float spC;
     float sp8;
@@ -5078,19 +5387,25 @@ void fn_1_160AC(UnkM450Struct5 *arg0, omObjData *object, Vec *arg2)
     }
     arg0->unk_C8 = fn_1_15B48(10, arg0->unk_C8, spC);
     arg0->unk_CC = fn_1_15B48(10, arg0->unk_CC, sp8);
-    Hu3DMotionForceSet(object->model[0], var_r30->unk_00, var_r30->unk_04, arg0->unk_C8);
-    Hu3DMotionForceSet(object->model[0], var_r30->unk_00, 0x200, var_r30->unk_0C - arg0->unk_CC);
+    if (M450FindObjQuiet(object->mdlId[0], var_r30->unk_00) != NULL) {
+        Hu3DMotionForceSet(object->mdlId[0], var_r30->unk_00, var_r30->unk_04, arg0->unk_C8);
+        Hu3DMotionForceSet(object->mdlId[0], var_r30->unk_00, 0x200, var_r30->unk_0C - arg0->unk_CC);
+    }
 }
 
 void fn_1_16280(UnkM450Struct5 *arg0, omObjData *object)
 {
     UnkData5CCStruct *var_r31;
+    HSFOBJECT *obj;
 
     if (arg0->unk_FC & 0x8000) {
         arg0->unk_FC &= ~0x8000;
         var_r31 = &lbl_1_data_5CC[arg0->unk_11C];
-        Hu3DMotionNoMotReset(object->model[0], var_r31->unk_00, var_r31->unk_04);
-        Hu3DMotionNoMotReset(object->model[0], var_r31->unk_00, 0x200);
+        obj = M450FindObjQuiet(object->mdlId[0], var_r31->unk_00);
+        if (obj != NULL && obj->constData != NULL) {
+            Hu3DMotionNoMotReset(object->mdlId[0], var_r31->unk_00, var_r31->unk_04);
+            Hu3DMotionNoMotReset(object->mdlId[0], var_r31->unk_00, 0x200);
+        }
     }
 }
 
@@ -6645,6 +6960,9 @@ void fn_1_1E150(omObjData *var_r29)
                 }
             }
         }
+        if (relayActive) {
+            var_r31->unk_120 = GWPlayerCfg[lbl_1_bss_120].pad_idx;
+        }
         var_r31->unk_00.unk_20 = HuPadStkX[var_r31->unk_120];
         var_r31->unk_00.unk_24 = HuPadStkY[var_r31->unk_120];
         var_r31->unk_00.unk_28 = HuPadBtnDown[var_r31->unk_120];
@@ -6654,6 +6972,9 @@ void fn_1_1E150(omObjData *var_r29)
         if ((lbl_1_bss_118 >= 2) && (lbl_1_bss_118 <= 4)) {
             var_r31->unk_00.unk_20 = HuPadStkY[var_r31->unk_120];
             var_r31->unk_00.unk_24 = -HuPadStkX[var_r31->unk_120];
+        }
+        if (relayActive) {
+            M450RecFrame(&var_r31->unk_00, lbl_1_bss_118);
         }
         fn_1_40C0(&var_r31->unk_00);
     }
@@ -7201,7 +7522,83 @@ void fn_1_23CA0(omObjData *arg0, float arg8, float arg9)
     }
 }
 
-void fn_1_24620(omObjData *var_r31)
+/* v17z115: the next leg's hero takes over the runner: his own model,
+ * moves, controller and face on the hit counter, picking up the pose and
+ * the spot where the last hero stopped */
+static void M450RelaySwap(s32 player)
+{
+    OMOBJ *obj = lbl_1_bss_138;
+    UnkM450Struct5 *w = obj->data;
+    s32 oldChar = w->unk_11C;
+    s32 newChar = GWPlayerCfg[player].character;
+    s16 oldMdl = obj->mdlId[0];
+    s16 newMdl;
+    s16 curMot = Hu3DMotionIDGet(oldMdl);
+    float motTime = Hu3DMotionTimeGet(oldMdl);
+    u32 oldAttr = Hu3DData[oldMdl].attr;
+    u32 oldMotAttr = Hu3DData[oldMdl].motAttr;
+    s32 motIdx = 0;
+    s32 i;
+    UnkDataA0CStruct *hud = &lbl_1_data_A0C[0];
+
+    lbl_1_bss_120 = player;
+    w->unk_120 = GWPlayerCfg[player].pad_idx;
+    w->unk_00.unk_18 = player;
+    if ((newChar == oldChar) || (newChar < 0) || (newChar > 7)) {
+        return;
+    }
+    for (i = 0; i < 0x17; i++) {
+        if (obj->mtnId[i] == curMot) {
+            motIdx = i;
+            break;
+        }
+    }
+    CharModelKill(lbl_1_data_0[oldChar]);
+    w->unk_11C = newChar;
+    w->unk_00.unk_1C = newChar;
+    w->unk_00.unk_BC = lbl_1_data_30[newChar];
+    w->unk_00.unk_C0 = lbl_1_data_58[newChar];
+    newMdl = CharModelCreate(lbl_1_data_0[newChar], 2);
+    obj->mdlId[0] = newMdl;
+    CharModelStepFxSet(lbl_1_data_0[newChar], 0);
+    for (i = 0; i < 0x17; i++) {
+        obj->mtnId[i] = CharMotionCreate(lbl_1_data_0[newChar], lbl_1_data_64C[newChar][i]);
+        CharMotionSet(lbl_1_data_0[newChar], obj->mtnId[i]);
+    }
+    Hu3DModelLayerSet(newMdl, 2);
+    Hu3DMotionSet(newMdl, obj->mtnId[motIdx]);
+    if (motTime < Hu3DMotionMaxTimeGet(newMdl)) {
+        Hu3DMotionTimeSet(newMdl, motTime);
+    }
+    Hu3DData[newMdl].motAttr = oldMotAttr;
+    if (w->unk_118 > 0x7D0) {
+        Hu3DModelShadowSet(newMdl);
+        if ((oldAttr & HU3D_ATTR_SHADOW) == 0) {
+            Hu3DModelShadowDispOff(newMdl);
+        }
+    }
+    if (oldAttr & HU3D_ATTR_DISPOFF) {
+        Hu3DModelAttrSet(newMdl, HU3D_ATTR_DISPOFF);
+    }
+    CharModelLayerSetAll2(6);
+    CharMotionDataClose(lbl_1_data_0[newChar]);
+    omSetTra(obj, w->unk_00.unk_6C.x, w->unk_00.unk_6C.y, w->unk_00.unk_6C.z);
+    omSetRot(obj, 0.0f, w->unk_00.unk_9C, 0.0f);
+    /* the hit counter shows the runner's face (fn_1_12234 made it) */
+    if (hud->unk_18 != NULL) {
+        espKill(hud->unk_18[2]);
+        hud->unk_0C = lbl_1_data_9EC[newChar];
+        hud->unk_18[2] = espEntry(hud->unk_0C, 0, 0);
+        espDrawNoSet(hud->unk_18[2], 0);
+        espDispOff(hud->unk_18[2]);
+        espAttrSet(hud->unk_18[2], HUSPR_ATTR_NOANIM);
+        espBankSet(hud->unk_18[2], 0);
+        espPriSet(hud->unk_18[2], 0x80);
+        espPosSet(hud->unk_18[2], 0x30 - 2, 83.0f);
+    }
+}
+
+void fn_1_24620(OMOBJ *var_r31)
 {
     Vec sp280;
     s32 sp120;
@@ -7216,6 +7613,7 @@ void fn_1_24620(omObjData *var_r31)
         var_r31->func = fn_1_298EC;
     }
     lbl_1_bss_308++;
+    M450BowserPadFrame(); /* v17z115 */
     switch (var_r31->work[0]) {
         case 0x3E8:
             if (lbl_1_bss_2FE < 0) {
@@ -7296,6 +7694,31 @@ void fn_1_24620(omObjData *var_r31)
         case 0x40A:
         case 0x413:
             if (lbl_1_bss_10 == 0) {
+                if (relayActive && var_r31->work[0] != 0x3EE) {
+                    relayPhase++;
+                    /* v17z210 (Kyle: "one character did the text boxes, then it switched at
+                     * START"): stage 1 is phase 1, so stages 1-4 go to players 1-4 in order and
+                     * the hero of the opening speeches runs stage 1. Before, stage 1 went to
+                     * player 2 and player 1 only ever talked. */
+                    if (relayPhase <= 4) {
+                        relayIndex = relayPhase - 1;
+                    } else {
+                        s32 bestHero = 0;
+                        s32 bestStars = GWStarsGet(0);
+                        s32 bestCoins = GWPlayer[0].coins;
+                        s32 ri;
+                        for (ri = 1; ri < 4; ri++) {
+                            s32 st = GWStarsGet(ri);
+                            if (st > bestStars || (st == bestStars && GWPlayer[ri].coins > bestCoins)) {
+                                bestStars = st;
+                                bestCoins = GWPlayer[ri].coins;
+                                bestHero = ri;
+                            }
+                        }
+                        relayIndex = bestHero;
+                    }
+                    M450RelaySwap(RelayPlayer(relayIndex)); /* v17z115 */
+                }
                 var_r31->work[0] += 1;
                 lbl_1_bss_128 = 0.0f;
             }
@@ -7613,6 +8036,23 @@ void ObjectSetup(void)
     nChar = 0;
     lbl_1_bss_120 = 0;
     lbl_1_bss_11C = -1;
+    relayActive = BowserModeIsActive() || M450FreePlayRelay();
+    m450RecStage = -1;
+    m450BowserCtl = 0;
+    m450KidCtl = 0;
+    relayIndex = 0;
+    relayPhase = 0;
+    if (relayActive) {
+        s32 ri;
+
+        if (BowserModeIsActive()) {
+            BowserModePadLive(1); /* v17z91: Bowser's controller can close the speeches */
+        }
+        for (ri = 0; ri < 4; ri++) {
+            relayPads[ri] = GWPlayerCfg[ri].pad_idx;
+        }
+        lbl_1_bss_120 = RelayPlayer(0); /* v17z115: the first leg's runner (player 1 unless a computer) */
+    }
     lbl_1_bss_118 = 0;
     lbl_1_bss_110 = 0;
     lbl_1_bss_10C = 0;

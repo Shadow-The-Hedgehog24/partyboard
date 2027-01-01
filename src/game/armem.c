@@ -27,7 +27,7 @@ static void ArqCallBack(uintptr_t pointerToARQRequest);
 static void ArqCallBackAM(uintptr_t pointerToARQRequest);
 static void ArqCallBackAMFileRead(uintptr_t pointerToARQRequest);
 
-static s32 ATTRIBUTE_ALIGN(32) preLoadBuf[16];
+static ATTRIBUTE_ALIGN(32) s32 preLoadBuf[16];
 static ARQUEREQ ARQueBuf[16];
 static ARQRequest arqReq;
 static ARMEM_BLOCK ARInfo[ARMEM_BLOCK_MAX];
@@ -98,6 +98,7 @@ AMEM_PTR HuARMalloc(u32 size) {
             }
         }
         if (i == ARMEM_BLOCK_MAX - 1) {
+            curr->flag = 0;
             OSReport("Can't ARAM Allocated %x\n", size);
             return 0;
         }
@@ -192,6 +193,32 @@ static ARMEM_BLOCK *HuARInfoGet(AMEM_PTR aMemP) {
     }
 }
 
+/* v17z411: ARAM cache (the part after the sound memory): used, free, biggest piece, and what each data folder holds */
+void HuARReport(const char *tag) {
+    ARMEM_BLOCK *curr;
+    u32 used = 0, freeS = 0, best = 0;
+    s32 n = 0;
+
+    for (curr = ARInfo; curr->next && n < ARMEM_BLOCK_MAX; curr = curr->next, n++) {
+        if (curr->flag) {
+            used += curr->size;
+        } else {
+            freeS += curr->size;
+            if (curr->size > best) {
+                best = curr->size;
+            }
+        }
+    }
+    OSReport("memrep %s aram cache: used %dKB, free %dKB, biggest %dKB, %d blocks\n", tag, used / 1024, freeS / 1024,
+        best / 1024, n);
+    n = 0;
+    for (curr = ARInfo; curr->next && n < ARMEM_BLOCK_MAX; curr = curr->next, n++) {
+        if (curr->flag && curr->size >= 0x10000) {
+            OSReport("memrep %s aram cache:   dir %04x holds %dKB\n", tag, curr->dir, curr->size / 1024);
+        }
+    }
+}
+
 void HuAMemDump(void) {
     ARMEM_BLOCK *curr;
 
@@ -214,9 +241,13 @@ uintptr_t HuAR_DVDtoARAM(u32 dir) {
         return aMemP;
     }
     stat = HuDataDirRead(dir);
+    if (!stat) {
+        return 0;
+    }
     DirDataSize = OSRoundUp32B(DirDataSize);
     aMemP = HuARMalloc(DirDataSize);
     if (!aMemP) {
+        HuDataDirClose(dir);
         return 0;
     }
     block = HuARInfoGet(aMemP);
@@ -245,6 +276,9 @@ AMEM_PTR HuAR_MRAMtoARAM2(void *dirPtr) {
     AMEM_PTR aMemP;
 
     status = HuDataGetStatus(dirPtr);
+    if (!status) {
+        return 0;
+    }
     aMemP = HuARDirCheck(status->dirId << 16);
     if (aMemP) {
         return aMemP;
@@ -275,16 +309,12 @@ void *HuAR_ARAMtoMRAMNum(AMEM_PTR aMemP, s32 num) {
 #endif
 
     block = HuARInfoGet(aMemP);
-#ifdef NON_MATCHING
-    ret = HuDataReadChk(block->dir << 16);
-    if (ret >= 0) {
-        return (void *)(uintptr_t)ret;
+    if (!block) {
+        return NULL;
     }
-#else
     if (HuDataReadChk(block->dir << 16) >= 0) {
-        return;
+        return NULL;
     }
-#endif
     size = HuARSizeGet(aMemP);
     dst = HuMemDirectMallocNum(HEAP_DVD, size, num);
     if (!dst) {
@@ -406,6 +436,7 @@ void *HuAR_ARAMtoMRAMFileRead(u32 dir, u32 num, HeapID heap) {
 #endif
     dst = HuMemDirectMallocNum(heap, (DIR_DATA[0] + 1) & ~1, num);
     if (!dst) {
+        HuMemDirectFree(dvdBuf);
         return 0;
     }
     HuDecodeData(&dirBuf[2], dst, DIR_DATA[0], DIR_DATA[1]);

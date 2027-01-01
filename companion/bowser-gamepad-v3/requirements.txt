@@ -1,0 +1,4 @@
+# Optional dependencies for local physical controller rumble and Dolphin fallback.
+# Native PartyBoard connection ('PBMB') and browser/phone GamePad UI run on pure Python stdlib!
+pygame-ce>=2.5.0
+dolphin-memory-engine>=1.2.0; platform_system == "Windows" or platform_system == "Linux"

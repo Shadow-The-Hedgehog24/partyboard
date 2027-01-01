@@ -5,6 +5,7 @@
 
 #ifdef TARGET_PC
 #include "libco/libco.h"
+#include <stddef.h>
 #else
 #include "game/jmp.h"
 #endif
@@ -38,10 +39,21 @@ typedef struct process {
 #endif
     void (*dtor)(void);
     union {
-        void *user_data; // TODO rename to property
+        void *user_data;
+        void *property;
         volatile uintptr_t user_data_u32;
     };
+#ifdef TARGET_PC
+    u32 ppc_dtor_be;
+    u32 ppc_user_data_be; /* exact offset 0x64 on 64-bit LP64 & LLP64 for PPC LWZ(proc + 0x64) */
+#endif
 } Process;
+
+typedef Process HUPROCESS;
+
+#if defined(TARGET_PC) && (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__))
+typedef char _process_ppc_ud_offset_check[(offsetof(Process, ppc_user_data_be) == 0x64) ? 1 : -1];
+#endif
 
 void HuPrcInit(void);
 void HuPrcEnd(void);
@@ -54,7 +66,7 @@ Process *HuPrcCurrentGet(void);
 s32 HuPrcKill(Process *process);
 void HuPrcChildKill(Process *process);
 void HuPrcSleep(s32 time);
-void HuPrcVSleep();
+void HuPrcVSleep(void);
 void HuPrcWakeup(Process *process);
 void HuPrcDestructorSet2(Process *process, void (*func)(void));
 void HuPrcDestructorSet(void (*func)(void));

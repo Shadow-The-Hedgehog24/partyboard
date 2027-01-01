@@ -18,9 +18,11 @@
 #include <dolphin/pad.h>
 #include <dolphin/vi.h>
 #include <game/disp.h>
+#include <port/bowser_bridge.h>
 #include <port/config.hpp>
 #include <port/dolassets.h>
 #include <port/main.h>
+#include <port/mod_overlay.hpp>
 #include <port/settings.h>
 #include <port/port_version.h>
 
@@ -416,8 +418,8 @@ extern "C" int port_main(int argc, char* argv[]) {
     partyboard::discord::initialize();
 #endif
 
-    char windowTitle[100];
-    snprintf(windowTitle, sizeof(windowTitle), "PartyBoard %s", PARTY_BOARD_WC_DESCRIBE);
+    char windowTitle[128];
+    snprintf(windowTitle, sizeof(windowTitle), "Ultimate Mario Party 4 (%s)", PARTY_BOARD_WC_DESCRIBE);
     VISetWindowTitle(windowTitle);
 
     if (partyboard::getSettings().video.lockAspectRatio) {
@@ -428,11 +430,6 @@ extern "C" int port_main(int argc, char* argv[]) {
     // prevent board from going black intermittently for a few frames
     AuroraSetDrawsBlocking(true);
     VISetFrameBufferScale(partyboard::getSettings().game.internalResolutionScale.getValue());
-
-    // TODO PC
-    // partyboard::audio::SetMasterVolume(partyboard::getSettings().audio.masterVolume / 100.0f);
-    // partyboard::audio::SetEnableReverb(partyboard::getSettings().audio.enableReverb);
-    // partyboard::audio::EnableHrtf = partyboard::getSettings().audio.enableHrtf;
 
     // Run ImGui UI loop if Aurora couldn't initialize a backend
     if (auroraInfo.backend == BACKEND_NULL) {
@@ -451,6 +448,9 @@ extern "C" int port_main(int argc, char* argv[]) {
     partyboard::ui::push_document(std::make_unique<partyboard::ui::Overlay>(), true, true);
     partyboard::ui::push_document(std::make_unique<partyboard::ui::MenuBar>(), false);
 
+    // Auto-detect bundled game_data/ next to executable/AppImage for zero-setup launch
+    partyboard::mod::AutoConfigureBundledData();
+
     // Invalidate a bad saved isoPath so that Party Board can't get blocked from starting up.
     // This is only a metadata check; full hash verification is handled by the prelaunch UI.
     bool forcePreLaunchUI = false;
@@ -464,8 +464,12 @@ extern "C" int port_main(int argc, char* argv[]) {
         PartyBoardMainLog.info("Saved DVD image path failed validation, clearing configured path: {}", p);
         partyboard::getSettings().backend.isoPath.setValue("");
         partyboard::getSettings().backend.isoVerification.setValue(partyboard::DiscVerificationState::Unknown);
-        forcePreLaunchUI = true;
-        saveConfigBeforePrelaunch = true;
+        // Re-check bundled game_data/ if user had an old invalid path saved
+        partyboard::mod::AutoConfigureBundledData();
+        if (partyboard::getSettings().backend.isoPath.getValue().empty()) {
+            forcePreLaunchUI = true;
+            saveConfigBeforePrelaunch = true;
+        }
     }
 
     partyboard::iso::log_verification_state(
@@ -500,7 +504,7 @@ extern "C" int port_main(int argc, char* argv[]) {
         }
     }
 
-     std::string dvd_path = partyboard::getSettings().backend.isoPath;
+    std::string dvd_path = partyboard::getSettings().backend.isoPath;
 
     if (dvd_path.empty()) {
         PartyBoardMainLog.error("No DVD image specified, unable to boot!");
@@ -513,6 +517,8 @@ extern "C" int port_main(int argc, char* argv[]) {
     PartyBoardMainLog.info("Loading DVD image: {}", dvd_path);
     if (!aurora_dvd_open(dvd_path.c_str())) {
         PartyBoardMainLog.error("Failed to open DVD image: {}", dvd_path);
+    } else {
+        partyboard::mod::ApplyDvdOverlays();
     }
 
     PartyBoard_IsGameLaunched = true;
@@ -524,20 +530,12 @@ extern "C" int port_main(int argc, char* argv[]) {
     partyboard::version::init();
     LanguageInit();
 
-    // OSInit();
-
-    // Reset Data
-    // TODO PC
-    // static mDoRstData sResetData = {0};
-    // mDoRst::setResetData(&sResetData);
-    // mDoRst::offReset();
-    // mDoRst::setLogoScnFlag(0);
-
     InitializeDol();
+    BowserBridgeStart();
 
     game_main();
 
-    // partyboard::MoviePlayerShutdown();
+    BowserBridgeStop();
 
     fflush(stdout);
     fflush(stderr);

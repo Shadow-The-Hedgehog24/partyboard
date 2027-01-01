@@ -1,4 +1,5 @@
 #include "REL/m437Dll.h"
+#include "game/bowser_mode.h"
 #include "game/chrman.h"
 #include "game/data.h"
 #include "game/gamework.h"
@@ -1283,8 +1284,15 @@ void fn_1_4538(StructBss8FC *arg0)
     lbl_1_bss_154 = Hu3DMotionMaxTimeGet(temp_r31->model[1]);
     lbl_1_bss_14C = 0.0f;
     lbl_1_bss_158 = 0.0f;
-    lbl_1_bss_15C = rand8() % 7 + 30;
-    Hu3DModelAttrSet(temp_r31->model[2], HU3D_ATTR_DISPOFF);
+    /* Bowser Mode: Bowser picks when it pops. The count is air, not pumps:
+     * a soft pump adds 1, a medium 2, a hard 3 (fn_1_39C4), so the vanilla
+     * 30-36 pops after about 12 pumps (Kyle saw 12 for "30"). v17k: his 7
+     * picks are 24-48 air in steps of 4, and the app says so. */
+    {
+        s32 pick = BowserModeMGPlan(1, -1);
+        lbl_1_bss_15C = (pick >= 0 && pick < 7) ? 24 + pick * 4 : rand8() % 7 + 30;
+    }
+    Hu3DModelAttrSet(temp_r31->mdlId[2], HU3D_ATTR_DISPOFF);
     temp_r31->work[0] = temp_r31->work[1] = temp_r31->work[2] = temp_r31->work[3] = 0;
     arg0->unk14 = arg0->unk18 = arg0->unk1C = arg0->unk20 = 0;
     arg0->unk04 = arg0->unk08 = arg0->unk0C = arg0->unk10 = 0;

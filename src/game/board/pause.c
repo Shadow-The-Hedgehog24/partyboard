@@ -1,4 +1,5 @@
 #include "game/board/pause.h"
+#include "game/bowser_mode.h"
 #include "game/audio.h"
 #include "game/board/main.h"
 #include "game/board/model.h"
@@ -252,7 +253,34 @@ void CreatePauseScreen(void)
     HuSprAttrSet(pauseCursorPos, 1, 8);
     pauseSprGrp = HuSprGrpCreate(7);
     HuSprGrpPosSet(pauseSprGrp, 0.0f, 0.0f);
-    BoardSpriteCreate(boardLogoTbl[GWBoardGet()], 900, 0, &sp8);
+    /* v17z105: the ported boards' title cards (same files as start.c ShowLogo) */
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, 36), 900, 0, &sp8);
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, 34), 900, 0, &sp8);
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, 38), 900, 0, &sp8); /* v17z111 */
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, 37), 900, 0, &sp8); /* v17z131: Neon Heights, w74 test3 */
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, 43), 900, 0, &sp8); /* v17z132: Pyramid Park, w75 test3 */
+    } else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, 56), 900, 0, &sp8); /* v17z151: Windmillville, w73 test5 */
+    } else if (GWBoardCustomIsMP6()) {
+        static const s32 mp6PauseCard[6] = { 315, 929, 556, 929, 661, 555 };
+        s32 idx = GWBoardCustomGet() - GW_BOARD_CUSTOM_MP6_FIRST;
+        if (idx >= 0 && idx < 6 && HuDataDirFileCountGet(DATA_MAKE_NUM(DATADIR_W01, 0)) > mp6PauseCard[idx]) {
+            BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, mp6PauseCard[idx]), 900, 0, &sp8); /* v17z434: MP6 title card */
+        } else {
+            BoardSpriteCreate(boardLogoTbl[GWBoardGet()], 900, 0, &sp8);
+        }
+    } else if (GWBoardCustomIsSMP()) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, 99), 900, 0, &sp8); /* Super Mario Party boards: card.anm */
+    } else if (BoardMp3CardHas()) {
+        BoardSpriteCreate(DATA_MAKE_NUM(DATADIR_W01, BOARD_MP3_CARD_FILE), 900, 0, &sp8); /* v17z405: MP3 title card */
+    } else {
+        BoardSpriteCreate(boardLogoTbl[GWBoardGet()], 900, 0, &sp8);
+    }
     HuSprGrpMemberSet(pauseSprGrp, 0, sp8);
     HuSprPosSet(pauseSprGrp, 0, 288.0f, 120.0f);
     HuSprAttrSet(pauseSprGrp, 0, 4);
@@ -448,7 +476,7 @@ static void DeletePauseScreen(void)
     BoardModelVisibilitySet(hostMdl, 1);
     BoardModelMtxSet(hostMdl, &sp8);
     BoardStarHostSet(hostMdl);
-    if (GWBoardGet() == 7 || GWBoardGet() == 8) {
+    if (GWBoardGet() == 7 || GWBoardGet() == 8 || GWBoardStarHiddenCheck()) {
         BoardModelVisibilitySet(hostMdl, 0);
     }
 }
@@ -1380,6 +1408,13 @@ static s32 WaitPauseInput(void)
     var_r31 = 0;
     while (1) {
         temp_r30 = HuPadBtnDown[pausePad];
+        /* v17z37: Unpause from Bowser's app closes it like B */
+        if (bowserModeWork.active && bowserModeWork.pause_req != BOWSER_PAUSE_NONE) {
+            if (bowserModeWork.pause_req == BOWSER_PAUSE_CLOSE) {
+                temp_r30 = 0x200;
+            }
+            bowserModeWork.pause_req = BOWSER_PAUSE_NONE;
+        }
         if (temp_r30 == 0x1000 || temp_r30 == 0x200) {
             var_r31 = 0;
             HuAudFXPlay(0x1C);
@@ -1451,6 +1486,9 @@ static void CreatePadConfigSprite(void)
             if (i == GWPlayer[j].port) {
                 break;
             }
+        }
+        if (j >= 4) {
+            j = i;
         }
         temp_f31 = i * 96 + 178;
         temp_f30 = 64.0f;
@@ -1539,6 +1577,23 @@ BOOL BoardPauseReqCheck(void)
     if (BoardPauseDisableGet() != 0) {
         return FALSE;
     }
+    /* v17z37: Bowser pauses from the app's Start menu. The pause screen
+     * is driven by the first human hero's controller (or player 1's port),
+     * so the heroes can still close it as usual; the app can close it too. */
+    if (bowserModeWork.active && bowserModeWork.pause_req != BOWSER_PAUSE_NONE) {
+        s32 want = bowserModeWork.pause_req;
+        bowserModeWork.pause_req = BOWSER_PAUSE_NONE;
+        if (want == BOWSER_PAUSE_OPEN) {
+            pausePad = GWPlayer[0].port;
+            for (i = 0; i < 4; i++) {
+                if (GWPlayer[i].com == 0 && HuPadStatGet(GWPlayer[i].port) == 0) {
+                    pausePad = GWPlayer[i].port;
+                    break;
+                }
+            }
+            return TRUE;
+        }
+    }
     for (i = 0; i < 4; i++) {
         temp_r30 = GWPlayer[i].port;
         if (HuPadStatGet(temp_r30) == 0 && (GWPartyGet() != 0 || GWPlayer[i].com == 0) && (HuPadBtnDown[temp_r30] & 0x1000)) {
@@ -1558,7 +1613,7 @@ static s32 CheckPort(s32 arg0)
             break;
         }
     }
-    return i;
+    return (i < 4) ? i : 0;
 }
 
 static void RotateBox(float arg0, float arg1, Mtx arg2)

@@ -219,6 +219,16 @@ void fn_1_414(void)
                     break;
 
                 case 5:
+                    /* Deluxe Cruise: MP7's 8-player mini-games */
+                    omOvlCallEx(DLL_dcruisedll, 1, 0, 0);
+                    break;
+
+                case 6:
+                    /* Duel Mode: MP3's 2-player Duel Maps */
+                    omOvlCallEx(DLL_mp3dueldll, 1, 0, 0);
+                    break;
+
+                case 7:
                     omOvlCallEx(DLL_mpexdll, 1, 0, 0);
                     break;
             }

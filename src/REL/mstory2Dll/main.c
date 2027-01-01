@@ -182,6 +182,9 @@ void fn_1_4F4(void) {
                     break;
                 }
             }
+            if (i >= 4) {
+                i = 0;
+            }
             fn_1_B3E4(lbl_1_bss_0, i);
             break;
         case 2:
@@ -189,6 +192,9 @@ void fn_1_4F4(void) {
                 if (GWPlayerCfg[i].character == GWStoryCharGet()) {
                     break;
                 }
+            }
+            if (i >= 4) {
+                i = 0;
             }
             fn_1_EA2C(lbl_1_bss_0, i);
             break;
@@ -1171,8 +1177,15 @@ float lbl_1_data_368[8] = {
 
 void fn_1_7244(s16 modelId, char *objName, u32 constFlags, float ofs)
 {
-    HSFOBJECT *obj = Hu3DModelObjPtrGet(modelId, objName);
+    HSFOBJECT *obj;
     HSFCONSTDATA *constData;
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX || Hu3DData[modelId].hsf == NULL) {
+        return;
+    }
+    obj = Hu3DModelObjPtrGet(modelId, objName);
+    if (obj == NULL) {
+        return;
+    }
     if(!obj->constData) {
         constData = ObjConstantMake(obj, Hu3DData[modelId].mallocNo);
     } else {
@@ -1204,6 +1217,9 @@ void fn_1_7384(int modelId, int charNo, float ofs, s32 maxTime, BOOL flag)
     float var_f31 = 0;
     float var_f30 = ofs;
     s32 i;
+    if (charNo < 0 || charNo >= 8) {
+        return;
+    }
     if(charNo == 7) {
         var_f30 *= 2.5f;
     }

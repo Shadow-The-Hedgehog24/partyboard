@@ -33,6 +33,57 @@ static s16 HuSprOrderNum;
 static s16 HuSprOrderNo;
 static BOOL HuSprPauseF;
 
+/* v17z212: MP7 games can leave a sprite on a bank its picture does not have (or with no picture);
+ * HuSprCall then reads a frame list from address 0 (Stick and Spin crash). Log it and use bank 0. */
+static s32 HuSprBadLogNum;
+static BOOL HuSprBankBad(HUSPRITE *sprite, const char *where)
+{
+    if (sprite->data == NULL || sprite->data->bank == NULL || sprite->data->bankNum <= 0
+        || sprite->data->pat == NULL || sprite->data->patNum <= 0) {
+        if (HuSprBadLogNum < 8) {
+            HuSprBadLogNum++;
+            OSReport("%s: sprite %d has no picture\n", where, (s32)(sprite - HuSprData));
+        }
+        sprite->attr |= HUSPR_ATTR_DISPOFF;
+        return TRUE;
+    }
+    if (sprite->bank < 0 || sprite->bank >= sprite->data->bankNum) {
+        if (HuSprBadLogNum < 8) {
+            HuSprBadLogNum++;
+            OSReport("%s: sprite %d bank %d, picture has %d\n", where, (s32)(sprite - HuSprData), sprite->bank, sprite->data->bankNum);
+        }
+        sprite->bank = 0;
+        sprite->animNo = 0;
+        sprite->time = 0;
+    }
+    if (sprite->data->bank[sprite->bank].frame == NULL || sprite->data->bank[sprite->bank].timeNum <= 0) {
+        sprite->attr |= HUSPR_ATTR_DISPOFF;
+        return TRUE;
+    }
+    if (sprite->animNo < 0 || sprite->animNo >= sprite->data->bank[sprite->bank].timeNum) {
+        sprite->animNo = 0;
+    }
+    return FALSE;
+}
+
+static HUSPRITE *HuSprMemberGet(s16 group, s16 member)
+{
+    HUSPRGRP *group_ptr;
+    s16 sprite;
+    if (group < 0 || group >= HUSPR_GRP_MAX) {
+        return NULL;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if (group_ptr->capacity <= 0 || group_ptr->members == NULL || member < 0 || member >= group_ptr->capacity) {
+        return NULL;
+    }
+    sprite = group_ptr->members[member];
+    if (sprite <= 0 || sprite >= HUSPR_MAX) {
+        return NULL;
+    }
+    return &HuSprData[sprite];
+}
+
 static void HuSprOrderEntry(s16 group, s16 sprite);
 
 
@@ -46,6 +97,7 @@ void HuSprInit(void)
     }
     for(group = HuSprGrpData, i=0; i<HUSPR_GRP_MAX; i++, group++) {
         group->capacity = 0;
+        group->members = NULL;
     }
     sprite = &HuSprData[0];
     sprite->prio = 0;
@@ -93,7 +145,7 @@ void HuSprBegin(void)
     HuSprOrder[0].next = 0;
     HuSprOrder[0].prio = -1;
     for(i=0; i<HUSPR_GRP_MAX; i++, group++) {
-        if(group->capacity != 0) {
+        if(group->capacity > 0 && group->members != NULL) {
             MTXTrans(temp, group->center.x*group->scale.x, group->center.y*group->scale.y, 0.0f);
             MTXRotAxisDeg(rot, &axis, group->zRot);
             MTXConcat(rot, temp, group->mtx);
@@ -101,7 +153,7 @@ void HuSprBegin(void)
             MTXConcat(group->mtx, temp, group->mtx);
             mtxTransCat(group->mtx, group->pos.x, group->pos.y, 0);
             for(j=0; j<group->capacity; j++) {
-                if(group->members[j] != -1) {
+                if(group->members[j] > 0 && group->members[j] < HUSPR_MAX) {
                     HuSprOrderEntry(i, group->members[j]);
                 }
             }
@@ -112,13 +164,18 @@ void HuSprBegin(void)
 
 static void HuSprOrderEntry(s16 group, s16 sprite)
 {
-    SpriteOrder *order = &HuSprOrder[HuSprOrderNum];
-    s16 prio = HuSprData[sprite].prio;
+    SpriteOrder *order;
+    s16 prio;
     s16 prev, next;
+    if(group < 0 || group >= HUSPR_GRP_MAX || sprite <= 0 || sprite >= HUSPR_MAX) {
+        return;
+    }
     if(HuSprOrderNum >= HUSPR_MAX*2) {
         OSReport("Order Max Over!\n");
         return;
     }
+    order = &HuSprOrder[HuSprOrderNum];
+    prio = HuSprData[sprite].prio;
     next = HuSprOrder[0].next;
     for(prev = 0; next != 0; prev = next, next = HuSprOrder[next].next) {
         if(HuSprOrder[next].prio < prio) {
@@ -143,7 +200,15 @@ HUSPRITE *HuSprCall(void)
         if(sprite->attr & HUSPR_ATTR_FUNC) {
             return sprite;
         }
+        if(HuSprBankBad(sprite, "HuSprCall")) {
+            return sprite;
+        }
         sprite->frameP = &sprite->data->bank[sprite->bank].frame[sprite->animNo];
+        if(sprite->frameP->pat < 0 || sprite->frameP->pat >= sprite->data->patNum) {
+            sprite->attr |= HUSPR_ATTR_DISPOFF;
+            sprite->patP = NULL;
+            return sprite;
+        }
         sprite->patP = &sprite->data->pat[sprite->frameP->pat];
         return sprite;
     } else {
@@ -192,6 +257,9 @@ void HuSprFinish(void)
     for(sprite = &HuSprData[1], i=1; i<HUSPR_MAX; i++, sprite++) {
         if(sprite->data && !(sprite->attr & HUSPR_ATTR_FUNC)) {
             if(!HuSprPauseF || (sprite->attr & HUSPR_ATTR_NOPAUSE)) {
+                if(HuSprBankBad(sprite, "HuSprFinish")) {
+                    continue;
+                }
                 anim = sprite->data;
                 bank = &anim->bank[sprite->bank];
                 frame = &bank->frame[sprite->animNo];
@@ -222,8 +290,11 @@ ANIMDATA *HuSprAnimRead(void *data)
     ANIMBMP *bmp;
     ANIMBANK *bank;
     ANIMPAT *pat;
-
-    ANIMDATA *anim = data;
+    ANIMDATA *anim;
+    if (data == NULL) {
+        return NULL;
+    }
+    anim = (ANIMDATA *)data;
 #ifdef BYTESWAPPING
     s16 j;
     if (anim->valid == ANIM_DATA_ALLOCATION_VALID) {
@@ -257,8 +328,8 @@ ANIMDATA *HuSprAnimRead(void *data)
     anim->pat = pat;
     bmp = (void *)((uintptr_t)anim->bmp+(uintptr_t)data);
 #ifdef BYTESWAPPING
-    bmp = HuMemDirectMalloc(HEAP_DATA, anim->bmpNum * sizeof(ANIMBMP));
-    for(i=0; i<anim->bmpNum; i++) {
+    bmp = HuMemDirectMalloc(HEAP_DATA, (anim->bmpNum & ANIM_BMP_NUM_MASK) * sizeof(ANIMBMP));
+    for(i=0; i<(anim->bmpNum & ANIM_BMP_NUM_MASK); i++) {
         byteswap_animbmpdata(&((AnimBmpData32b*)((uintptr_t)anim->bmp+(uintptr_t)data))[i], &bmp[i]);
 #ifdef OPTIMIZED_TEXTURE_LOADING
         for (j = 0; j < sizeof(anim->bmp[0].texData) / sizeof(anim->bmp[0].texData[0]); j++) {
@@ -298,6 +369,9 @@ ANIMDATA *HuSprAnimRead(void *data)
 
 void HuSprAnimLock(ANIMDATA *anim)
 {
+    if(anim == NULL) {
+        return;
+    }
     anim->useNum++;
 }
 
@@ -353,6 +427,9 @@ s16 HuSprGrpCreate(s16 capacity)
 {
     HUSPRGRP *group;
     s16 i, j;
+    if(capacity <= 0) {
+        return HUSPR_GRP_NONE;
+    }
     for(group = HuSprGrpData, i=0; i<HUSPR_GRP_MAX; i++, group++) {
         if(group->capacity == 0) {
             break;
@@ -361,7 +438,10 @@ s16 HuSprGrpCreate(s16 capacity)
     if(i == HUSPR_GRP_MAX) {
         return HUSPR_GRP_NONE;
     }
-    group->members = HuMemDirectMalloc(HEAP_SYSTEM, sizeof(s16)*capacity);
+    group->members = HuMemDirectMalloc(HEAP_HEAP, sizeof(s16)*capacity);
+    if(group->members == NULL) {
+        return HUSPR_GRP_NONE;
+    }
     for(j=0; j<capacity; j++) {
         group->members[j] = HUSPR_NONE;
     }
@@ -374,9 +454,17 @@ s16 HuSprGrpCreate(s16 capacity)
 s16 HuSprGrpCopy(s16 group)
 {
     HUSPRGRP *new_group_ptr;
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
-    s16 new_group = HuSprGrpCreate(group_ptr->capacity);
+    HUSPRGRP *group_ptr;
+    s16 new_group;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return HUSPR_GRP_NONE;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return HUSPR_GRP_NONE;
+    }
+    new_group = HuSprGrpCreate(group_ptr->capacity);
     if(new_group == HUSPR_GRP_NONE) {
         return HUSPR_GRP_NONE;
     }
@@ -389,10 +477,21 @@ s16 HuSprGrpCopy(s16 group)
     new_group_ptr->center.x = group_ptr->center.x;
     new_group_ptr->center.y = group_ptr->center.y;
     for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != HUSPR_NONE) {
-            HUSPRITE *old_sprite = &HuSprData[group_ptr->members[i]];
-            s16 new_sprite = HuSprCreate(old_sprite->data, old_sprite->prio, old_sprite->bank);
+        s16 old_idx = group_ptr->members[i];
+        if(old_idx > 0 && old_idx < HUSPR_MAX) {
+            HUSPRITE *old_sprite = &HuSprData[old_idx];
+            ANIMDATA *src_anim = (old_sprite->attr & HUSPR_ATTR_FUNC) ? NULL : old_sprite->data;
+            s16 new_sprite = HuSprCreate(src_anim, old_sprite->prio, old_sprite->bank);
+            if(new_sprite == HUSPR_NONE) {
+                continue;
+            }
             HuSprData[new_sprite] = *old_sprite;
+            if(!(old_sprite->attr & HUSPR_ATTR_FUNC) && old_sprite->bg != NULL) {
+                if(old_sprite->bg->useNum <= 0) {
+                    old_sprite->bg->useNum = 1;
+                }
+                HuSprAnimLock(old_sprite->bg);
+            }
             HuSprGrpMemberSet(new_group, i, new_sprite);
         }
     }
@@ -401,9 +500,12 @@ s16 HuSprGrpCopy(s16 group)
 
 void HuSprGrpMemberSet(s16 group, s16 member, s16 sprite)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
-    HUSPRITE *sprite_ptr = &HuSprData[sprite];
-    if(group_ptr->capacity == 0 || group_ptr->capacity <= member || group_ptr->members[member] != HUSPR_NONE) {
+    HUSPRGRP *group_ptr;
+    if(group < 0 || group >= HUSPR_GRP_MAX || sprite <= 0 || sprite >= HUSPR_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL || member < 0 || group_ptr->capacity <= member || group_ptr->members[member] != HUSPR_NONE) {
         return;
     }
     group_ptr->members[member] = sprite;
@@ -411,8 +513,12 @@ void HuSprGrpMemberSet(s16 group, s16 member, s16 sprite)
 
 void HuSprGrpMemberKill(s16 group, s16 member)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
-    if(group_ptr->capacity == 0 || group_ptr->capacity <= member || group_ptr->members[member] == HUSPR_NONE) {
+    HUSPRGRP *group_ptr;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL || member < 0 || group_ptr->capacity <= member || group_ptr->members[member] == HUSPR_NONE) {
         return;
     }
     HuSprKill(group_ptr->members[member]);
@@ -421,20 +527,34 @@ void HuSprGrpMemberKill(s16 group, s16 member)
 
 void HuSprGrpKill(s16 group)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
-    for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != HUSPR_NONE) {
-            HuSprKill(group_ptr->members[i]);
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0) {
+        return;
+    }
+    if(group_ptr->members != NULL) {
+        for(i=0; i<group_ptr->capacity; i++) {
+            if(group_ptr->members[i] != HUSPR_NONE) {
+                HuSprKill(group_ptr->members[i]);
+            }
         }
+        HuMemDirectFree(group_ptr->members);
+        group_ptr->members = NULL;
     }
     group_ptr->capacity = 0;
-    HuMemDirectFree(group_ptr->members);
 }
 
 void HuSprKill(s16 sprite)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[sprite];
+    HUSPRITE *sprite_ptr;
+    if(sprite <= 0 || sprite >= HUSPR_MAX) {
+        return;
+    }
+    sprite_ptr = &HuSprData[sprite];
     if(!sprite_ptr->data) {
         return;
     }
@@ -450,8 +570,11 @@ void HuSprKill(s16 sprite)
 
 void HuSprAnimKill(ANIMDATA *anim)
 {
+    if(anim == NULL) {
+        return;
+    }
     if(--anim->useNum <= 0) {
-        if(anim->bmpNum & ANIM_BMP_ALLOC) {
+        if((anim->bmpNum & ANIM_BMP_ALLOC) && anim->bmp != NULL) {
             if(anim->bmp->data) {
                 HuMemDirectFree(anim->bmp->data);
             }
@@ -485,31 +608,30 @@ void HuSprAnimKill(ANIMDATA *anim)
 
 void HuSprAttrSet(s16 group, s16 member, s32 attr)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
-    HUSPRITE *sprite_ptr;
-    if(group_ptr->capacity == 0 || group_ptr->capacity <= member || group_ptr->members[member] == HUSPR_NONE) {
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
         return;
     }
-    sprite_ptr = &HuSprData[group_ptr->members[member]];
     sprite_ptr->attr |= attr;
     sprite_ptr->dirty |= SPRITE_DIRTY_ATTR;
 }
 
 void HuSprAttrReset(s16 group, s16 member, s32 attr)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
-    HUSPRITE *sprite_ptr;
-    if(group_ptr->capacity == 0 || group_ptr->capacity <= member || group_ptr->members[member] == HUSPR_NONE) {
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
         return;
     }
-    sprite_ptr = &HuSprData[group_ptr->members[member]];
     sprite_ptr->attr &= ~attr;
     sprite_ptr->dirty |= SPRITE_DIRTY_ATTR;
 }
 
 void HuSprPosSet(s16 group, s16 member, float x, float y)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->pos.x = x;
     sprite_ptr->pos.y = y;
     sprite_ptr->dirty |= SPRITE_DIRTY_XFORM;
@@ -517,14 +639,20 @@ void HuSprPosSet(s16 group, s16 member, float x, float y)
 
 void HuSprZRotSet(s16 group, s16 member, float z_rot)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->zRot = z_rot;
     sprite_ptr->dirty |= SPRITE_DIRTY_XFORM;
 }
 
 void HuSprScaleSet(s16 group, s16 member, float x, float y)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->scale.x = x;
     sprite_ptr->scale.y = y;
     sprite_ptr->dirty |= SPRITE_DIRTY_XFORM;
@@ -532,14 +660,20 @@ void HuSprScaleSet(s16 group, s16 member, float x, float y)
 
 void HuSprTPLvlSet(s16 group, s16 member, float tp_lvl)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->a = tp_lvl*255;
     sprite_ptr->dirty |= SPRITE_DIRTY_COLOR;
 }
 
 void HuSprColorSet(s16 group, s16 member, u8 r, u8 g, u8 b)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->r = r;
     sprite_ptr->g = g;
     sprite_ptr->b = b;
@@ -548,18 +682,32 @@ void HuSprColorSet(s16 group, s16 member, u8 r, u8 g, u8 b)
 
 void HuSprSpeedSet(s16 group, s16 member, float speed)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
-    HuSprData[group_ptr->members[member]].speed = speed;
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
+    sprite_ptr->speed = speed;
 }
 
 void HuSprBankSet(s16 group, s16 member, s16 bank)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
-    ANIMDATA *anim = sprite_ptr->data;
-    ANIMBANK *bank_ptr = &anim->bank[sprite_ptr->bank];
-    ANIMFRAME *frame_ptr = &bank_ptr->frame[sprite_ptr->animNo];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    ANIMDATA *anim;
+    ANIMBANK *bank_ptr;
+    ANIMFRAME *frame_ptr;
+    if(!sprite_ptr || (sprite_ptr->attr & HUSPR_ATTR_FUNC)) {
+        return;
+    }
+    anim = sprite_ptr->data;
+    if(!anim || !anim->bank || anim->bankNum <= 0) {
+        return;
+    }
+    if(bank < 0 || bank >= anim->bankNum) {
+        bank = 0;
+    }
     sprite_ptr->bank = bank;
-    if(sprite_ptr->attr & HUSPR_ATTR_REVERSE) {
+    bank_ptr = &anim->bank[bank];
+    if((sprite_ptr->attr & HUSPR_ATTR_REVERSE) && bank_ptr->frame != NULL && bank_ptr->timeNum > 0) {
         sprite_ptr->animNo = bank_ptr->timeNum-1;
         frame_ptr = &bank_ptr->frame[sprite_ptr->animNo];
         sprite_ptr->time = frame_ptr->time;
@@ -571,94 +719,155 @@ void HuSprBankSet(s16 group, s16 member, s16 bank)
 
 void HuSprGrpPosSet(s16 group, float x, float y)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return;
+    }
     group_ptr->pos.x = x;
     group_ptr->pos.y = y;
     for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != -1) {
-            HuSprData[group_ptr->members[i]].dirty |= SPRITE_DIRTY_XFORM;
+        s16 spr = group_ptr->members[i];
+        if(spr > 0 && spr < HUSPR_MAX) {
+            HuSprData[spr].dirty |= SPRITE_DIRTY_XFORM;
         }
     }
 }
 
 void HuSprGrpCenterSet(s16 group, float x, float y)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return;
+    }
     group_ptr->center.x = x;
     group_ptr->center.y = y;
     for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != HUSPR_NONE) {
-            HuSprData[group_ptr->members[i]].dirty |= SPRITE_DIRTY_XFORM;
+        s16 spr = group_ptr->members[i];
+        if(spr > 0 && spr < HUSPR_MAX) {
+            HuSprData[spr].dirty |= SPRITE_DIRTY_XFORM;
         }
     }
 }
 
 void HuSprGrpZRotSet(s16 group, float z_rot)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return;
+    }
     group_ptr->zRot = z_rot;
     for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != HUSPR_NONE) {
-            HuSprData[group_ptr->members[i]].dirty |= SPRITE_DIRTY_XFORM;
+        s16 spr = group_ptr->members[i];
+        if(spr > 0 && spr < HUSPR_MAX) {
+            HuSprData[spr].dirty |= SPRITE_DIRTY_XFORM;
         }
     }
 }
 
 void HuSprGrpScaleSet(s16 group, float x, float y)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return;
+    }
     group_ptr->scale.x = x;
     group_ptr->scale.y = y;
     for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != HUSPR_NONE) {
-            HuSprData[group_ptr->members[i]].dirty |= SPRITE_DIRTY_XFORM;
+        s16 spr = group_ptr->members[i];
+        if(spr > 0 && spr < HUSPR_MAX) {
+            HuSprData[spr].dirty |= SPRITE_DIRTY_XFORM;
         }
     }
 }
 
 void HuSprGrpTPLvlSet(s16 group, float tp_lvl)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return;
+    }
     for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != HUSPR_NONE) {
-            HuSprData[group_ptr->members[i]].a = tp_lvl*255;
-            HuSprData[group_ptr->members[i]].dirty |= SPRITE_DIRTY_COLOR;
+        s16 spr = group_ptr->members[i];
+        if(spr > 0 && spr < HUSPR_MAX) {
+            HuSprData[spr].a = tp_lvl*255;
+            HuSprData[spr].dirty |= SPRITE_DIRTY_COLOR;
         }
     }
 }
 
 void HuSprGrpDrawNoSet(s16 group, s32 draw_no)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return;
+    }
     for(i=0; i<group_ptr->capacity; i++) {
-        if(group_ptr->members[i] != HUSPR_NONE) {
-            HuSprData[group_ptr->members[i]].drawNo = draw_no;
+        s16 spr = group_ptr->members[i];
+        if(spr > 0 && spr < HUSPR_MAX) {
+            HuSprData[spr].drawNo = draw_no;
         }
     }
 }
 
 void HuSprDrawNoSet(s16 group, s16 member, s32 draw_no)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->drawNo = draw_no;
 }
 
 void HuSprPriSet(s16 group, s16 member, s16 prio)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->prio = prio;
 }
 
 void HuSprGrpScissorSet(s16 group, s16 x, s16 y, s16 w, s16 h)
 {
-    HUSPRGRP *group_ptr = &HuSprGrpData[group];
+    HUSPRGRP *group_ptr;
     s16 i;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL) {
+        return;
+    }
     for(i=0; i<group_ptr->capacity; i++) {
         if(group_ptr->members[i] != HUSPR_NONE) {
             HuSprScissorSet(group, i, x, y, w, h);
@@ -668,7 +877,10 @@ void HuSprGrpScissorSet(s16 group, s16 x, s16 y, s16 w, s16 h)
 
 void HuSprScissorSet(s16 group, s16 member, s16 x, s16 y, s16 w, s16 h)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[HuSprGrpData[group].members[member]];
+    HUSPRITE *sprite_ptr = HuSprMemberGet(group, member);
+    if(!sprite_ptr) {
+        return;
+    }
     sprite_ptr->scissorX = x;
     sprite_ptr->scissorY = y;
     sprite_ptr->scissorW = w;
@@ -688,18 +900,29 @@ ANIMDATA *HuSprAnimMake(s16 sizeX, s16 sizeY, s16 dataFmt)
     ANIMBANK *bank;
     ANIMDATA *new_anim;
 
+    if (dataFmt < 0 || dataFmt >= 11) {
+        return NULL;
+    }
 #ifdef BYTESWAPPING
-    // as these are allocated in HuSprAnimRead, we need to do so here too so we don't get issues when freeing
     anim = HuMemDirectMalloc(HEAP_DATA, sizeof(ANIMDATA));
+    memset(anim, 0, sizeof(ANIMDATA));
     anim->bank = bank = HuMemDirectMalloc(HEAP_DATA, sizeof(ANIMBANK));
+    memset(bank, 0, sizeof(ANIMBANK));
     bank->frame = frame = HuMemDirectMalloc(HEAP_DATA, sizeof(ANIMFRAME));
+    memset(frame, 0, sizeof(ANIMFRAME));
     anim->pat = pat = HuMemDirectMalloc(HEAP_DATA, sizeof(ANIMPAT));
+    memset(pat, 0, sizeof(ANIMPAT));
     pat->layer = layer = HuMemDirectMalloc(HEAP_DATA, sizeof(ANIMLAYER));
+    memset(layer, 0, sizeof(ANIMLAYER));
     anim->bmp = bmp = HuMemDirectMalloc(HEAP_DATA, sizeof(ANIMBMP));
+    memset(bmp, 0, sizeof(ANIMBMP));
     anim->valid = ANIM_DATA_ALLOCATION_VALID;
 #else
-    anim = new_anim = HuMemDirectMalloc(HEAP_DATA, sizeof(ANIMDATA)+sizeof(ANIMBANK)+sizeof(ANIMFRAME)
+    anim = new_anim = HuMemDirectMalloc(HEAP_MODEL, sizeof(ANIMDATA)+sizeof(ANIMBANK)+sizeof(ANIMFRAME)
                                             +sizeof(ANIMPAT)+sizeof(ANIMLAYER)+sizeof(ANIMBMP));
+    if(anim == NULL) {
+        return NULL;
+    }
 
     bank = temp = &new_anim[1];
     anim->bank = bank;
@@ -763,13 +986,26 @@ ANIMDATA *HuSprAnimMake(s16 sizeX, s16 sizeY, s16 dataFmt)
 
 void HuSprBGSet(s16 group, s16 member,  ANIMDATA *bg, s16 bg_bank)
 {
-    s16 sprite = HuSprGrpData[group].members[member];
+    HUSPRGRP *group_ptr;
+    s16 sprite;
+    if(group < 0 || group >= HUSPR_GRP_MAX) {
+        return;
+    }
+    group_ptr = &HuSprGrpData[group];
+    if(group_ptr->capacity <= 0 || group_ptr->members == NULL || member < 0 || member >= group_ptr->capacity) {
+        return;
+    }
+    sprite = group_ptr->members[member];
     HuSprSprBGSet(sprite, bg, bg_bank);
 }
 
 void HuSprSprBGSet(s16 sprite, ANIMDATA *bg, s16 bg_bank)
 {
-    HUSPRITE *sprite_ptr = &HuSprData[sprite];
+    HUSPRITE *sprite_ptr;
+    if(sprite <= 0 || sprite >= HUSPR_MAX) {
+        return;
+    }
+    sprite_ptr = &HuSprData[sprite];
     sprite_ptr->bg = bg;
     sprite_ptr->bgBank = bg_bank;
     sprite_ptr->wrapT = sprite_ptr->wrapS = GX_REPEAT;
@@ -785,6 +1021,10 @@ void AnimDebug(ANIMDATA *anim)
     ANIMFRAME *frame;
     ANIMBANK *bank;
     ANIMBMP *bmp;
+
+    if(anim == NULL) {
+        return;
+    }
     
     OSReport("patNum %d,bankNum %d,bmpNum %d\n", anim->patNum, anim->bankNum, anim->bmpNum & ANIM_BMP_NUM_MASK);
     pat = anim->pat;
@@ -814,11 +1054,7 @@ void AnimDebug(ANIMDATA *anim)
         bank++;
     }
     bmp = anim->bmp;
-#ifdef NON_MATCHING
-    for(i = 0; i < (anim->bmpNum & ANIM_BMP_NUM_MASK); i++) {
-#else
-    for(i = 0; (i < anim->bmpNum) & ANIM_BMP_NUM_MASK; i++) {
-#endif
+    for(i=0; i<(anim->bmpNum & ANIM_BMP_NUM_MASK); i++) {
         OSReport("BMP%d:\n", i);
         OSReport("\tpixSize %d,palNum %d,size (%d,%d)\n", bmp->pixSize, bmp->palNum, bmp->sizeX, bmp->sizeY);
         bmp++;

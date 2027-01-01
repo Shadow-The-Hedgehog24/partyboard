@@ -1,3 +1,4 @@
+#include "game/board/orb.h"
 #include "REL/w02Dll.h"
 #include "game/audio.h"
 #include "game/chrman.h"
@@ -428,7 +429,8 @@ void fn_1_6EA8(void)
 
     temp_r31 = lbl_1_bss_108->work[0];
     BoardWinCreate(2, MAKE_MESSID(19, 24), 4);
-    BoardWinInsertMesSet(MAKE_MESSID(8, lbl_1_bss_190[temp_r31]), 1);
+    lbl_1_bss_190[temp_r31] = OrbItemConvert(lbl_1_bss_190[temp_r31]); /* MP7 items: name the orb handed over */
+    BoardWinInsertMesSet(OrbItemMesGet(lbl_1_bss_190[temp_r31]), 1);
     BoardWinWait();
     BoardWinKill();
     BoardPlayerPosGet(lbl_1_bss_196, &sp20);

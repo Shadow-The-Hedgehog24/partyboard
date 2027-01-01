@@ -1,5 +1,6 @@
 #ifndef _BOARD_STAR_H
 #define _BOARD_STAR_H
+#include "version.h"
 
 #include "game/board/space.h"
 
@@ -11,6 +12,6 @@ void BoardStarExec(s32 arg0, s32 arg1);
 void BoardStarGive(s32 arg0, Vec *arg1);
 void BoardStarShowNext(s32 arg0);
 
-extern s32 boardStarSndTbl[];
+SHARED_SYM extern s32 boardStarSndTbl[];
 
 #endif

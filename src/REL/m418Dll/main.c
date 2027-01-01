@@ -10,6 +10,47 @@
 
 #include "REL/m418Dll.h"
 #include "version.h"
+#include "game/bowser_mode.h"
+
+/*
+ * Bowser Mode (4v1) changes to Hide and Go BOOM!
+ *   Normal game: 1 player picks the cannon, 3 players hide.
+ *   Bowser Mode: Bowser (companion app) picks the cannon, all 4 heroes hide.
+ * Bowser sits in an extra "seat" (index 4). That seat still needs a body for
+ * the existing animations, so it borrows a character none of the heroes are
+ * using as a stand-in until a real Bowser model is wired in.
+ * The stage only has art for 3 hiders (3 pipes, 3 trapdoors, 3 markers), so
+ * the 4th hider shares hider 3's art, nudged sideways (M418_ART / _DX).
+ */
+#define M418_HIDER_MAX 4
+#define M418_SEAT_MAX 5
+#define M418_BOWSER_SEAT 4
+#define M418_ART(i) ((i) < 3 ? (i) : 2)
+#define M418_ART_DX(i) ((i) < 3 ? 0.0f : 80.0f)
+
+static s32 m418Bowser = 0;     /* Bowser Mode game */
+static s32 m418HiderNum = 3;   /* 4 in Bowser Mode */
+static s32 m418SeatNum = 4;    /* 5 in Bowser Mode (heroes + Bowser's seat) */
+
+/* v14 rule: Bowser still fires 3 of the 4 cannons, but with 4 heroes he
+ * wins when at most 1 hero is left. (Needing all 4 made him lose every
+ * time the heroes each took their own cannon.) Spread out, the heroes
+ * always lose 3; their best play is pairing up (2 and 2), a coin flip. */
+#define M418_BOWSER_WIN_LEFT (m418Bowser ? 1 : 0)
+
+/* v14: the real Bowser model in seat 4 (see M418BowserCreate) */
+#define M418_BOWSER_SCALE 0.8f
+static s16 m418BowserMdl = -1;
+static s16 m418BowserMot[3] = { -1, -1, -1 }; /* idle, walk, laugh */
+static s32 m418BowserMotCur = -1;
+static Vec m418BowserLast;
+
+static void M418Vibrate(s32 player, s16 duration, s16 off, s16 on)
+{
+    if (player >= 0 && player < 4) {
+        omVibrate(player, duration, off, on);
+    }
+}
 
 
 #ifndef __MWERKS__
@@ -66,10 +107,10 @@ typedef struct M418DllUnkStruct4 {
 
 typedef struct M418DllUnkStruct6 {
     s32 unk0;
-    s32 unk4[3];
-    s32 unk10[3];
-    s32 unk1C[3];
-    s32 unk28[3];
+    s32 unk4[M418_HIDER_MAX];
+    s32 unk10[M418_HIDER_MAX];
+    s32 unk1C[M418_HIDER_MAX];
+    s32 unk28[M418_HIDER_MAX];
     s32 unk34;
     s32 unk38;
     s32 unk3C;
@@ -86,7 +127,7 @@ typedef struct M418DllWorkStruct {
 
 // bss
 M418DllUnkStruct6 lbl_1_bss_3EC;
-M418DllUnkStruct3 lbl_1_bss_26C[4];
+M418DllUnkStruct3 lbl_1_bss_26C[M418_SEAT_MAX];
 s32 lbl_1_bss_240[11];
 M418DllUnkStruct lbl_1_bss_1F4;
 M418DllUnkStruct2 lbl_1_bss_1E0;
@@ -419,7 +460,7 @@ void fn_1_E74(omObjData *object)
             temp_r30->unk8 = -1.47f;
             object->work[1] = 6;
             fn_1_158(1, 4.0f);
-            omVibrate(temp_r28->unk4, 0xC, 6, 6);
+            M418Vibrate(temp_r28->unk4, 0xC, 6, 6);
             HuAudFXPlay(0x5DA);
         }
         else {
@@ -427,7 +468,7 @@ void fn_1_E74(omObjData *object)
                 Hu3DModelObjMtxGet(object->model[0], "taihou-null4", sp18);
                 Hu3DModelPosSet(object->model[6], sp18[0][3], sp18[1][3], sp18[2][3]);
                 fn_1_158(1, 4.0f);
-                omVibrate(temp_r28->unk4, 0xC, 6, 6);
+                M418Vibrate(temp_r28->unk4, 0xC, 6, 6);
                 temp_r30->unk4 = 0.0f;
                 temp_r30->unk8 = 0.0f;
                 object->work[1] = 4;
@@ -784,7 +825,36 @@ void fn_1_3138(void)
 {
     M418DllUnkStruct3 *temp_r31;
     s32 var_r30;
+    s32 used;
 
+    /* Only the 4v1 game launched from a Bowser Mode board counts, not
+     * Hide and Go BOOM! picked later from the minigame menu. */
+    m418Bowser = BowserModeMGTake(BOWSER_MG_BOOM);
+    m418HiderNum = m418Bowser ? 4 : 3;
+    m418SeatNum = m418Bowser ? 5 : 4;
+    m418BowserMdl = -1;
+    m418BowserMotCur = -1;
+    if (m418Bowser) {
+        /* Bowser's seat: no controller, a spare character as stand-in. */
+        temp_r31 = &lbl_1_bss_26C[M418_BOWSER_SEAT];
+        used = 0;
+        for (var_r30 = 0; var_r30 < 4; var_r30++) {
+            used |= 1 << GWPlayerCfg[var_r30].character;
+        }
+        for (var_r30 = 7; var_r30 > 0; var_r30--) {
+            if (!(used & (1 << var_r30))) {
+                break;
+            }
+        }
+        temp_r31->unk4 = M418_BOWSER_SEAT;
+        temp_r31->unk8 = 0;
+        temp_r31->unkC = 0;
+        temp_r31->unk10 = 0;
+        temp_r31->unk14 = var_r30;
+        temp_r31->unk18 = 0;
+        bowserModeWork.mg_cannon = 0xFF;
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     for (var_r30 = 0; var_r30 < 4; var_r30++) {
         temp_r31 = &lbl_1_bss_26C[var_r30];
         temp_r31->unk4 = var_r30;
@@ -948,7 +1018,7 @@ void fn_1_3444(omObjData *object, Vec arg1, f32 arg8, f32 arg9)
         if (object->trans.y <= 0.0f) {
             object->trans.y = 0.0f;
             temp_r30->unk1C = temp_r30->unk20 = 0.0f;
-            omVibrate(temp_r30->unk4, 0xC, 6, 6);
+            M418Vibrate(temp_r30->unk4, 0xC, 6, 6);
         }
         temp_r30->unk20 += 0.11f;
     }
@@ -1032,7 +1102,7 @@ void fn_1_3EB0(omObjData *object, Vec arg1, f32 arg8, f32 arg9)
         if (object->trans.y <= 0.0f) {
             object->trans.y = 0.0f;
             temp_r30->unk1C = temp_r30->unk20 = 0.0f;
-            omVibrate(temp_r30->unk4, 0xC, 6, 6);
+            M418Vibrate(temp_r30->unk4, 0xC, 6, 6);
         }
         temp_r30->unk20 += 0.11f;
     }
@@ -1050,7 +1120,7 @@ void fn_1_3EB0(omObjData *object, Vec arg1, f32 arg8, f32 arg9)
     }
 }
 
-s32 lbl_1_data_1E0[4][2] = { { -1, 127 }, { -1, 127 }, { -1, 127 }, { -1, 127 } };
+s32 lbl_1_data_1E0[M418_SEAT_MAX][2] = { { -1, 127 }, { -1, 127 }, { -1, 127 }, { -1, 127 }, { -1, 127 } };
 
 void fn_1_46C4(omObjData *object)
 {
@@ -1071,7 +1141,7 @@ void fn_1_46C4(omObjData *object)
             if (temp_r31->unk28 <= 0.0f) {
                 temp_r31->unk28 = 15.0f;
                 temp_r31->unk24 = 2;
-                omVibrate(temp_r31->unk4, 0xC, 0xC, 0);
+                M418Vibrate(temp_r31->unk4, 0xC, 0xC, 0);
                 lbl_1_data_1E0[object->work[0]][0] = CharFXPlay(temp_r31->unk14, 0x123);
                 lbl_1_data_1E0[object->work[0]][1] = 0x7F;
                 HuAudFXPlay(0x5D4);
@@ -1132,7 +1202,80 @@ void fn_1_46C4(omObjData *object)
     }
 }
 
-void fn_1_4C84(omObjData *object)
+/* ---- v14: the real Bowser in his seat ------------------------------------
+ * Seat 4 still runs on a stand-in character, because every animation and
+ * timing in this game is built for one. The stand-in is now invisible and a
+ * Bowser model (DATADIR_BKOOPA 7, as m457 and m463 load him) copies its
+ * position and facing every frame, walking when it walks and laughing when
+ * it lights a fuse. The torch is no longer hooked to the stand-in's hand;
+ * it is placed at Bowser's hand instead. If Bowser cannot be made, the
+ * stand-in simply stays visible as in v13. */
+
+static void M418BowserCreate(OMOBJ *object)
+{
+    m418BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m418BowserMdl == -1) {
+        return;
+    }
+    m418BowserMot[0] = Hu3DJointMotionFile(m418BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+    m418BowserMot[1] = Hu3DJointMotionFile(m418BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 9));
+    m418BowserMot[2] = Hu3DJointMotionFile(m418BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+    Hu3DMotionSet(m418BowserMdl, m418BowserMot[0]);
+    Hu3DModelAttrSet(m418BowserMdl, HU3D_MOTATTR_LOOP);
+    m418BowserMotCur = 0;
+    Hu3DModelShadowSet(m418BowserMdl);
+    Hu3DModelLayerSet(m418BowserMdl, Hu3DData[object->mdlId[0]].layerNo);
+    m418BowserLast = object->trans;
+}
+
+static void M418BowserMotion(s32 which, u32 attr)
+{
+    if (which == m418BowserMotCur || m418BowserMot[which] == -1) {
+        return;
+    }
+    Hu3DMotionShiftSet(m418BowserMdl, m418BowserMot[which], 0.0f, 8.0f, attr);
+    m418BowserMotCur = which;
+}
+
+static void M418BowserUpdate(OMOBJ *object)
+{
+    M418DllUnkStruct3 *seat = &lbl_1_bss_26C[object->work[0]];
+    float s, c, moved;
+    Vec hand;
+
+    if (m418BowserMdl == -1) {
+        return;
+    }
+    Hu3DModelAttrSet(object->mdlId[0], HU3D_ATTR_DISPOFF);
+    Hu3DModelPosSet(m418BowserMdl, object->trans.x, object->trans.y, object->trans.z);
+    Hu3DModelRotSet(m418BowserMdl, 0.0f, object->rot.y, 0.0f);
+    Hu3DModelScaleSet(m418BowserMdl, object->scale.x * M418_BOWSER_SCALE, object->scale.y * M418_BOWSER_SCALE,
+        object->scale.z * M418_BOWSER_SCALE);
+    moved = (object->trans.x - m418BowserLast.x) * (object->trans.x - m418BowserLast.x)
+        + (object->trans.z - m418BowserLast.z) * (object->trans.z - m418BowserLast.z);
+    m418BowserLast = object->trans;
+    if (seat->unk5C == 1) {
+        M418BowserMotion(2, 0); /* lighting a fuse: his laugh */
+    }
+    else if (moved > 0.25f) {
+        M418BowserMotion(1, HU3D_MOTATTR_LOOP);
+    }
+    else if (m418BowserMotCur != 2 || Hu3DMotionEndCheck(m418BowserMdl)) {
+        M418BowserMotion(0, HU3D_MOTATTR_LOOP);
+    }
+    if (seat->unk8 == 0 && object->work[1] == 0) {
+        /* the torch in his right hand, out in front of him */
+        s = sind(object->rot.y);
+        c = cosd(object->rot.y);
+        hand.x = object->trans.x + (-60.0f * c + 55.0f * s) * object->scale.x;
+        hand.y = object->trans.y + 120.0f * object->scale.y;
+        hand.z = object->trans.z + (60.0f * s + 55.0f * c) * object->scale.z;
+        Hu3DModelPosSet(object->mdlId[11], hand.x, hand.y, hand.z);
+        Hu3DModelRotSet(object->mdlId[11], 0.0f, object->rot.y, 0.0f);
+    }
+}
+
+void fn_1_4C84(OMOBJ *object)
 {
     Mtx sp14;
     Vec sp8;
@@ -1146,6 +1289,9 @@ void fn_1_4C84(omObjData *object)
     u32 temp_r3;
 
     temp_r30 = &lbl_1_bss_26C[object->work[0]];
+    if (m418Bowser && object->work[0] == M418_BOWSER_SEAT) {
+        M418BowserUpdate(object);
+    }
     if (temp_r30->unk8 == 0) {
         var_f31 = (0.5f * temp_r30->unk3C) + ((CRot.x / 90.0f) * (0.5f * temp_r30->unk3C));
         temp_r29 = &Hu3DData[object->model[12]];
@@ -1184,10 +1330,15 @@ void fn_1_4F60(omObjData *object)
     Hu3DModelPosSet(object->model[1], 0.0f, -5000.0f, 0.0f);
     Hu3DModelShadowSet(object->model[0]);
     if (temp_r30->unk8 == 0) {
-        Hu3DMotionOverlaySet(object->model[0], object->motion[9]);
-        Hu3DMotionOverlaySpeedSet(object->model[0], 0.0f);
-        object->model[11] = Hu3DModelCreateFile(0x31002F);
-        Hu3DModelHookSet(object->model[0], CharModelItemHookGet(temp_r30->unk14, 2, 0), object->model[11]);
+        Hu3DMotionOverlaySet(object->mdlId[0], object->mtnId[9]);
+        Hu3DMotionOverlaySpeedSet(object->mdlId[0], 0.0f);
+        object->mdlId[11] = Hu3DModelCreateFile(0x31002F);
+        if (m418Bowser && object->work[0] == M418_BOWSER_SEAT) {
+            M418BowserCreate(object);
+        }
+        if (m418BowserMdl == -1 || object->work[0] != M418_BOWSER_SEAT) {
+            Hu3DModelHookSet(object->mdlId[0], CharModelItemHookGet(temp_r30->unk14, 2, 0), object->mdlId[11]);
+        }
         if ((temp_r30->unk14 == 4) || (temp_r30->unk14 == 5)) {
             Hu3DModelScaleSet(object->model[11], 1.0f, 1.2f, 1.0f);
         }
@@ -1333,9 +1484,9 @@ void fn_1_5970(s32 arg0)
 
     temp_r29 = &lbl_1_bss_3EC;
 
-    for (var_r31 = 0; var_r31 < 3; var_r31++) {
+    for (var_r31 = 0; var_r31 < m418HiderNum; var_r31++) {
         temp_r30 = &lbl_1_bss_26C[temp_r29->unk4[var_r31]];
-        omSetTra(temp_r30->unk0, lbl_1_data_240[var_r31].x, lbl_1_data_240[var_r31].y, lbl_1_data_240[var_r31].z - 50.0f);
+        omSetTra(temp_r30->unk0, lbl_1_data_240[M418_ART(var_r31)].x + M418_ART_DX(var_r31), lbl_1_data_240[M418_ART(var_r31)].y, lbl_1_data_240[M418_ART(var_r31)].z - 50.0f);
         temp_r30->unk4C = 0;
     }
 
@@ -1349,6 +1500,7 @@ Vec lbl_1_data_264[4] = {
     { -355.0f, 0.0f, -680.0f },
     { 5.0f, 0.0f, -680.0f },
     { 365.0f, 0.0f, -680.0f },
+    { 445.0f, 0.0f, -680.0f }, /* Bowser Mode: 4th hider, next to pipe 3 */
 };
 
 s32 fn_1_5A6C(s32 arg0)
@@ -1363,7 +1515,7 @@ s32 fn_1_5A6C(s32 arg0)
     s32 var_r24;
 
     temp_r27 = &lbl_1_bss_3EC;
-    for (var_r31 = 0; var_r31 < 3; var_r31++) {
+    for (var_r31 = 0; var_r31 < m418HiderNum; var_r31++) {
         temp_r30 = &lbl_1_bss_26C[temp_r27->unk4[var_r31]];
         if (temp_r30->unk4C == 0) {
             if ((rand8() % 5) == 0) {
@@ -1383,7 +1535,7 @@ s32 fn_1_5A6C(s32 arg0)
             }
         }
         else {
-            fn_1_3EB0(temp_r30->unk0, lbl_1_data_264[var_r31], 0.0f, 9.0f);
+            fn_1_3EB0(temp_r30->unk0, lbl_1_data_264[var_r31], 0.0f, 9.0f); /* [3] filled in for Bowser Mode */
         }
     }
     if (fn_1_B0C8(&lbl_1_bss_50, 0) >= 0x3C) {
@@ -1500,6 +1652,54 @@ s32 fn_1_6038(omObjData *object, s32 arg1)
 
     temp_r30 = &lbl_1_bss_26C[object->work[0]];
     var_r31 = temp_r30->unk4C;
+    if (m418Bowser && object->work[0] == M418_BOWSER_SEAT) {
+        /* Bowser Mode: Bowser picks with his live controller exactly like
+         * the normal solo player (B, A, Y, X = cannons 0-3), or by tapping a
+         * cannon in the companion app. If neither happens within a few
+         * seconds, pick a random one so the game keeps moving. */
+        if (arg1 <= 10) {
+            /* first frame of this pick window (fn_1_75E4 starts at 10):
+             * drop app taps left over from the previous round */
+            bowserModeWork.cmd_ack = bowserModeWork.cmd_seq;
+        }
+        bowserModeWork.phase = BOWSER_PHASE_MG_CANNON;
+        BowserModePadUpdate();
+        if (bowserPadBtnDown & PAD_BUTTON_B) {
+            var_r31 = 0;
+        }
+        else if (bowserPadBtnDown & PAD_BUTTON_A) {
+            var_r31 = 1;
+        }
+        else if (bowserPadBtnDown & PAD_BUTTON_Y) {
+            var_r31 = 2;
+        }
+        else if (bowserPadBtnDown & PAD_BUTTON_X) {
+            var_r31 = 3;
+        }
+        else if (BowserModeCmdPoll() == BOWSER_CMD_PICK_CANNON && bowserCmdArg0 < 4) {
+            var_r31 = bowserCmdArg0;
+        }
+        else if (arg1 >= BOWSER_WAIT_CANNON) {
+            var_r31 = rand8() % 4;
+        }
+        if (var_r31 != -1) {
+            if (lbl_1_bss_170[var_r31].unk18s == 1) {
+                /* already fired there: take the next free cannon */
+                for (var_r29 = 0; var_r29 < 4; var_r29++) {
+                    if (lbl_1_bss_170[var_r29].unk18s != 1) {
+                        break;
+                    }
+                }
+                var_r31 = (var_r29 < 4) ? var_r29 : -1;
+            }
+            if (var_r31 != -1) {
+                lbl_1_bss_170[var_r31].unk18s = 1;
+                bowserModeWork.mg_cannon = var_r31;
+                bowserModeWork.phase = BOWSER_PHASE_MG_WAIT;
+            }
+        }
+        return var_r31;
+    }
     if (temp_r30->unkC != 0) {
         switch (temp_r30->unk10) {
             case 0:
@@ -1655,7 +1855,7 @@ void fn_1_6808(s32 arg0)
 
     HuAudAUXVolSet(0x40, 0x40);
 
-    for (var_r31 = 0; var_r31 < 3; var_r31++) {
+    for (var_r31 = 0; var_r31 < m418HiderNum; var_r31++) {
         var_r29 = &lbl_1_bss_26C[var_r30->unk4[var_r31]];
         var_r29->unk4C = -1;
     }
@@ -1685,7 +1885,7 @@ s32 fn_1_6914(s32 arg0)
 
     var_r26 = &lbl_1_bss_3EC;
 
-    for (var_r29 = 0; var_r29 < 3; var_r29++) {
+    for (var_r29 = 0; var_r29 < m418HiderNum; var_r29++) {
         temp_r31 = &lbl_1_bss_26C[var_r26->unk4[var_r29]];
         temp_r27 = fn_1_B0C8(&lbl_1_bss_38, 0);
         temp_r31->unk4C = fn_1_5DF0(temp_r31->unk0, temp_r27);
@@ -1753,7 +1953,7 @@ void fn_1_6EB4(s32 arg0)
 
     var_r31->unk34 = 0;
 
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         temp_r29 = &lbl_1_bss_26C[var_r31->unk4[var_r30]];
         if (temp_r29->unk4C == -1) {
             var_r31->unk34++;
@@ -1780,10 +1980,10 @@ s32 fn_1_6F38(s32 arg0)
         return fn_1_B034(&lbl_1_bss_38, 9);
     }
 
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         temp_r31 = &lbl_1_bss_26C[temp_r28->unk4[var_r30]];
         if (temp_r31->unk4C == -1) {
-            if (temp_r29->unk4[var_r30] == 0) {
+            if (temp_r29->unk4[M418_ART(var_r30)] == 0) {
                 if ((rand8() % 10) == 0) {
                     var_r26 = 1;
                 }
@@ -1793,11 +1993,11 @@ s32 fn_1_6F38(s32 arg0)
                 if ((var_r26 != 0) || (fn_1_B0C8(&lbl_1_bss_38, 0) >= 10)) {
                     HuAudFXPlay(0x5DC);
                     CharFXPlay(temp_r31->unk14, 0x128);
-                    temp_r29->unk4[var_r30] = 2;
-                    Hu3DModelShadowDispOff(temp_r31->unk0->model[0]);
+                    temp_r29->unk4[M418_ART(var_r30)] = 2;
+                    Hu3DModelShadowDispOff(temp_r31->unk0->mdlId[0]);
                     fn_1_ABC4(temp_r31->unk0, 0, 7, 0x1E, 0);
                     temp_r31->unk50 = fn_1_B0C8(&lbl_1_bss_38, 0);
-                    omVibrate(temp_r31->unk4, 0xC, 6, 6);
+                    M418Vibrate(temp_r31->unk4, 0xC, 6, 6);
                 }
             }
             else if (fn_1_B0C8(&lbl_1_bss_38, 0) >= (temp_r31->unk50 + 0x1E)) {
@@ -1805,8 +2005,8 @@ s32 fn_1_6F38(s32 arg0)
             }
             if (fn_1_B0C8(&lbl_1_bss_38, 0) >= (temp_r31->unk50 + 0x3C)) {
                 var_f31 = fn_1_AA30(-200.0f, -110.0f, fn_1_B0C8(&lbl_1_bss_38, 0) - (temp_r31->unk50 + 0x3C), 90.0f);
-                Hu3DModelPosSet(temp_r29->unk0->model[var_r30 + 8], -350.0f + (360.0f * var_r30), var_f31, -660.0f);
-                Hu3DModelRotSet(temp_r29->unk0->model[var_r30 + 8], 0.0f, 0.0f, 20.0f);
+                Hu3DModelPosSet(temp_r29->unk0->mdlId[M418_ART(var_r30) + 8], -350.0f + (360.0f * M418_ART(var_r30)) + M418_ART_DX(var_r30), var_f31, -660.0f);
+                Hu3DModelRotSet(temp_r29->unk0->mdlId[M418_ART(var_r30) + 8], 0.0f, 0.0f, 20.0f);
             }
         }
     }
@@ -1912,11 +2112,17 @@ s32 fn_1_75E4(s32 arg0)
         var_r29 = 1;
     }
     if (var_r29 != 0) {
-        Hu3DModelObjMtxGet(temp_r31->unk0->model[0], lbl_1_data_1C0[temp_r31->unk14], sp8);
-        Hu3DModelObjMtxGet(temp_r31->unk0->model[12], "g031i00-itemhook_eff", sp38);
-        Hu3DModelPosSet(temp_r31->unk0->model[13], sp38[0][3] + sp8[0][3], 80.0f + (sp38[1][3] + sp8[1][3]), sp38[2][3] + sp8[2][3]);
-        Hu3DModelScaleSet(temp_r31->unk0->model[13], 0.5f, 0.5f, 0.5f);
-        Hu3DMotionSpeedSet(temp_r31->unk0->model[13], 2.0f);
+        Hu3DModelObjMtxGet(temp_r31->unk0->mdlId[0], lbl_1_data_1C0[temp_r31->unk14], sp8);
+        if (m418BowserMdl != -1 && temp_r31->unk0->work[0] == M418_BOWSER_SEAT) {
+            /* v14: the torch is in Bowser's hand, not the hidden stand-in's */
+            sp8[0][3] = Hu3DData[temp_r31->unk0->mdlId[11]].pos.x;
+            sp8[1][3] = Hu3DData[temp_r31->unk0->mdlId[11]].pos.y;
+            sp8[2][3] = Hu3DData[temp_r31->unk0->mdlId[11]].pos.z;
+        }
+        Hu3DModelObjMtxGet(temp_r31->unk0->mdlId[12], "g031i00-itemhook_eff", sp38);
+        Hu3DModelPosSet(temp_r31->unk0->mdlId[13], sp38[0][3] + sp8[0][3], 80.0f + (sp38[1][3] + sp8[1][3]), sp38[2][3] + sp8[2][3]);
+        Hu3DModelScaleSet(temp_r31->unk0->mdlId[13], 0.5f, 0.5f, 0.5f);
+        Hu3DMotionSpeedSet(temp_r31->unk0->mdlId[13], 2.0f);
         fn_1_ABC4(temp_r31->unk0, 0xD, 0xD, 0, 0);
         return fn_1_AF38(&lbl_1_bss_38);
     }
@@ -1984,7 +2190,7 @@ void fn_1_7A68(s32 arg0)
     if (temp_r30->unk4C != -1) {
         temp_r31->unk10[0] = temp_r31->unk10[1] = temp_r31->unk10[2] = -1;
 
-        for (var_r28 = 0; var_r28 < 3; var_r28++) {
+        for (var_r28 = 0; var_r28 < m418HiderNum; var_r28++) {
             temp_r27 = &lbl_1_bss_26C[temp_r31->unk4[var_r28]];
             if (temp_r30->unk4C == temp_r27->unk4C) {
                 temp_r31->unk10[var_r26++] = temp_r27->unk0->work[0];
@@ -2021,13 +2227,16 @@ s32 fn_1_7B68(s32 arg0)
     }
     if (temp_r28->unkC == 3) {
 
-        for (var_r27 = 0; var_r27 < 3; var_r27++) {
+        for (var_r27 = 0; var_r27 < m418HiderNum; var_r27++) {
             if (temp_r30->unk10[var_r27] != -1) {
                 temp_r31 = &lbl_1_bss_26C[temp_r30->unk10[var_r27]];
                 Hu3DModelObjMtxGet(*temp_r28->unk0->model, "taihou-null4", (f32(*)[4]) & sp8[0]);
                 omSetTra(temp_r31->unk0, sp8[0][3], sp8[1][3] - 25.0f, 50.0f + sp8[2][3]);
                 omSetRot(temp_r31->unk0, 0.0f, 180.0f, 0.0f);
                 fn_1_AD14(temp_r31->unk0, 0, 8, 0, 2);
+                if (m418Bowser) {
+                    BowserModeHeroOut(temp_r31->unk4); /* v17z10: first out pays Loser's Penalty */
+                }
                 temp_r31->unk4C = -1;
                 temp_r31->unk24 = 0;
                 if (var_r26 >= 2) {
@@ -2035,7 +2244,7 @@ s32 fn_1_7B68(s32 arg0)
                 }
                 temp_r31->unk30 = var_r26++;
                 temp_r31->unk28 = 0.0f;
-                omVibrate((s16)temp_r29->unk4, 0xC, 4, 2);
+                M418Vibrate(temp_r29->unk4, 0xC, 4, 2);
             }
         }
         return fn_1_AF38(&lbl_1_bss_38);
@@ -2084,13 +2293,13 @@ s32 fn_1_7E24(s32 arg0)
     }
     var_r31->unk38++;
 
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         var_r25 = &lbl_1_bss_26C[var_r31->unk4[var_r30]];
         if (var_r25->unk4C != -1) {
             var_r29++;
         }
     }
-    if (var_r29 == 0) {
+    if (var_r29 <= M418_BOWSER_WIN_LEFT) {
         return 1;
     }
     else {
@@ -2319,12 +2528,17 @@ s32 fn_1_88B4(s32 arg0)
     fn_1_87D0(0);
     lbl_1_bss_10 = 0;
 
-    for (var_r31 = 0; var_r31 < 3; var_r31++) {
+    for (var_r31 = 0; var_r31 < m418HiderNum; var_r31++) {
         var_r28 = &lbl_1_bss_26C[var_r30->unk4[var_r31]];
         if (var_r28->unk4C != -1) {
             var_r29 = 1;
-            lbl_1_bss_10 = 1;
+            lbl_1_bss_10++; /* survivors */
         }
+    }
+    if (lbl_1_bss_10 <= M418_BOWSER_WIN_LEFT) {
+        /* Bowser Mode: 1 hero left over still counts as Bowser's win */
+        var_r29 = 5;
+        lbl_1_bss_10 = 0;
     }
     if (var_r29 == 5) {
         var_r27 = &lbl_1_bss_26C[var_r30->unk0];
@@ -2346,7 +2560,7 @@ void fn_1_89B0(s32 arg0)
 
     var_r29 = 0;
     var_r31 = &lbl_1_bss_3EC;
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         temp_r28 = &lbl_1_bss_26C[var_r31->unk4[var_r30]];
         if (temp_r28->unk4C != -1) {
             var_r31->unk1C[var_r29] = var_r31->unk28[var_r29] = temp_r28->unk4C;
@@ -2366,6 +2580,12 @@ void fn_1_89B0(s32 arg0)
             var_r31->unk1C[1] = 1;
             var_r31->unk1C[2] = 2;
             break;
+        case 4: /* Bowser Mode: all 4 heroes survived */
+            var_r31->unk1C[0] = 6;
+            var_r31->unk1C[1] = 7;
+            var_r31->unk1C[2] = 8;
+            var_r31->unk1C[3] = 9;
+            break;
     }
     if (var_r31->unk28[0] == var_r31->unk28[1]) {
         var_r31->unk28[1] = -1;
@@ -2375,6 +2595,10 @@ void fn_1_89B0(s32 arg0)
     }
     if (var_r31->unk28[1] == var_r31->unk28[2]) {
         var_r31->unk28[2] = -1;
+    }
+    if (m418HiderNum > 3 && (var_r31->unk28[3] == var_r31->unk28[0] || var_r31->unk28[3] == var_r31->unk28[1]
+        || var_r31->unk28[3] == var_r31->unk28[2])) {
+        var_r31->unk28[3] = -1;
     }
 
     for (var_r30 = 0; var_r30 < 4; var_r30++) {
@@ -2391,7 +2615,7 @@ s32 fn_1_8B14(s32 arg0)
     s32 var_r28;
 
     var_r29 = &lbl_1_bss_3EC;
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         if (var_r29->unk28[var_r30] != -1) {
             temp_r31 = &lbl_1_bss_170[var_r29->unk28[var_r30]];
             if (temp_r31->unkC == 0) {
@@ -2431,7 +2655,7 @@ void fn_1_8C84(s32 arg0)
 
     s32 var_r27 = 0;
     temp_r29 = &lbl_1_bss_3EC;
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         temp_r31 = &lbl_1_bss_26C[temp_r29->unk4[var_r30]];
         if (temp_r31->unk4C != -1) {
             omSetRot(temp_r31->unk0, 0.0f, 0.0f, 0.0f);
@@ -2447,8 +2671,10 @@ void fn_1_8C84(s32 arg0)
 
 Vec lbl_1_data_3CC[4] = { { -540.0f, 225.0f, -900.0f }, { -180.0f, 225.0f, -900.0f }, { 180.0f, 225.0f, -900.0f }, { 540.0f, 225.0f, -900.0f } };
 
-Vec lbl_1_data_3FC[6] = { { -200.0f, 0.0f, -450.0f }, { 0.0f, 0.0f, -400.0f }, { 200.0f, 0.0f, -450.0f }, { 0.0f, 0.0f, -400.0f },
-    { -100.0f, 0.0f, -425.0f }, { 100.0f, 0.0f, -425.0f } };
+Vec lbl_1_data_3FC[10] = { { -200.0f, 0.0f, -450.0f }, { 0.0f, 0.0f, -400.0f }, { 200.0f, 0.0f, -450.0f }, { 0.0f, 0.0f, -400.0f },
+    { -100.0f, 0.0f, -425.0f }, { 100.0f, 0.0f, -425.0f },
+    /* Bowser Mode: 4 survivors */
+    { -300.0f, 0.0f, -450.0f }, { -100.0f, 0.0f, -400.0f }, { 100.0f, 0.0f, -400.0f }, { 300.0f, 0.0f, -450.0f } };
 
 s32 fn_1_8D70(s32 arg0)
 {
@@ -2461,7 +2687,7 @@ s32 fn_1_8D70(s32 arg0)
 
     temp_r30 = &lbl_1_bss_3EC;
 
-    for (var_r29 = 0; var_r29 < 3; var_r29++) {
+    for (var_r29 = 0; var_r29 < m418HiderNum; var_r29++) {
         temp_r31 = &lbl_1_bss_26C[temp_r30->unk4[var_r29]];
         if (temp_r31->unk4C != -1) {
             if (temp_r31->unk54 == 0) {
@@ -2493,14 +2719,14 @@ s32 fn_1_8D70(s32 arg0)
 
 void fn_1_8F74(s32 arg0)
 {
-    s32 sp8[3];
+    s32 sp8[M418_HIDER_MAX] = { -1, -1, -1, -1 };
     M418DllUnkStruct3 *temp_r31;
     s32 var_r30;
     M418DllUnkStruct6 *var_r29;
     M418DllUnkStruct3 *temp_r28;
 
     var_r29 = &lbl_1_bss_3EC;
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         temp_r31 = &lbl_1_bss_26C[var_r29->unk4[var_r30]];
         if (temp_r31->unk4C != -1) {
             fn_1_ABC4(temp_r31->unk0, 0, 5, 10, 0);
@@ -2510,7 +2736,7 @@ void fn_1_8F74(s32 arg0)
     temp_r28 = &lbl_1_bss_26C[var_r29->unk0];
     fn_1_ABC4(temp_r28->unk0, 0, 6, 10, 0);
     fn_1_87D0(1);
-    lbl_1_bss_14 = MGSeqCreate(5, 3, sp8[0], sp8[1], sp8[2], -1);
+    lbl_1_bss_14 = MGSeqCreate(5, 3, sp8[0], sp8[1], sp8[2], sp8[3]);
     HuAudSStreamPlay(1);
 }
 
@@ -2571,7 +2797,9 @@ void fn_1_91E4(s32 arg0)
         fn_1_ABC4(temp_r28->unk0, 0, 3, 10, 1);
     }
     fn_1_87D0(2);
-    lbl_1_bss_14 = MGSeqCreate(5, 3, temp_r31->unk14, -1, -1, -1);
+    /* Bowser Mode: the seeker seat is the invisible stand-in, so the banner
+     * showed that hero's name. 8 = "BOWSER" in the win banner table. */
+    lbl_1_bss_14 = MGSeqCreate(5, 3, m418Bowser ? 8 : temp_r31->unk14, -1, -1, -1);
     HuAudSStreamPlay(1);
 }
 
@@ -2620,7 +2848,7 @@ void fn_1_93FC(omObjData *object)
     if (WipeStatGet() == 0) {
         var_r30 = &lbl_1_bss_3EC;
         if (lbl_1_bss_10 != 0) {
-            for (var_r31 = 0; var_r31 < 3; var_r31++) {
+            for (var_r31 = 0; var_r31 < m418HiderNum; var_r31++) {
                 var_r29 = &lbl_1_bss_26C[var_r30->unk4[var_r31]];
                 temp_r27 = var_r29->unk4;
                 if (_CheckFlag(0x1000C) == 0) {
@@ -2631,9 +2859,24 @@ void fn_1_93FC(omObjData *object)
         else {
             var_r28 = &lbl_1_bss_26C[var_r30->unk0];
             temp_r26 = var_r28->unk4;
-            if (_CheckFlag(0x1000CU) == 0) {
+            if (_CheckFlag(0x1000CU) == 0 && temp_r26 < 4) { /* Bowser's seat has no GWPlayer */
                 GWPlayer[temp_r26].coin_win = 10;
             }
+            /* Bowser Mode v17z3 (Kyle): Bowser won with one hero never shot.
+             * That hero survived: BowserModeMGResult sees them as a survivor
+             * (no loss, no Loser's Penalty) and pays them the survival bonus
+             * on the results screen (v17z4: 5 coins, not the win's 10). */
+            if (m418Bowser && _CheckFlag(0x1000CU) == 0) {
+                for (var_r31 = 0; var_r31 < m418HiderNum; var_r31++) {
+                    var_r29 = &lbl_1_bss_26C[var_r30->unk4[var_r31]];
+                    if (var_r29->unk4C != -1 && var_r29->unk4 >= 0 && var_r29->unk4 < 4) {
+                        GWPlayer[var_r29->unk4].coin_win = BOWSER_SURVIVE_COINS;
+                    }
+                }
+            }
+        }
+        if (m418Bowser) {
+            BowserModeMGResult(lbl_1_bss_10 == 0);
         }
         HuAudFadeOut(0x3E8);
         CharModelKill(-1);
@@ -2693,7 +2936,7 @@ void fn_1_958C(void)
         temp_r26->unk0->work[1] = -1U;
     }
 
-    for (var_r30 = 0; var_r30 < 4; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418SeatNum; var_r30++) {
         temp_r31 = &lbl_1_bss_26C[var_r30];
         if (temp_r31->unk8 != 0) {
             omSetTra(temp_r31->unk0, 0.0f, -5000.0f, 0.0f);
@@ -2719,7 +2962,7 @@ void fn_1_958C(void)
     }
 
     temp_r29 = &lbl_1_bss_3EC;
-    for (var_r30 = 0, var_r24 = 0; var_r30 < 4; var_r30++) {
+    for (var_r30 = 0, var_r24 = 0; var_r30 < m418SeatNum; var_r30++) {
         temp_r25 = &lbl_1_bss_26C[var_r30];
         if (temp_r25->unk8 != 0) {
             temp_r29->unk4[var_r24++] = temp_r25->unk4;
@@ -2729,7 +2972,7 @@ void fn_1_958C(void)
         }
     }
 
-    for (var_r30 = 0; var_r30 < 3; var_r30++) {
+    for (var_r30 = 0; var_r30 < m418HiderNum; var_r30++) {
         temp_r29->unk1C[var_r30] = temp_r29->unk28[var_r30] = -1;
         temp_r29->unk10[var_r30] = -1;
     }
@@ -2836,7 +3079,7 @@ void fn_1_9F94(omObjData *object)
         temp_r29->unk0->work[0] = var_r31;
     }
 
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < m418SeatNum; var_r31++) {
         temp_r28 = &lbl_1_bss_26C[var_r31];
         temp_r28->unk0 = omAddObjEx(lbl_1_bss_0, 0x400, 0x14U, 0x14U, -1, fn_1_4F60);
         temp_r28->unk0->work[0] = var_r31;

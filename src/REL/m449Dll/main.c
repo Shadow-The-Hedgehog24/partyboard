@@ -1,4 +1,5 @@
 #include "dolphin/gx/GXEnum.h"
+#include "game/bowser_mode.h"
 #include "dolphin/gx/GXVert.h"
 #include "dolphin/pad.h"
 #include "ext_math.h"
@@ -128,6 +129,20 @@ s32 lbl_1_data_48[0x12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 s32 lbl_1_data_90[4]
     = { DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x00), 0x500000, DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x17), DATA_MAKE_NUM(DATADIR_MARIOMOT, 0x85) };
 s32 lbl_1_data_A0[4] = { 0x50001C, 0x50001E, 0x50001D, 0x50001F };
+
+/* v17z96 (Kyle: "Bowser should also be added into all the story mode 1v1
+ * games he plays"): in a Bowser battle the Koopa stays, hidden, and Bowser
+ * is drawn in his place (BowserModeDuelCover). The game's four moves:
+ * stand, lean with the tilt (its frame is set from the stick), won, lost.
+ * Bowser leans with the first 15 frames of his dig, both arms in front. */
+#define M449_BOWSER_SCALE 0.7f
+#define M449_BOWSER_LEAN 15.0f
+static const BowserCoverMove m449BowserMove[4] = {
+    { BOWSER_COVER_IDLE, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_DIG, BOWSER_COVER_HOLD, 7, 0 },
+    { BOWSER_COVER_WIN, 0, 0, 0 },
+    { BOWSER_COVER_LOSE, 0, 0, 0 },
+};
 u8 lbl_1_data_B0[0x38] = { 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x08,
     0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08,
     0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x08
@@ -446,6 +461,17 @@ void fn_1_758(omObjData *var_r29)
             },
         };
         var_r31 = var_r29->data;
+        if (var_r31->unk_04 == 1 && BowserModeDuelSeat() != BOWSER_SEAT_NONE
+            && (BowserModeDuelSeat() == BOWSER_SEAT_COM) != (var_r31->unk_0C == -1)) {
+            /* QA4: a controller dropped or came back: the COM goes on with the pieces from here */
+            var_r31->unk_0C = BowserModeDuelSeat() == BOWSER_SEAT_COM ? -1 : GWPlayerCfg[1].pad_idx;
+            var_r31->unk_10 = var_r31->unk_0C != -1 ? 0 : GWPlayerCfg[1].diff;
+            var_r31->unk_208 = 0;
+            var_r31->unk_204 = rand8();
+            var_r31->unk_1C = 0;
+            var_r31->unk_18 = -1;
+            var_r31->unk_20C = var_r31->unk_210 = 0;
+        }
         sp238 = (&lbl_1_bss_54)[1 - var_r29->work[0]]->data;
         var_f29 = 0.0f;
         var_f28 = 0.0f;
@@ -1254,17 +1280,26 @@ void fn_1_758(omObjData *var_r29)
             sp128 = 180.0 + ((8.0f * var_r31->unk_58) * (0.125 + ((0.6 + var_r31->unk_5C) / 0.875)));
             var_r29->rot.y = (3.0f + sp12C) < sp128 ? (3.0f + sp12C) : ((sp12C - 3.0f) > sp128 ? (sp12C - 3.0f) : sp128);
             if (lbl_1_bss_4C == 0xA) {
-                Hu3DMotionShiftSet(var_r29->model[0], var_r29->motion[1], 39.0 * (0.5 + (0.5 * var_r31->unk_5C)), 20.0f, HU3D_MOTATTR_PAUSE);
+                Hu3DMotionShiftSet(var_r29->mdlId[0], var_r29->mtnId[1], 39.0 * (0.5 + (0.5 * var_r31->unk_5C)), 20.0f, HU3D_MOTATTR_PAUSE);
+                if (var_r31->unk_08 == -1) {
+                    BowserModeDuelCoverMove(1); /* v17z96 */
+                }
             }
         }
         else if (lbl_1_bss_48 == 0x3EC) {
             omSetRot(var_r29, 0.0f, 180.0 + ((8.0f * var_r31->unk_58) * (0.125 + ((0.6 + var_r31->unk_5C) / 0.875))), 0.0f);
-            Hu3DMotionTimeSet(var_r29->model[0], 39.0 * (0.5 + (0.5 * var_r31->unk_5C)));
+            Hu3DMotionTimeSet(var_r29->mdlId[0], 39.0 * (0.5 + (0.5 * var_r31->unk_5C)));
+            if (var_r31->unk_08 == -1) {
+                BowserModeDuelCoverFrame(M449_BOWSER_LEAN * (0.5f + (0.5f * var_r31->unk_5C))); /* v17z96 */
+            }
         }
         else if (lbl_1_bss_48 == 0x3ED) {
             if (lbl_1_bss_4C == 1) {
-                Hu3DModelAttrReset(var_r29->model[0], HU3D_MOTATTR_PAUSE);
-                Hu3DMotionShiftSet(var_r29->model[0], var_r29->motion[0], 0.0f, 12.0f, HU3D_MOTATTR_LOOP);
+                Hu3DModelAttrReset(var_r29->mdlId[0], HU3D_MOTATTR_PAUSE);
+                Hu3DMotionShiftSet(var_r29->mdlId[0], var_r29->mtnId[0], 0.0f, 12.0f, HU3D_MOTATTR_LOOP);
+                if (var_r31->unk_08 == -1) {
+                    BowserModeDuelCoverMove(0); /* v17z96 */
+                }
             }
             if (lbl_1_bss_4C >= 0x19) {
                 var_r29->rot.y *= 0.8;
@@ -1279,6 +1314,9 @@ void fn_1_758(omObjData *var_r29)
                 }
                 Hu3DMotionShiftSet(var_r29->model[0], var_r29->motion[var_r31->unk_00 == lbl_1_bss_30 ? 2 : 3], 0.0f, 8.0f,
                     ((var_r31->unk_00 == lbl_1_bss_30) && (var_r31->unk_08 == -1)) ? 0x40000001 : 0);
+                if (var_r31->unk_08 == -1) {
+                    BowserModeDuelCoverMove(var_r31->unk_00 == lbl_1_bss_30 ? 2 : 3); /* v17z96 */
+                }
             }
         }
         for (var_r30 = 0; var_r30 < 4; var_r30++) {
@@ -1464,7 +1502,7 @@ void fn_1_71A8(void)
     if ((sp8[0]->unk_0C != -1) || (sp8[1]->unk_0C != -1)) {
         HuWinMesColSet(var_r31, 0);
         HuWinMesSet(var_r31, 0x2C0002);
-        if ((sp8[0]->unk_0C == -1) && (sp8[1]->unk_0C == -1)) {
+        if (((sp8[0]->unk_0C == -1) && (sp8[1]->unk_0C == -1)) || BowserModeDuelAuto()) { /* v17z39: COM hero, skip the rules */
             HuPrcSleep(REFRESH_RATE);
             var_r29 = 1;
         }
@@ -1782,7 +1820,10 @@ void fn_1_8538(omObjData *var_r30)
         var_r31->unk_04 = var_r31->unk_00;
     }
     var_r31->unk_08 = ((var_r26 != -1) && (var_r31->unk_00 == 1)) != 0 ? -1 : GWPlayerCfg[var_r31->unk_04].character;
-    var_r31->unk_0C = ((var_r31->unk_08 == -1) || (GWPlayerCfg[var_r31->unk_04].iscom != 0)) != 0 ? -1 : GWPlayerCfg[var_r31->unk_04].pad_idx;
+    /* Bowser Mode: the Koopa (unk_08 -1) was always the computer. Story
+     * mode sets him to COM anyway, so going by iscom alone changes nothing
+     * there and lets Bowser play him with his controller. */
+    var_r31->unk_0C = (GWPlayerCfg[var_r31->unk_04].iscom != 0) ? -1 : GWPlayerCfg[var_r31->unk_04].pad_idx;
     var_r31->unk_10 = var_r31->unk_0C != -1 ? 0 : GWPlayerCfg[var_r31->unk_04].diff;
     var_r31->unk_18 = -1;
     var_r31->unk_1C = 0;
@@ -1810,11 +1851,14 @@ void fn_1_8538(omObjData *var_r30)
             var_r30->motion[var_r29] = Hu3DJointMotionFile(var_r30->model[0], lbl_1_data_A0[var_r29]);
         }
     }
-    Hu3DMotionSet(var_r30->model[0], var_r30->motion[0]);
-    Hu3DMotionTimeSet(var_r30->model[0], 20.0f);
-    Hu3DModelAttrSet(var_r30->model[0], HU3D_MOTATTR_LOOP);
-    Hu3DModelShadowSet(var_r30->model[0]);
-    CharMotionVoiceOnSet(var_r31->unk_08, var_r30->motion[3], 0);
+    Hu3DMotionSet(var_r30->mdlId[0], var_r30->mtnId[0]);
+    Hu3DMotionTimeSet(var_r30->mdlId[0], 20.0f);
+    Hu3DModelAttrSet(var_r30->mdlId[0], HU3D_MOTATTR_LOOP);
+    Hu3DModelShadowSet(var_r30->mdlId[0]);
+    if (var_r31->unk_08 == -1 && BowserModeDuelCover(var_r30->mdlId[0], m449BowserMove, 4, M449_BOWSER_SCALE, 0.0f)) {
+        BowserModeDuelCoverMove(0); /* v17z96: Bowser stands in the Koopa's place */
+    }
+    CharMotionVoiceOnSet(var_r31->unk_08, var_r30->mtnId[3], 0);
     lbl_1_data_23C[var_r31->unk_00] = var_r31->unk_00 == 0 ? (rand8() % 3) : ((lbl_1_data_23C[0] + ((rand8() % 2)) + 1) % 3);
     if (var_r31->unk_00 == 0) {
         for (var_r29 = 0; var_r29 < 3; var_r29++) {

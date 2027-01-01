@@ -29,6 +29,8 @@ void fn_1_1D08(f32, f32, f32);
 void fn_1_1D64(f32);
 void fn_1_2024(omObjData *);
 
+extern s32 m407Bowser;
+
 // bss
 Process *lbl_1_bss_34;
 omObjData *lbl_1_bss_30;
@@ -103,7 +105,7 @@ void fn_1_1DB0(Vec *arg0, Vec *arg1, f32 *arg2, s32 arg3, s32 arg4)
     temp_r31->unk_00 = arg4;
     temp_r31->unk_08 = (arg0) ? *arg0 : Center;
     temp_r31->unk_14 = (arg1) ? *arg1 : CRot;
-    temp_r31->unk_20 = (arg2) ? *arg2 : CZoom;
+    temp_r31->unk_20 = (arg2) ? *arg2 * (m407Bowser ? 1.35f : 1.0f) : CZoom; /* v17z35: wider for Bowser's lane */
     temp_r31->unk_24 = Center;
     temp_r31->unk_30 = CRot;
     temp_r31->unk_3C = CZoom;

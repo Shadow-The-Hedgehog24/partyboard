@@ -1,5 +1,6 @@
 #include "REL/executor.h"
 
+#ifdef __MWERKS__
 s32 _prolog(void) {
     const VoidFunc* ctors = _ctors;
     while (*ctors != 0) {
@@ -17,3 +18,4 @@ void _epilog(void) {
         dtors++;
     }
 }
+#endif

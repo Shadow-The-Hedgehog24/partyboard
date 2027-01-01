@@ -15,6 +15,55 @@
 
 #include "string.h"
 #include "version.h"
+#include "game/bowser_mode.h"
+
+/* Bowser Mode: Bowser secretly picks which plunger is the bomb from the
+ * companion app. Only when the game was launched from a Bowser Mode board. */
+static s32 m440Bowser;
+static s32 m440BowserWait;
+
+static s32 M440BowserBomb(s32 count)
+{
+    s32 pick;
+
+    if (count <= 0) {
+        return 0;
+    }
+    bowserModeWork.phase = BOWSER_PHASE_MG_BOMB;
+    bowserModeWork.choice_count = count;
+    if (BowserModeCmdPoll() == BOWSER_CMD_PICK_CANNON && bowserCmdArg0 < count) {
+        /* v15: the app numbers plungers left to right as the TV shows them.
+         * The game's own numbers are not in that order: plunger i stands at
+         * angle lbl_1_data_0[i] = 90, 80, 100, 70, 110 degrees (middle
+         * first, then out to each side), and a bigger angle is further
+         * left on screen. Count how many live plungers stand left of each. */
+        static const s8 angleOrder[5] = { 2, 1, 3, 0, 4 }; /* 90,80,100,70,110 ranked from the right */
+        s32 i, rank, want = bowserCmdArg0;
+        pick = 0;
+        for (i = 0; i < count; i++) {
+            s32 j;
+            rank = 0;
+            for (j = 0; j < count; j++) {
+                if (angleOrder[j] > angleOrder[i]) {
+                    rank++; /* plunger j stands left of plunger i */
+                }
+            }
+            if (rank == want) {
+                pick = i;
+            }
+        }
+    }
+    else if (++m440BowserWait < BOWSER_WAIT_BOMB) {
+        return -1; /* still waiting for the app */
+    }
+    else {
+        pick = ((rand8() << 8) | rand8()) % count;
+    }
+    m440BowserWait = 0;
+    bowserModeWork.mg_cannon = pick;
+    bowserModeWork.phase = BOWSER_PHASE_MG_WAIT;
+    return pick;
+}
 
 #undef REFRESH_RATE_F
 #if VERSION_NTSC
@@ -66,6 +115,8 @@ void ObjectSetup(void)
     HU3DLIGHT *var_r30;
     Process *var_r31;
 
+    m440Bowser = BowserModeMGTake(BOWSER_MG_BLAST);
+    m440BowserWait = 0;
     Hu3DLightAllKill();
     lbl_1_bss_E = Hu3DGLightCreateV(&lbl_1_data_2C, &lbl_1_data_38, &lbl_1_data_44.unk0);
     Hu3DGLightInfinitytSet(lbl_1_bss_E);
@@ -112,6 +163,30 @@ void fn_1_434(omObjData *object)
         fn_1_9AB0(lbl_1_bss_10[0]);
         MGSeqKillAll();
         HuAudFadeOut(1);
+        if (m440Bowser) {
+            /* v17z90 (Kyle: Wario won and the Loser's Penalty took all his
+             * coins): this is a battle game, so until BowserModeResultStyle
+             * turns the places into coins, coin_win is 0 for the winner and
+             * set for the ones blown up. BowserModeMGResult reads coin_win
+             * as "won coins" to find the losers, so it has to run after. */
+            {
+                /* the first hero blown up holds the highest place number:
+                 * he is the one who pays a Loser's Penalty */
+                s32 bi, first = -1, worst = 0;
+                for (bi = 0; bi < 4; bi++) {
+                    if (GWPlayerCoinWinGet(bi) > worst) {
+                        worst = GWPlayerCoinWinGet(bi);
+                        first = bi;
+                    }
+                }
+                if (first >= 0) {
+                    BowserModeHeroOut(first);
+                }
+            }
+            BowserModeResultStyle();
+            BowserModeMGResult(2);
+            m440Bowser = 0;
+        }
         omOvlReturnEx(1, 1);
     }
 }
@@ -1022,7 +1097,16 @@ void fn_1_46E0(omObjData *object)
                 Hu3DMotionTimeSet(object->model[var_r30 + 4], 0.0f);
                 lbl_1_data_14[var_r30] = 0;
             }
-            temp_r31->unk2C = (((rand8() << 8) | rand8()) % (s16)temp_r31->unk1C);
+            if (m440Bowser) {
+                temp_r28 = M440BowserBomb((s16)temp_r31->unk1C);
+                if (temp_r28 < 0) {
+                    break; /* plungers stay down until Bowser picks */
+                }
+                temp_r31->unk2C = temp_r28;
+            }
+            else {
+                temp_r31->unk2C = (((rand8() << 8) | rand8()) % (s16)temp_r31->unk1C);
+            }
             temp_r31->unk24 = 0.0f;
             lbl_1_data_108[0] = 0;
             lbl_1_data_104[0]++;

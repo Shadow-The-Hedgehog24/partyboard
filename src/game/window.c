@@ -10,6 +10,10 @@
 #include "game/process.h"
 #include "game/sprite.h"
 #include "game/window.h"
+#include "game/board/item3.h"
+#include "game/board/mp3board.h"
+#include "game/object.h"
+#include "game/chrman.h"
 
 #include "ext_math.h"
 #include <stdarg.h>
@@ -46,14 +50,14 @@ static void HuWinKeyWait(s16 window);
 static s16 HuWinSpcFontEntry(WindowData *window, s16 entry, s16 x, s16 y);
 static void HuWinSpcFontClear(WindowData *window);
 static void HuWinChoice(WindowData *window);
-static void GetMesMaxSizeSub(u32 mess);
+static void GetMesMaxSizeSub(uintptr_t mess);
 #ifdef TARGET_PC
 static void GetMesMaxSizeSubPtr(uintptr_t mess);
 #endif
 static s32 GetMesMaxSizeSub2(WindowData *window, u8 *mess_data);
 
 void mtxTransCat(Mtx, float, float, float);
-SHARED_SYM WindowData ATTRIBUTE_ALIGN(32) winData[32];
+SHARED_SYM ATTRIBUTE_ALIGN(32) WindowData winData[32];
 static u32 winKey[4];
 keyBufData winComKeyBuf[256];
 
@@ -131,7 +135,7 @@ u8 charWJTbl[] = { 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 2
     20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
     20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
 
-static u8 ATTRIBUTE_ALIGN(32) charColPal[2 * 3 * 10] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00,
+static ATTRIBUTE_ALIGN(32) u8 charColPal[2 * 3 * 10] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00,
     0x00, 0xFF, 0xFF, 0xFF, 0xA0, 0x00, 0xFF, 0xFF, 0xFF, 0x60, 0x60, 0x60, 0x90, 0x90, 0x90, 0x00, 0x00, 0x00, 0x60, 0xB0, 0xFF, 0xFF, 0x40, 0x80,
     0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x60, 0x60, 0x60, 0x90, 0x90, 0x90 };
 
@@ -148,6 +152,26 @@ static s32 winVoiceTbl[]
     = { 0x37, 0x36, 0x38, 0x44, 0x43, 0x45, 0x41, 0x40, 0x42, 0x4C, 0x4B, 0x4D, 0x47, 0x46, 0x48, 0x3E, 0x3E, 0x3F, 0x49, 0x49, 0x49 };
 
 static s16 winPrio = 1000;
+
+/* v17z105 (Kyle): on Bowser's Enchanted Inferno the red Koopa Kid hosts with Toad's board text,
+   whose voice codes are Toad's (winVoiceTbl 0-2): play Koopa Kid's clips (15-17) instead.
+   Only inside the board (w01dll). */
+static void WinVoicePlay(s32 idx)
+{
+    s32 se;
+
+    if (idx < 0 || idx >= (s32)(sizeof(winVoiceTbl) / sizeof(winVoiceTbl[0]))) {
+        return;
+    }
+    se = winVoiceTbl[idx];
+
+    if (omcurovl == DLL_w01dll && idx >= 0 && idx < 3) {
+        if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+            se = winVoiceTbl[15 + idx];
+        }
+    }
+    HuAudFXPlay(se);
+}
 
 void HuWindowInit(void)
 {
@@ -179,30 +203,30 @@ void HuWinInit(s32 mess_data_no)
         }
         if (!fontAnim) {
             if (LanguageNo == 0) {
-                anim_data = HuDataReadNum(WIN_FONTJ_ANM, MEMORY_DEFAULT_NUM);
+                anim_data = HuDataReadNum(WIN_FONTJ_ANM, HU_MEMNUM_OVL);
             }
             else {
-                anim_data = HuDataReadNum(WIN_FONTE_ANM, MEMORY_DEFAULT_NUM);
+                anim_data = HuDataReadNum(WIN_FONTE_ANM, HU_MEMNUM_OVL);
             }
             fontAnim = HuSprAnimRead(anim_data);
         }
         if (!iconAnim) {
-            anim_data = HuDataReadNum(WIN_ICON_ANM, MEMORY_DEFAULT_NUM);
+            anim_data = HuDataReadNum(WIN_ICON_ANM, HU_MEMNUM_OVL);
             iconAnim = HuSprAnimRead(anim_data);
             HuSprAnimLock(iconAnim);
         }
         if (!cursorAnim) {
-            anim_data = HuDataReadNum(WIN_CURSOR_ANM, MEMORY_DEFAULT_NUM);
+            anim_data = HuDataReadNum(WIN_CURSOR_ANM, HU_MEMNUM_OVL);
             cursorAnim = HuSprAnimRead(anim_data);
             HuSprAnimLock(cursorAnim);
         }
         if (!cardAnimA) {
-            anim_data = HuDataReadNum(WIN_CARDA_ANM, MEMORY_DEFAULT_NUM);
+            anim_data = HuDataReadNum(WIN_CARDA_ANM, HU_MEMNUM_OVL);
             cardAnimA = HuSprAnimRead(anim_data);
             HuSprAnimLock(cardAnimA);
         }
         if (!cardAnimB) {
-            anim_data = HuDataReadNum(WIN_CARDB_ANM, MEMORY_DEFAULT_NUM);
+            anim_data = HuDataReadNum(WIN_CARDB_ANM, HU_MEMNUM_OVL);
             cardAnimB = HuSprAnimRead(anim_data);
             HuSprAnimLock(cardAnimB);
         }
@@ -252,7 +276,7 @@ s16 HuWinCreate(float x, float y, s16 w, s16 h, s16 frame)
     }
     HuSprGrpCenterSet(group, w / 2, h / 2);
     HuSprGrpPosSet(group, window->pos_x, window->pos_y);
-    frame_data = HuAR_ARAMtoMRAMFileRead(frameFileTbl[frame], MEMORY_DEFAULT_NUM, HEAP_DATA);
+    frame_data = HuAR_ARAMtoMRAMFileRead(frameFileTbl[frame], HU_MEMNUM_OVL, HEAP_MODEL);
     window->frame = HuSprAnimRead(frame_data);
     sprite = window->sprite_id[0] = HuSprCreate(window->frame, winPrio, 0);
     HuSprGrpMemberSet(group, 0, sprite);
@@ -270,7 +294,7 @@ s16 HuWinCreate(float x, float y, s16 w, s16 h, s16 frame)
 #else
     window->max_chars = (w / 8) * (h / 24) * 4;
 #endif
-    window->char_data = HuMemDirectMalloc(HEAP_SYSTEM, window->max_chars * sizeof(WinChar));
+    window->char_data = HuMemDirectMalloc(HEAP_HEAP, window->max_chars * sizeof(WinChar));
     window->attr = 0;
     window->stat = 0;
     window->unk8C = 0;
@@ -327,8 +351,13 @@ s16 HuWinCreate(float x, float y, s16 w, s16 h, s16 frame)
 
 void HuWinKill(s16 window)
 {
-    WindowData *window_ptr = &winData[window];
+    WindowData *window_ptr;
     s16 i;
+
+    if (window < 0 || window >= 32) {
+        return;
+    }
+    window_ptr = &winData[window];
 
     if (window_ptr->group != -1) {
         HuMemDirectFree(window_ptr->char_data);
@@ -498,7 +527,7 @@ static u8 winBGMake(ANIMDATA *bg, ANIMDATA *frame)
     h = bg->bmp->sizeY;
     block_w = (w + 7) & 0xF8;
     block_h = (h + 3) & 0xFC;
-    bmp_data = bg->bmp->data = HuMemDirectMallocNum(HEAP_SYSTEM, block_w * block_h, MEMORY_DEFAULT_NUM);
+    bmp_data = bg->bmp->data = HuMemDirectMallocNum(HEAP_HEAP, block_w * block_h, HU_MEMNUM_OVL);
     for (i = 0; i < h; i++) {
         if (i == 0) {
             for (j = 0; j < w; j++) {
@@ -664,7 +693,7 @@ static void HuWinDrawMes(s16 window)
                 case 31:
                     window_ptr->mess++;
                     insert_mess = window_ptr->mess[0] - 1;
-                    if (window_ptr->insert_mess[insert_mess] != 0) {
+                    if (insert_mess >= 0 && insert_mess < 8 && window_ptr->mess_stackptr < 8 && window_ptr->insert_mess[insert_mess] != 0) {
                         window_ptr->mess_stack[window_ptr->mess_stackptr] = window_ptr->mess;
                         window_ptr->mess = window_ptr->insert_mess[insert_mess];
                         window_ptr->mess_stackptr++;
@@ -739,6 +768,9 @@ static void HuWinDrawMes(s16 window)
                 case 14:
                     window_ptr->attr |= 0x200;
                     window_ptr->mess++;
+                    if (window_ptr->mess[0] < 1 || window_ptr->mess[0] > (s32)(sizeof(spcFontTbl) / sizeof(spcFontTbl[0]))) {
+                        break;
+                    }
                     tab_w = window_ptr->spacing_x + spcFontTbl[window_ptr->mess[0] - 1].w;
                     if (window_ptr->mess_x + tab_w > window_ptr->mess_rect_w && HuWinCR(window_ptr) != 0) {
                         window_ptr->mess--;
@@ -754,7 +786,7 @@ static void HuWinDrawMes(s16 window)
 
                 case 28:
                     window_ptr->mess++;
-                    HuAudFXPlay(winVoiceTbl[window_ptr->mess[0] - 1]);
+                    WinVoicePlay(window_ptr->mess[0] - 1);
                     break;
 
                 case 255:
@@ -766,6 +798,9 @@ static void HuWinDrawMes(s16 window)
 
                 case 15:
                     window_ptr->attr |= 0x2000;
+                    if (window_ptr->num_choices >= 16) {
+                        break;
+                    }
                     if (window_ptr->choice_disable[window_ptr->num_choices] != 0) {
                         window_ptr->attr |= 0x20;
                         window_ptr->choice_data[window_ptr->num_choices].stat |= 1;
@@ -964,16 +999,17 @@ static s16 HuWinSpcFontEntry(WindowData *window, s16 entry, s16 x, s16 y)
             window->sprite_id[i] = sprite = HuSprCreate(anim, window->prio - 1, spcFontTbl[entry].bank);
             HuSprGrpMemberSet(window->group, i, sprite);
             HuSprPosSet(window->group, i, x + spcFontTbl[entry].center_x - window->w / 2, y + spcFontTbl[entry].center_y - window->h / 2);
-            break;
+            return i;
         }
     }
-    return i;
+    return -1;
 }
 
 static void HuWinSpcFontPosSet(WindowData *window, s16 index, s16 x, s16 y)
 {
-    HUSPRGRP *group = &HuSprGrpData[window->group];
-
+    if (index < 0 || index >= 30) {
+        return;
+    }
     HuSprPosSet(window->group, index, x - window->w / 2, y - window->h / 2);
 }
 
@@ -1337,6 +1373,12 @@ void HuWinMesSpeedSet(s16 window, s16 speed)
     window_ptr->speed = speed;
 }
 
+/* the open message file (0 minigames, 1 board): Deluxe items replace board texts (messdata.c, itemdx.c) */
+s32 HuWinMesDataNoGet(void)
+{
+    return messDataNo;
+}
+
 void HuWinMesRead(s32 mess_data_no)
 {
     void *dvd_mess;
@@ -1344,6 +1386,7 @@ void HuWinMesRead(s32 mess_data_no)
 
     if (messDataPtr) {
         HuMemDirectFree(messDataPtr);
+        messDataPtr = NULL;
     }
     messDataNo = mess_data_no;
 #ifdef TARGET_PC
@@ -1370,36 +1413,76 @@ void HuWinMesRead(s32 mess_data_no)
 #endif
 #endif
     dvd_mess = HuDvdDataRead(mess_path);
-    messDataPtr = HuMemDirectMalloc(HEAP_SYSTEM, DirDataSize);
-    memcpy(messDataPtr, dvd_mess, DirDataSize);
+    if (dvd_mess == NULL) {
+        return;
+    }
+    messDataPtr = HuMemDirectMalloc(HEAP_HEAP, DirDataSize);
+    if (messDataPtr != NULL) {
+        memcpy(messDataPtr, dvd_mess, DirDataSize);
+    }
     HuMemDirectFree(dvd_mess);
 }
 
-void HuWinMesSet(s16 window, u32 mess)
-{
-    WindowData *window_ptr = &winData[window];
 
+#ifdef TARGET_PC
+extern void *PpcResolvePtrOrHost(uintptr_t val);
+static u8 *HuWinResolveMessPtr(uintptr_t mess, BOOL *outIsPtr)
+{
+    if (mess == 0 && messDataPtr != NULL) {
+        if (outIsPtr) *outIsPtr = FALSE;
+        return MessData_MesPtrGet(messDataPtr, 0);
+    }
+    if (mess == (uintptr_t)-1 || mess == (uintptr_t)0xFFFFFFFFULL) {
+        if (outIsPtr) *outIsPtr = FALSE;
+        return NULL;
+    }
+    if (mess < 0x10000000ULL) {
+        if (outIsPtr) *outIsPtr = FALSE;
+        if (messDataPtr == NULL) {
+            return NULL;
+        }
+        return MessData_MesPtrGet(messDataPtr, (u32)mess);
+    }
+    if (outIsPtr) *outIsPtr = TRUE;
+    return (u8 *)PpcResolvePtrOrHost(mess);
+}
+#endif
+
+void HuWinMesSet(s16 window, uintptr_t mess)
+{
+    WindowData *window_ptr;
+    BOOL isPtr = FALSE;
+
+    if (window < 0 || window >= 32) {
+        return;
+    }
+    window_ptr = &winData[window];
     window_ptr->stat = 1;
 #ifdef TARGET_PC
-    assert(mess <= 0x10000000);
-#endif
-    if ((mess & 0x80000000) == 0) {
-        if (messDataPtr == 0) {
-            OSReport("Error: No Message\n");
-            return;
-        }
-        window_ptr->mess = MessData_MesPtrGet(messDataPtr, mess);
-        if (window_ptr->mess == 0) {
-            OSReport("Error: No Message data\n");
-#if !VERSION_JP
+    window_ptr->mess = HuWinResolveMessPtr(mess, &isPtr);
+    if (!isPtr && window_ptr->mess == NULL) {
+        OSReport("Error: No Message data\n");
+        if (mess != 0 && messDataPtr != NULL) {
             HuWinMesSet(window, 0);
             return;
-#endif
         }
     }
-#ifndef TARGET_PC
-    else {
+    if (isPtr && window_ptr->mess != NULL && window_ptr->mess[0] != 0xB) {
+        window_ptr->attr &= ~0x2200;
+        _HuWinHomeClear(window_ptr);
+    }
+#else
+    if ((mess & 0x80000000) == 0) {
+        if (messDataPtr == 0) {
+            return;
+        }
+        window_ptr->mess = MessData_MesPtrGet(messDataPtr, (u32)mess);
+    } else {
         window_ptr->mess = (u8 *)mess;
+        if (window_ptr->mess != NULL && window_ptr->mess[0] != 0xB) {
+            window_ptr->attr &= ~0x2200;
+            _HuWinHomeClear(window_ptr);
+        }
     }
 #endif
     if (!(window_ptr->attr & 0x80)) {
@@ -1410,25 +1493,79 @@ void HuWinMesSet(s16 window, u32 mess)
     }
 }
 
-void HuWinInsertMesSet(s16 window, u32 mess, s16 index)
-{
-    WindowData *window_ptr = &winData[window];
+/* Character names are messages 0-7 (bank 0) put into sentences with HuWinInsertMesSet. A guest plays
+ * under a borrowed number, so the box printed the lender's name ("Mario" for Toad, "Bowser" for
+ * Lancelot). The guest's own name replaces the letters of that message; its colour codes stay. */
+static u8 winGuestName[8][48];
 
-#ifdef TARGET_PC
-    assert(mess <= 0x10000000);
-#endif
-    if (!(mess & 0x80000000)) {
-        if (messDataPtr == 0) {
-            OSReport("Error: No Message\n");
-            return;
+static uintptr_t HuWinGuestNameMes(uintptr_t mess)
+{
+    char *name;
+    u8 *src;
+    u8 *dst;
+    u8 *end;
+    BOOL done = FALSE;
+
+    if (mess >= 8 || messDataPtr == 0) {
+        return mess;
+    }
+    name = CharGuestNameGet(mess);
+    if (name == NULL) {
+        return mess;
+    }
+    src = MessData_MesPtrGet(messDataPtr, (u32)mess);
+    if (src == NULL) {
+        return mess;
+    }
+    dst = winGuestName[mess];
+    end = dst + sizeof(winGuestName[0]) - 1;
+    while (*src != 0 && dst < end) {
+        if (*src >= 0x20 && *src != 0xFF) {
+            if (!done) {
+                while (*name != 0 && dst < end) {
+                    *dst++ = *name++;
+                }
+                done = TRUE;
+            }
+            src++;
         }
-        window_ptr->insert_mess[index] = MessData_MesPtrGet(messDataPtr, mess);
-        if (window_ptr->insert_mess[index] == 0) {
-            OSReport("Error: No Message data\n");
+        else if (*src == 14 || *src == 28 || *src == 30 || *src == 31) {
+            if (src[1] == 0) {
+                break;
+            }
+            if (dst + 1 < end) {
+                *dst++ = src[0]; /* code + its argument */
+                *dst++ = src[1];
+            }
+            src += 2;
+        }
+        else {
+            *dst++ = *src++;
         }
     }
-#ifndef TARGET_PC
-    else {
+    *dst = 0;
+    return MAKE_MESSID_PTR(winGuestName[mess]);
+}
+
+void HuWinInsertMesSet(s16 window, uintptr_t mess, s16 index)
+{
+    WindowData *window_ptr;
+    BOOL isPtr = FALSE;
+
+    if (window < 0 || window >= 32 || index < 0 || index >= 8) {
+        return;
+    }
+    window_ptr = &winData[window];
+    mess = HuWinGuestNameMes(mess);
+#ifdef TARGET_PC
+    window_ptr->insert_mess[index] = HuWinResolveMessPtr(mess, &isPtr);
+#else
+    if (!(mess & 0x80000000)) {
+        if (messDataPtr == 0) {
+            return;
+        }
+        window_ptr->insert_mess[index] = MessData_MesPtrGet(messDataPtr, (u32)mess);
+    } else {
         window_ptr->insert_mess[index] = (u8 *)mess;
     }
 #endif
@@ -1437,23 +1574,12 @@ void HuWinInsertMesSet(s16 window, u32 mess, s16 index)
 #ifdef TARGET_PC
 void HuWinMesSetPtr(s16 window, uintptr_t mess)
 {
-    WindowData *window_ptr = &winData[window];
-
-    window_ptr->stat = 1;
-    window_ptr->mess = (u8 *)mess;
-
-    if (!(window_ptr->attr & 0x80)) {
-        window_ptr->mess_color = 7;
-#if !VERSION_JP
-        window_ptr->mess_time = 0;
-#endif
-    }
+    HuWinMesSet(window, mess);
 }
 
 void HuWinInsertMesSetPtr(s16 window, uintptr_t mess, s16 index)
 {
-    WindowData *window_ptr = &winData[window];
-    window_ptr->insert_mess[index] = (u8 *)mess;
+    HuWinInsertMesSet(window, mess, index);
 }
 #endif
 
@@ -1575,8 +1701,12 @@ s16 HuWinSprIDGet(s16 window, s16 index)
 
 void HuWinSprKill(s16 window, s16 index)
 {
-    WindowData *window_ptr = &winData[window];
+    WindowData *window_ptr;
 
+    if (window < 0 || window >= 32 || index < 0 || index >= 30) {
+        return;
+    }
+    window_ptr = &winData[window];
     HuSprGrpMemberKill(window_ptr->group, index);
     window_ptr->sprite_id[index] = -1;
 }
@@ -1701,14 +1831,14 @@ void HuWinComKeyReset(void)
 void HuWinMesMaxSizeGet(s16 mess_num, float *size, ...)
 {
     s16 i;
-    u32 mess;
+    uintptr_t mess;
     va_list list;
 
     winInsertF = 0;
     va_start(list, size);
     winMaxWidth = winMaxHeight = 0;
     for (i = 0; i < mess_num; i++) {
-        mess = va_arg(list, u32);
+        mess = va_arg(list, uintptr_t);
         GetMesMaxSizeSub(mess);
     }
     for (i = 0; i < 8; i++) {
@@ -1721,8 +1851,12 @@ void HuWinMesMaxSizeGet(s16 mess_num, float *size, ...)
     va_end(list);
 }
 
-void HuWinInsertMesSizeGet(u32 mess, s16 index)
+void HuWinInsertMesSizeGet(uintptr_t mess, s16 index)
 {
+    if (index < 0 || index >= 8) {
+        return;
+    }
+    mess = HuWinGuestNameMes(mess);
     winInsertF = 1;
     winMaxWidth = winMaxHeight = 0;
     GetMesMaxSizeSub(mess);
@@ -1767,7 +1901,7 @@ void HuWinMesMaxSizeBetGet(float *size, u32 start, u32 end)
     }
 }
 
-static void GetMesMaxSizeSub(u32 mess)
+static void GetMesMaxSizeSub(uintptr_t mess)
 {
     s16 line_h;
     s16 char_w;
@@ -1781,17 +1915,26 @@ static void GetMesMaxSizeSub(u32 mess)
     mess_start = NULL;
     cr_flag = 0;
 #ifdef TARGET_PC
-    assert(mess <= 0x10000000); // In this case we should be in GetMesMaxSizeSubPtr
-#endif
+    {
+        BOOL isPtr = FALSE;
+        mess_data = HuWinResolveMessPtr(mess, &isPtr);
+        from_messdata = isPtr ? 0 : 1;
+        mess_start = isPtr ? NULL : mess_data;
+    }
+#else
     if (mess > 0x80000000) {
-#ifndef TARGET_PC
         from_messdata = 0;
         mess_data = (u8 *)mess;
-#endif
-    }
-    else {
+    } else {
+        if (messDataPtr == NULL) {
+            return;
+        }
         from_messdata = 1;
-        mess_data = mess_start = MessData_MesPtrGet(messDataPtr, mess);
+        mess_data = mess_start = MessData_MesPtrGet(messDataPtr, (u32)mess);
+    }
+#endif
+    if (mess_data == NULL) {
+        return;
     }
     line_h = 26;
     line_w = 0;
@@ -1851,11 +1994,21 @@ static void GetMesMaxSizeSub(u32 mess)
                 break;
             case 14:
                 mess_data++;
-                char_w = spcFontTbl[*mess_data - 1].w + 1;
+                if (*mess_data >= 1 && *mess_data <= (s32)(sizeof(spcFontTbl) / sizeof(spcFontTbl[0]))) {
+                    char_w = spcFontTbl[*mess_data - 1].w + 1;
+                }
+                else {
+                    char_w = 0;
+                }
                 break;
             case 31:
                 mess_data++;
-                char_w = mesWInsert[*mess_data - 1];
+                if (*mess_data >= 1 && *mess_data <= 8) {
+                    char_w = mesWInsert[*mess_data - 1];
+                }
+                else {
+                    char_w = 0;
+                }
                 break;
         }
 #ifdef TARGET_PC
@@ -2075,20 +2228,24 @@ static s32 GetMesMaxSizeSub2(WindowData *window, u8 *mess_data)
 }
 
 
-s16 HuWinKeyWaitNumGet(u32 mess)
+s16 HuWinKeyWaitNumGet(uintptr_t mess)
 {
     s16 wait_num;
     u8 *mess_data;
 #ifdef TARGET_PC
-    assert(mess <= 0x10000000);
-#endif
+    mess_data = HuWinResolveMessPtr(mess, NULL);
+#else
     if (mess > 0x80000000) {
-#ifndef TARGET_PC
         mess_data = (u8 *)mess;
-#endif
+    } else {
+        if (messDataPtr == NULL) {
+            return 0;
+        }
+        mess_data = MessData_MesPtrGet(messDataPtr, (u32)mess);
     }
-    else {
-        mess_data = MessData_MesPtrGet(messDataPtr, mess);
+#endif
+    if (mess_data == NULL) {
+        return 0;
     }
     for (wait_num = 0; *mess_data != 0; mess_data++) {
         if (*mess_data == 0xFF) {
@@ -2150,10 +2307,34 @@ static void HuWinExCreatePortrait(s16 window, s16 portrait, float x, float y)
     WindowData *window_ptr;
     void *data;
 
-    data = HuAR_ARAMtoMRAMFileRead(winPortraitTbl[portrait], MEMORY_DEFAULT_NUM, HEAP_DATA);
+    s16 bank = 0;
+
+    if (portrait >= MP3_PORTRAIT_BOARD) {
+        /* a Mario Party 3 board's own faces (Woody Woods etc., board/mp3board.h): the board's archive */
+        data = HuDataSelHeapReadNum(DATA_MAKE_NUM(DATADIR_W01, MP3_FILE_PORTRAIT + portrait - MP3_PORTRAIT_BOARD), HU_MEMNUM_OVL, HEAP_MODEL);
+        if (data == NULL) {
+            return;
+        }
+    }
+    else if (portrait >= ITEM3_PORTRAIT_FIRST) {
+        /* Mario Party 3's faces (Kyle 2026-12-16): data/mp3item.bin, one file per face (board/item3.h) */
+        data = HuDataSelHeapReadNum(DATA_MAKE_NUM(DATADIR_W10, ITEM3_FILE_PORTRAIT + portrait - ITEM3_PORTRAIT_FIRST), HU_MEMNUM_OVL, HEAP_MODEL);
+        if (data == NULL) {
+            return;
+        }
+    }
+    else {
+        if (portrait < 0 || portrait >= (s16)(sizeof(winPortraitTbl) / sizeof(winPortraitTbl[0]))) {
+            return;
+        }
+        data = HuAR_ARAMtoMRAMFileRead(winPortraitTbl[portrait], HU_MEMNUM_OVL, 2);
+        if (data == NULL) {
+            return;
+        }
+    }
     anim = HuSprAnimRead(data);
     window_ptr = &winData[window];
-    sprite = HuSprCreate(anim, window_ptr->prio - 1, 0);
+    sprite = HuSprCreate(anim, window_ptr->prio - 1, bank);
     HuWinSprSet(window, sprite, x, y);
 }
 
@@ -2166,6 +2347,9 @@ s16 HuWinExCreateStyled(float x, float y, s16 w, s16 h, s16 portrait, s16 frame)
         h = (h < 84) ? 84 : h;
     }
     window = HuWinCreate(x, y, w, h, frame);
+    if (window < 0) {
+        return -1;
+    }
     window_ptr = &winData[window];
     if (frame == 1) {
         window_ptr->mess_shadow_color = 9;

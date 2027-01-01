@@ -33,6 +33,13 @@ SHARED_SYM u8 HuPadDStkRep[4];
 s8 HuPadErr[4];
 u16 _PadBtn[4];
 u16 _PadBtnDown[4];
+/* v17z195: buttons as Mario Party 7 reads them. MP7 sets the L/R bits (0x4000/0x2000) when a
+ * trigger is past 105 of 255; MP4 only past 192, and a trigger mapped as a plain button (Steam Deck,
+ * many Dolphin profiles) may never get there. MP7 code reads these (mp7recomp.h). */
+u16 Mp7PadBtn[4];
+u16 Mp7PadBtnDown[4];
+static u16 _Mp7PadBtn[4];
+static u16 _Mp7PadBtnDown[4];
 static u16 _PadRepCnt[4];
 static s8 _PadStkX[4];
 static s8 _PadStkY[4];
@@ -138,6 +145,9 @@ void HuPadRead(void)
     for(i=0; i<4; i++) {
         HuPadBtn[i] = _PadBtn[i] & ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT | PAD_BUTTON_UP | PAD_BUTTON_DOWN);
         HuPadBtnDown[i] = _PadBtnDown[i] & ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT | PAD_BUTTON_UP | PAD_BUTTON_DOWN);
+        Mp7PadBtn[i] = _Mp7PadBtn[i] & ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT | PAD_BUTTON_UP | PAD_BUTTON_DOWN);
+        Mp7PadBtnDown[i] = _Mp7PadBtnDown[i] & ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT | PAD_BUTTON_UP | PAD_BUTTON_DOWN);
+        _Mp7PadBtnDown[i] = 0;
         HuPadStkX[i] = _PadStkX[i];
         HuPadStkY[i] = _PadStkY[i];
         HuPadSubStkX[i] = _PadSubStkX[i];
@@ -173,6 +183,7 @@ static void PadReadVSync(u32 retraceCount)
                 if(curr_status->err != PAD_ERR_TRANSFER && curr_status->err != PAD_ERR_NOT_READY) {
                     chan |= chanTbl[i];
                 }
+                _Mp7PadBtnDown[i] = _Mp7PadBtn[i] = 0;
                 _PadBtnDown[i] = _PadBtn[i] = _PadStkX[i] = _PadStkY[i] = _PadSubStkX[i] = _PadSubStkY[i] = _PadTrigL[i] = _PadTrigR[i] =  _PadDStkRep[i] = _PadDStk[i] =  HuPadBtnRep[i] = 0;
             } else {
                 u16 button = curr_status->button;
@@ -195,6 +206,17 @@ static void PadReadVSync(u32 retraceCount)
                 }
                 PadADConv(i, curr_status);
                 _PadBtnDown[i] |= PADButtonDown(_PadBtn[i], button);
+                {
+                    u16 btn7 = curr_status->button;
+                    if(curr_status->triggerLeft > 105 || (curr_status->button & PAD_TRIGGER_L)) {
+                        btn7 |= PAD_BUTTON_TRIGGER_L | PAD_TRIGGER_L;
+                    }
+                    if(curr_status->triggerRight > 105 || (curr_status->button & PAD_TRIGGER_R)) {
+                        btn7 |= PAD_BUTTON_TRIGGER_R | PAD_TRIGGER_R;
+                    }
+                    _Mp7PadBtnDown[i] |= PADButtonDown(_Mp7PadBtn[i], btn7);
+                    _Mp7PadBtn[i] = btn7;
+                }
                 _PadBtn[i] = button;
                 _PadStkX[i] = curr_status->stickX;
                 _PadStkY[i] = curr_status->stickY;
@@ -204,7 +226,8 @@ static void PadReadVSync(u32 retraceCount)
                 _PadTrigR[i] = curr_status->triggerRight;
                 _PadErr[i] = curr_status->err;
                 if(rumble->duration) {
-                    s16 time = rumble->time%(rumble->off+rumble->on);
+                    s16 period = rumble->off + rumble->on;
+                    s16 time = (period > 0) ? (rumble->time % period) : 0;
                     if(time == 0) {
                         PADControlMotor(i, PAD_MOTOR_RUMBLE);
                     } else {
@@ -275,7 +298,11 @@ static void PadADConv(s16 pad, PADStatus *status)
 
 void HuPadRumbleSet(s16 pad, s16 duration, s16 off, s16 on)
 {
-    PadRumble *rumble = &rumbleData[pad];
+    PadRumble *rumble;
+    if(pad < 0 || pad >= 4) {
+        return;
+    }
+    rumble = &rumbleData[pad];
     if(_PadErr[pad] == PAD_ERR_NONE) {
         rumble->duration = duration;
         rumble->off = off;
@@ -286,7 +313,11 @@ void HuPadRumbleSet(s16 pad, s16 duration, s16 off, s16 on)
 
 void HuPadRumbleStop(s16 pad)
 {
-    PadRumble *rumble = &rumbleData[pad];
+    PadRumble *rumble;
+    if(pad < 0 || pad >= 4) {
+        return;
+    }
+    rumble = &rumbleData[pad];
     if(_PadErr[pad] == PAD_ERR_NONE) {
         rumble->duration = 0;
         PADControlMotor(pad, PAD_MOTOR_STOP_HARD);
@@ -306,6 +337,9 @@ void HuPadRumbleAllStop(void)
 
 s16 HuPadStatGet(s16 pad)
 {
+    if(pad < 0 || pad >= 4) {
+        return PAD_ERR_NO_CONTROLLER;
+    }
     return _PadErr[pad];
 }
 

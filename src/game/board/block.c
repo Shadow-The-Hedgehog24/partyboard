@@ -3,6 +3,7 @@
 #include "game/board/main.h"
 #include "game/board/model.h"
 #include "game/board/player.h"
+#include "game/board/mp6hook.h"
 #include "game/board/star.h"
 #include "game/board/window.h"
 #include "game/flag.h"
@@ -72,6 +73,10 @@ static Process *blockProc;
 static s16 coinMdl[10] = { -1, -1, -1, -1 };
 static s32 coinF[10];
 
+/* game/board/mp6hook.h (Super Mario Party boards) */
+s32 boardBlockPrize = 0;
+char *boardBlockText = NULL;
+
 s32 BoardBlockExec(s32 arg0)
 {
     if (BoardPlayerSizeGet(arg0) == 2) {
@@ -117,7 +122,7 @@ static void BlockProc(void)
 
     BoardCameraViewSet(3);
     BoardCameraMotionWait();
-    BoardWinCreate(0, 0x10000, -1);
+    BoardWinCreate(0, boardBlockPrize ? (uintptr_t)boardBlockText : 0x10000, -1);
     BoardWinWait();
     BoardWinKill();
     BoardPlayerMotionShiftSet(player, 0xB, 0, 8.0, HU3D_MOTATTR_NONE);
@@ -144,7 +149,7 @@ static void BlockProc(void)
         }
     }
     else {
-        for (i = 0; i < 0x14; i++) {
+        for (i = 0; i < (boardBlockPrize ? boardBlockPrize : 0x14); i++) {
             WaitBlockHit();
             BoardPlayerMotionStart(player, (s32)jumpMot, 0);
             BoardPlayerMotionSpeedSet(player, 2);
@@ -165,9 +170,11 @@ static void BlockProc(void)
         SetBlockStop();
     }
 
-    BoardWinCreate(0, work->contains_star != 0 ? MAKE_MESSID(1, 1) : MAKE_MESSID(1, 2), -1);
-    BoardWinWait();
-    BoardWinKill();
+    if (boardBlockPrize == 0) {
+        BoardWinCreate(0, work->contains_star != 0 ? MAKE_MESSID(1, 1) : MAKE_MESSID(1, 2), -1);
+        BoardWinWait();
+        BoardWinKill();
+    }
     KillCoinMdl();
     work->kill = 1;
 
@@ -239,6 +246,9 @@ static void CreateBlockObj(s32 arg0)
     if (boardTutorialBlockF != 0) {
         work->contains_star = boardTutorialBlockItem;
         boardTutorialBlockF = 0;
+    }
+    if (boardBlockPrize != 0) {
+        work->contains_star = (boardBlockPrize < 0) ? 1 : 0;
     }
 
     HuAudFXPlay(0x302);

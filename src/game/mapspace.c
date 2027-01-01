@@ -19,7 +19,7 @@ static BOOL GetPolygonCircleMtx(s16 *arg0, Vec *arg1, float *arg2, float *arg3);
 static s32 PrecalcPntToTriangle(Vec *arg0, Vec *arg1, Vec *arg2, Vec* arg3, Vec *arg4, Vec *arg5);
 static void DefSetHitFace(float arg0, float arg1, float arg2);
 
-SHARED_SYM omObjData *MapObject[16];
+SHARED_SYM OMOBJ *MapObject[16];
 Mtx MapMT;
 Mtx MapMTR;
 static Vec MTRAdd;
@@ -45,7 +45,7 @@ void MapWall(float arg0, float arg1, float arg2, float arg3) {
     float var_f31;
     float var_f30;
     float var_f29;
-    omObjData *var_r25;
+    OMOBJ *var_r25;
     HU3DMODEL *var_r26;
     HSFDATA *temp_r29;
     HSFMAPATTR *sp14;
@@ -54,9 +54,15 @@ void MapWall(float arg0, float arg1, float arg2, float arg3) {
     s32 i;
     s32 j;
 
-    for (i = 0; i < nMap; i++) {
+    for (i = 0; i < nMap && i < 16; i++) {
         var_r25 = MapObject[i];
-        temp_r24 = MapObject[i]->model[0];
+        if (var_r25 == NULL || var_r25->mdlId == NULL) {
+            continue;
+        }
+        temp_r24 = MapObject[i]->mdlId[0];
+        if (temp_r24 < 0 || temp_r24 >= HU3D_MODEL_MAX) {
+            continue;
+        }
         sp18[0] = sp28[0] = arg1;
         sp18[1] = sp28[1] = arg2;
         sp18[2] = sp28[2] = arg3;
@@ -67,6 +73,9 @@ void MapWall(float arg0, float arg1, float arg2, float arg3) {
         HitFaceCount = 0;
         var_r26 = &Hu3DData[temp_r24];
         temp_r29 = var_r26->hsf;
+        if (temp_r29 == NULL || temp_r29->vertex == NULL || temp_r29->mapAttr == NULL) {
+            continue;
+        }
         AttrHsf = temp_r29;
         sp14 = AttrHsf->mapAttr;
         var_r31 = temp_r29->mapAttr;
@@ -117,7 +126,7 @@ float MapPos(float arg0, float arg1, float arg2, float arg3, Vec *arg4) {
     float var_f28;
     HSFMAPATTR *var_r29;
     HU3DMODEL *var_r24;
-    omObjData *temp_r27;
+    OMOBJ *temp_r27;
     s32 i;
     s32 j;
     HSFDATA *temp_r25;
@@ -125,10 +134,16 @@ float MapPos(float arg0, float arg1, float arg2, float arg3, Vec *arg4) {
 
     var_f31 = -100000.0f;
     ColisionCount = 0;
-    for (i = 0; i < nMap; i++) {
+    for (i = 0; i < nMap && i < 16; i++) {
         temp_r27 = MapObject[i];
-        var_r24 = &Hu3DData[*temp_r27->model];
+        if (temp_r27 == NULL || temp_r27->mdlId == NULL || *temp_r27->mdlId < 0 || *temp_r27->mdlId >= HU3D_MODEL_MAX) {
+            continue;
+        }
+        var_r24 = &Hu3DData[*temp_r27->mdlId];
         temp_r25 = var_r24->hsf;
+        if (temp_r25 == NULL || temp_r25->vertex == NULL || temp_r25->mapAttr == NULL) {
+            continue;
+        }
         sp14.x = arg0;
         sp14.y = arg1;
         sp14.z = arg2;
@@ -162,7 +177,7 @@ float MapPos(float arg0, float arg1, float arg2, float arg3, Vec *arg4) {
     if (var_f31 == -100000.0f) {
         arg4->x = 0.0f;
         arg4->y = 1.0f;
-        arg4->x = 0.0f;
+        arg4->z = 0.0f;
         return arg1;
     } else {
         return var_f31;
@@ -562,6 +577,9 @@ static s32 MapIflnnerTriangle(float x_org, float y_org, u16 *arg2, Vec *arg3) {
             }
         }
     }
+    if (ColisionCount >= 10) {
+        ColisionCount = 9;
+    }
     ColisionIdx[ColisionCount][0] = arg2[0];
     ColisionIdx[ColisionCount][1] = arg2[1];
     ColisionIdx[ColisionCount][2] = arg2[2];
@@ -603,6 +621,9 @@ static s32 MapIflnnerQuadrangle(float arg0, float arg1, u16 *arg2, Vec *arg3) {
         }
     }
     if (var_r28 == 0) {
+        if (ColisionCount >= 10) {
+            ColisionCount = 9;
+        }
         ColisionIdx[ColisionCount][0] = arg2[0];
         ColisionIdx[ColisionCount][1] = arg2[3];
         ColisionIdx[ColisionCount][2] = arg2[2];
@@ -628,6 +649,9 @@ static s32 MapIflnnerQuadrangle(float arg0, float arg1, u16 *arg2, Vec *arg3) {
         if (var_f31 > 0.0f) {
             return 0;
         }
+    }
+    if (ColisionCount >= 10) {
+        ColisionCount = 9;
     }
     ColisionIdx[ColisionCount][0] = arg2[0];
     ColisionIdx[ColisionCount][1] = arg2[1];
@@ -734,7 +758,12 @@ static BOOL GetPolygonCircleMtx(s16 *arg0, Vec *arg1, float *arg2, float *arg3) 
         spA4 = spC4.y - spD0[1];
         temp_f30 = spC4.z - spD0[2];
         scale = spE0[3] - sqrtf(temp_f31 * temp_f31 + temp_f30 * temp_f30);
-        HitFaceCount++;
+        if (HitFaceCount < 32) {
+            DefSetHitFace(spC4.x, spC4.y, spC4.z);
+            temp_r29 = &HitFaceVec[HitFaceCount];
+            compute_tri_normal(temp_r29, &arg1[arg0[1]], &arg1[arg0[2]], &arg1[arg0[3]]);
+            HitFaceCount++;
+        }
         if (spA0 > 0) {
             spE0[0] = OldXYZ.x;
             spE0[1] = OldXYZ.y;
@@ -906,7 +935,7 @@ void AppendAddXZ(float x_comp, float z_comp, float scale) {
     AddZ += dir_vec.z * scale;
 }
 
-void CharRotInv(Mtx arg0, Mtx arg1, Vec *arg2, omObjData *arg3) {
+void CharRotInv(Mtx arg0, Mtx arg1, Vec *arg2, OMOBJ *arg3) {
     Mtx sp8;
 
     MTXTrans(arg0, arg3->trans.x, arg3->trans.y, arg3->trans.z);

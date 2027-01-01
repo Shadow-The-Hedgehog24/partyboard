@@ -289,6 +289,9 @@ static void ExitProc(void)
             WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
             HuAudFadeOut(1000);
             HuPrcSleep(60);
+            HuTHPClose();
+            HuPrcVSleep();
+            HuAudSStreamAllStop();
             MGSeqKillAll();
             omOvlReturnEx(1, 1);
 
@@ -637,7 +640,7 @@ static void MainProc(void)
     }
     HuSprAttrSet(thpCoverGroup, 0, HUSPR_ATTR_DISPOFF);
 
-    while (HuTHPFrameGet() < 450) {
+    while (HuTHPFrameGet() < 450 && !HuTHPEndCheck()) {
         HuPrcVSleep();
     }
     HuSprAttrReset(thpCoverGroup, 0, HUSPR_ATTR_DISPOFF);

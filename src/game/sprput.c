@@ -43,18 +43,29 @@ void HuSprDispInit(void)
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
     GXSetCullMode(GX_CULL_NONE);
     GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    /* batch-1214: MP7 Spray Anything's water hook leaves indirect texturing on; the timer digits
+       were drawn through the warp (garbled timer). Sprites never use indirect stages. */
+    GXSetNumIndStages(0);
+    for (i = 0; i < 4; i++) {
+        GXSetTevDirect((GXTevStageID)i);
+    }
 }
 
 void HuSprDisp(HUSPRITE *sprite)
 {
     short i;
-    ANIMDATA *anim = sprite->data;
-    ANIMPAT *pat = sprite->patP;
+    ANIMDATA *anim;
+    ANIMPAT *pat;
     Vec axis = {0, 0, 1};
     Mtx modelview, rot;
     short color_sum;
     HUSPRFUNC func;
-    
+
+    if(sprite == NULL) {
+        return;
+    }
+    anim = sprite->data;
+    pat = sprite->patP;
     GXSetScissor(sprite->scissorX, sprite->scissorY, sprite->scissorW, sprite->scissorH);
     if(sprite->attr & HUSPR_ATTR_FUNC) {
         if(sprite->func) {
@@ -65,8 +76,13 @@ void HuSprDisp(HUSPRITE *sprite)
         
     } else {
         ANIMLAYER *layer;
-        ANIMBMP *bg_bmp;
+        ANIMBMP *bg_bmp = NULL;
         GXColor color;
+        s16 bmp_max;
+        if(anim == NULL || pat == NULL || pat->layer == NULL || anim->bmp == NULL || sprite->groupMtx == NULL) {
+            return;
+        }
+        bmp_max = anim->bmpNum & ANIM_BMP_NUM_MASK;
         GXSetNumTexGens(1);
         GXSetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
         color.r = color.g = color.b = color.a = 255;
@@ -95,10 +111,23 @@ void HuSprDisp(HUSPRITE *sprite)
         if(sprite->bg) {
             ANIMPAT *bg_pat;
             ANIMFRAME *bg_frame;
+            if(sprite->bg->bank == NULL || sprite->bgBank >= sprite->bg->bankNum
+                || sprite->bg->pat == NULL || sprite->bg->bmp == NULL) {
+                return;
+            }
             bg_frame = sprite->bg->bank[sprite->bgBank].frame;
+            if(bg_frame == NULL || bg_frame->pat < 0 || bg_frame->pat >= sprite->bg->patNum) {
+                return;
+            }
             bg_pat = &sprite->bg->pat[bg_frame->pat];
             layer = bg_pat->layer;
+            if(layer == NULL || layer->bmpNo < 0 || layer->bmpNo >= (sprite->bg->bmpNum & ANIM_BMP_NUM_MASK)) {
+                return;
+            }
             bg_bmp = &sprite->bg->bmp[layer->bmpNo];
+            if(bg_bmp->data == NULL || bg_bmp->sizeX <= 0 || bg_bmp->sizeY <= 0) {
+                return;
+            }
             HuSprTexLoad(sprite->bg, layer->bmpNo, 1, GX_CLAMP, GX_CLAMP, GX_NEAR);
             GXSetNumIndStages(1);
             GXSetTexCoordScaleManually(GX_TEXCOORD0, GX_TRUE, bg_bmp->sizeX*16, bg_bmp->sizeY*16);
@@ -123,8 +152,11 @@ void HuSprDisp(HUSPRITE *sprite)
             float texcoord_x1, texcoord_y1, texcoord_x2, texcoord_y2;
             ANIMBMP *bmp;
             layer = &pat->layer[i];
+            if(layer->bmpNo < 0 || layer->bmpNo >= bmp_max) {
+                continue;
+            }
             bmp = &anim->bmp[layer->bmpNo];
-            if(!bmp) {
+            if(bmp->data == NULL || bmp->sizeX <= 0 || bmp->sizeY <= 0) {
                 continue;
             }
             GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
@@ -278,9 +310,18 @@ void HuSprTexLoad(ANIMDATA *anim, short bmp, short slot, GXTexWrapMode wrap_s, G
 {
     GXTexObj tex_obj;
     GXTlutObj tlut_obj;
-    ANIMBMP *bmp_ptr = &anim->bmp[bmp];
-    short sizeX = bmp_ptr->sizeX;
-    short sizeY = bmp_ptr->sizeY;
+    ANIMBMP *bmp_ptr;
+    short sizeX;
+    short sizeY;
+    if(anim == NULL || anim->bmp == NULL || bmp < 0 || bmp >= (anim->bmpNum & ANIM_BMP_NUM_MASK)) {
+        return;
+    }
+    bmp_ptr = &anim->bmp[bmp];
+    sizeX = bmp_ptr->sizeX;
+    sizeY = bmp_ptr->sizeY;
+    if(bmp_ptr->data == NULL || sizeX <= 0 || sizeY <= 0) {
+        return;
+    }
     switch(bmp_ptr->dataFmt & ANIM_BMP_FMTMASK) {
         case ANIM_BMP_RGBA8:
             GXInitTexObj(&tex_obj, bmp_ptr->data, sizeX, sizeY, GX_TF_RGBA8, wrap_s, wrap_t, GX_FALSE);
@@ -292,6 +333,9 @@ void HuSprTexLoad(ANIMDATA *anim, short bmp, short slot, GXTexWrapMode wrap_s, G
             break;
             
         case ANIM_BMP_C8:
+            if(bmp_ptr->palData == NULL) {
+                return;
+            }
             GXInitTlutObj(&tlut_obj, bmp_ptr->palData, GX_TL_RGB5A3, bmp_ptr->palNum);
             GXLoadTlut(&tlut_obj, slot);
 #ifdef TARGET_PC
@@ -301,6 +345,9 @@ void HuSprTexLoad(ANIMDATA *anim, short bmp, short slot, GXTexWrapMode wrap_s, G
             break;
             
         case ANIM_BMP_C4:
+            if(bmp_ptr->palData == NULL) {
+                return;
+            }
             GXInitTlutObj(&tlut_obj, bmp_ptr->palData, GX_TL_RGB5A3, bmp_ptr->palNum);
             GXLoadTlut(&tlut_obj, slot);
 #ifdef TARGET_PC
@@ -334,7 +381,7 @@ void HuSprTexLoad(ANIMDATA *anim, short bmp, short slot, GXTexWrapMode wrap_s, G
             break;
             
         default:
-            break;
+            return;
     }
     GXInitTexObjLOD(&tex_obj, filter, filter, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GXLoadTexObj(&tex_obj, slot);
@@ -346,12 +393,18 @@ void HuSprTexLoad(ANIMDATA *anim, short bmp, short slot, GXTexWrapMode wrap_s, G
 
 void HuSprExecLayerSet(short draw_no, short layer)
 {
+    if(layer < 0 || layer >= 8) {
+        return;
+    }
     HuSprLayerDrawNo[layer] = draw_no;
     Hu3DLayerHookSet(layer, HuSprLayerHook);
 }
 
 static void HuSprLayerHook(short layer)
 {
+    if(layer < 0 || layer >= 8) {
+        return;
+    }
     HuSprDispInit();
     HuSprExec(HuSprLayerDrawNo[layer]);
 }

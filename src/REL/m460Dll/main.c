@@ -9,6 +9,10 @@
 #include "game/object.h"
 #include "game/objsub.h"
 #include "game/wipe.h"
+#include "game/window.h"
+#include "game/pad.h"
+#include "game/gamework_data.h"
+#include "game/bowser_mode.h"
 #include "string.h"
 
 #include "REL/m460Dll.h"
@@ -115,6 +119,93 @@ s32 lbl_1_bss_8;
 s32 lbl_1_bss_4;
 s32 lbl_1_bss_0;
 
+/* v17z25: Doors of Doom in Bowser Mode. A relay: one hero runs each room,
+ * Bowser secretly picks the trap door (app slot 0 or his controller), a
+ * hero who opens it is out and the next hero takes over. The heroes win
+ * when they clear M460_GOAL rooms with 1 or more still standing. */
+#define M460_GOAL 4
+#define M460_ROOM_SECONDS 10
+s32 m460Bowser;
+s32 m460Runner;  /* GWPlayerCfg index running this room */
+s32 m460Out;     /* bit per GWPlayerCfg index: caught */
+s32 m460Win;     /* 1 = heroes cleared the goal, 2 = Bowser caught everyone */
+static s32 m460Trap = -1; /* 0 left, 1 right, -1 = the game picks */
+static s32 m460AppTrap = 0xFF;
+static s32 m460StkHeld;
+static s16 m460Win2 = -1; /* TV text */
+static s32 m460TextAt;
+
+static s16 M460Text(const char *text, float y)
+{
+    static char buf[200]; /* QA8: static, the window draws it a frame later */
+    float size[2];
+    s16 win;
+
+    BowserModeText(buf, text, sizeof(buf));
+    HuWinMesMaxSizeGet(1, size, PPC_MES_PTR(buf));
+    win = HuWinCreate(-10000.0f, y, size[0], size[1], 0);
+    HuWinMesSpeedSet(win, 0);
+    HuWinMesSet(win, PPC_MES_PTR(buf));
+    return win;
+}
+
+static s32 M460Left(void)
+{
+    s32 i, n = 0;
+
+    for (i = 0; i < 4; i++) {
+        if (!(m460Out & (1 << i))) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/* once a frame in Bowser Mode: his trap door pick and the app's status */
+static void M460BowserUpdate(M460DllWork *work)
+{
+    s32 v;
+
+    v = BowserModeLive(0, 0xFF);
+    if (v != m460AppTrap) {
+        m460AppTrap = v;
+        m460Trap = (v < 2) ? v : -1;
+    }
+    BowserModePadUpdate();
+    if (bowserPadBtnDown & (PAD_BUTTON_LEFT | PAD_TRIGGER_L | PAD_BUTTON_Y)) {
+        m460Trap = 0;
+    }
+    if (bowserPadBtnDown & (PAD_BUTTON_RIGHT | PAD_TRIGGER_R | PAD_BUTTON_A)) {
+        m460Trap = 1;
+    }
+    if (bowserPadStkX > 40 || bowserPadStkX < -40) {
+        if (!m460StkHeld) {
+            m460Trap = (bowserPadStkX > 0) ? 1 : 0;
+        }
+        m460StkHeld = 1;
+    }
+    else {
+        m460StkHeld = 0;
+    }
+    BowserModeLiveInfo(0, work->unk_2C & 0xFF);
+    BowserModeLiveInfo(1, M460_GOAL);
+    BowserModeLiveInfo(2, (m460Runner + 1) | ((m460Out & 15) << 4));
+    BowserModeLiveInfo(3, (m460Trap + 1) | ((work->unk_14 & 15) << 4));
+    if (m460Win2 >= 0 && work->unk_10 - m460TextAt > 5 * REFRESH_RATE) {
+        HuWinKill(m460Win2);
+        m460Win2 = -1;
+    }
+}
+
+static void M460CoinsSet(void)
+{
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        GWPlayerCoinWinSet(i, (m460Win == 1 && !(m460Out & (1 << i))) ? 10 : 0);
+    }
+}
+
 void ObjectSetup(void)
 {
     Mtx sp2C;
@@ -126,6 +217,17 @@ void ObjectSetup(void)
     Vec sp8;
 
     lbl_1_bss_C = 0;
+    m460Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 460;
+    m460Runner = 0;
+    m460Out = 0;
+    m460Win = 0;
+    m460Trap = -1;
+    m460AppTrap = 0xFF;
+    m460StkHeld = 0;
+    m460Win2 = -1;
+    if (m460Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     HuAudSndGrpSet(0x53);
     HuAudFXListnerSetEX(&sp20, &sp14, 10000.0f, 34000.0f * REFRESH_FREQ, 0.0f, 300.0f, 300.0f);
     lbl_1_bss_8 = lbl_1_bss_4 = -1;
@@ -191,6 +293,9 @@ void fn_1_4C8(omObjData *var_r30)
     work->unk_28 = (work->unk_30 >> 0x10) & 0xFF;
     work->unk_24 = (work->unk_30 >> 0x18) & 0xFF;
     work->unk_30 = (u16)work->unk_30;
+    if (m460Bowser) {
+        work->unk_30 = M460_GOAL; /* the top counter shows the goal */
+    }
     fn_1_8CAC(lbl_1_bss_30, work->unk_30);
     var_r30->func = fn_1_948;
 }
@@ -207,6 +312,9 @@ void fn_1_5F0(omObjData *var_r29)
     work->unk_10++;
     work->unk_18++;
     work->unk_50++;
+    if (m460Bowser) {
+        M460BowserUpdate(work);
+    }
     if ((omSysExitReq != 0) && (work->unk_00 != 5)) {
         work->unk_00 = 4;
         fn_1_7FC(var_r29);
@@ -282,6 +390,10 @@ void fn_1_11EC(omObjData *object)
 {
     fn_1_5F0(object);
     if (WipeStatGet() == 0) {
+        if (m460Win2 >= 0) {
+            HuWinKill(m460Win2);
+            m460Win2 = -1;
+        }
         fn_1_4BE4();
         fn_1_6814();
         fn_1_8F38();
@@ -301,6 +413,10 @@ void fn_1_1548(omObjData *object)
             work->unk_20 = REFRESH_RATE;
             lbl_1_bss_18 = MGSeqCreate(3, 0);
             MGSeqPosSet(lbl_1_bss_18, 320.0f, 240.0f);
+            if (m460Bowser && m460Win2 < 0) {
+                m460Win2 = M460Text("One hero runs at a time. L or R: pick a door.\nBowser waits behind one: open it, you're out!\nClear 4 rooms with a hero left to win.", 330.0f);
+                m460TextAt = work->unk_10;
+            }
             work->unk_14 = 1;
             work->unk_18 = 0;
             break;
@@ -332,7 +448,7 @@ void fn_1_197C(omObjData *object)
                 work->unk_38 = 3;
                 work->unk_3C = 0;
                 work->unk_40 = 0;
-                work->unk_1C = 0x3C;
+                work->unk_1C = m460Bowser ? M460_ROOM_SECONDS : 0x3C;
                 work->unk_20 = REFRESH_RATE;
                 work->unk_14 = 2;
                 work->unk_18 = 0;
@@ -358,11 +474,20 @@ void fn_1_197C(omObjData *object)
                     MGSeqParamSet(lbl_1_bss_16, 2, -1);
                     lbl_1_bss_16 = -1;
                 }
-                if (frandmod(0x3E8) < 0x1F4) {
-                    work->unk_44 = 1;
+                if (m460Bowser) {
+                    /* Bowser's trap door (the game picks if he did not) */
+                    s32 trap = (m460Trap >= 0) ? m460Trap : frandmod(2);
+                    if (work->unk_38 == trap) {
+                        work->unk_44 = 1;
+                    }
                 }
-                if (work->unk_2C >= 0x1E) {
-                    work->unk_44 = 1;
+                else {
+                    if (frandmod(0x3E8) < 0x1F4) {
+                        work->unk_44 = 1;
+                    }
+                    if (work->unk_2C >= 0x1E) {
+                        work->unk_44 = 1;
+                    }
                 }
                 if (work->unk_44 != 0) {
                     work->unk_44 = 1;
@@ -374,7 +499,33 @@ void fn_1_197C(omObjData *object)
             break;
         case 3:
             if (fn_1_4358() != 0) {
-                if (work->unk_44 != 0) {
+                if (m460Bowser && work->unk_44 != 0) {
+                    /* Bowser was behind it: this runner is out */
+                    if (!(m460Out & (1 << m460Runner))) {
+                        m460Out |= 1 << m460Runner;
+                        BowserModeHeroOut(m460Runner);
+                    }
+                    if (work->unk_18 > 3.0f * REFRESH_RATE_F) {
+                        if (M460Left() == 0) {
+                            m460Win = 2;
+                            var_r26 = 1;
+                        }
+                        else {
+                            if (work->unk_08 == 0) {
+                                WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, REFRESH_RATE / 2);
+                                WipeColorSet(0, 0, 0);
+                            }
+                            work->unk_14 = 4;
+                            work->unk_18 = 0;
+                        }
+                    }
+                }
+                else if (m460Bowser && work->unk_2C + 1 >= M460_GOAL) {
+                    work->unk_2C++; /* the last room: the heroes made it */
+                    m460Win = 1;
+                    var_r26 = 1;
+                }
+                else if (work->unk_44 != 0) {
                     var_r26 = 1;
                 }
                 else if (work->unk_18 > REFRESH_RATE_F) {
@@ -392,7 +543,15 @@ void fn_1_197C(omObjData *object)
             break;
         case 4:
             if (WipeStatGet() == 0) {
-                work->unk_2C++;
+                if (m460Bowser && work->unk_44 != 0) {
+                    /* same room again, the next hero runs it */
+                    work->unk_44 = 0;
+                    work->unk_88 = 0;
+                    M460RunnerNext();
+                }
+                else {
+                    work->unk_2C++;
+                }
                 if (work->unk_08 == 0) {
                     WipeCreate(WIPE_MODE_IN, WIPE_TYPE_NORMAL, REFRESH_RATE / 2);
                 }
@@ -401,7 +560,22 @@ void fn_1_197C(omObjData *object)
             }
             break;
     }
-    if (var_r26 != 0) {
+    if (var_r26 != 0 && m460Bowser) {
+        lbl_1_bss_14 = MGSeqCreate(3, 1);
+        HuAudSeqFadeOut(lbl_1_bss_8, 0x64);
+        M460CoinsSet();
+        if (m460Win2 >= 0) {
+            HuWinKill(m460Win2);
+        }
+        m460Win2 = M460Text(m460Win == 1 ? "The heroes got through!" : "Bowser caught every hero!", 330.0f);
+        m460TextAt = work->unk_10;
+        work->unk_14 = 5;
+        work->unk_18 = 0;
+        if (work->unk_08 == 0) {
+            object->objFunc = fn_1_201C;
+        }
+    }
+    else if (var_r26 != 0) {
         lbl_1_bss_14 = MGSeqCreate(3, 1);
         HuAudSeqFadeOut(lbl_1_bss_8, 0x64);
         work->unk_24++;
@@ -526,13 +700,13 @@ void fn_1_2D70(omObjData *object)
             lbl_1_bss_12 = -1;
         }
     }
-    if (work->unk_8C != 1) {
+    if (work->unk_8C != 1 && !m460Bowser) {
         var_r23 = 0;
     }
     if (var_r23 != 0) {
         work->unk_4C = 1;
         if (lbl_1_bss_4 < 0) {
-            lbl_1_bss_4 = HuAudSStreamPlay(4);
+            lbl_1_bss_4 = HuAudSStreamPlay((m460Bowser && m460Win == 1) ? 1 : 4);
         }
         if (work->unk_50 >= REFRESH_RATE_F * 3.5f) {
             work->unk_4C = 2;

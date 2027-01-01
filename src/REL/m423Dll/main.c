@@ -13,6 +13,7 @@
 #include "game/process.h"
 #include "game/sprite.h"
 #include "game/wipe.h"
+#include "game/bowser_mode.h"
 
 #include "ext_math.h"
 #include "version.h"
@@ -172,10 +173,10 @@ typedef struct {
     /* 0x004 */ s32 unk04;
     /* 0x008 */ s32 unk08;
     /* 0x00C */ s32 unk0C;
-    /* 0x010 */ s32 unk10[24];
-    /* 0x070 */ s32 unk70[24][3];
-    /* 0x190 */ s16 unk190[10][2];
-} StructM423_0C; // Size 0x1B8
+    /* 0x010 */ s32 unk10[34]; /* v17z64: 24 -> 34, third row of goal icons in Bowser mode */
+    /* 0x070 */ s32 unk70[34][3];
+    /* 0x190 */ s16 unk190[15][2];
+} StructM423_0C;
 
 typedef struct {
     /* 0x00 */ s16 unk00;
@@ -392,20 +393,20 @@ s32 lbl_1_bss_108;
 s32 lbl_1_bss_104;
 s32 lbl_1_bss_100;
 s32 lbl_1_bss_FC;
-s32 lbl_1_bss_EC[4];
+s32 lbl_1_bss_EC[5];
 s32 lbl_1_bss_DC[4];
 s32 lbl_1_bss_D8;
-omObjData *lbl_1_bss_D4;
-omObjData *lbl_1_bss_D0;
-omObjData *lbl_1_bss_CC;
-omObjData *lbl_1_bss_BC[4];
-omObjData *lbl_1_bss_B8;
-omObjData *lbl_1_bss_AC[3];
-omObjData *lbl_1_bss_A8;
-omObjData *lbl_1_bss_A4;
-omObjData *lbl_1_bss_A0;
-omObjData *lbl_1_bss_9C;
-omObjData *lbl_1_bss_98;
+OMOBJ *lbl_1_bss_D4;
+OMOBJ *lbl_1_bss_D0;
+OMOBJ *lbl_1_bss_CC;
+OMOBJ *lbl_1_bss_BC[5];
+OMOBJ *lbl_1_bss_B8;
+OMOBJ *lbl_1_bss_AC[4];
+OMOBJ *lbl_1_bss_A8;
+OMOBJ *lbl_1_bss_A4;
+OMOBJ *lbl_1_bss_A0;
+OMOBJ *lbl_1_bss_9C;
+OMOBJ *lbl_1_bss_98;
 StructBss94Data *lbl_1_bss_94;
 s32 lbl_1_bss_90;
 omObjData *lbl_1_bss_8C;
@@ -427,11 +428,251 @@ StructData0 lbl_1_data_38[]
           { { -45.0f, 0.0f, 0.0f }, { -250.0f, 95.0f, 0.0f }, 150.0f }, { { -45.0f, 0.0f, 0.0f }, { 0.0f, 95.0f, 0.0f }, 150.0f },
           { { -45.0f, 0.0f, 0.0f }, { 250.0f, 95.0f, 0.0f }, 150.0f }, { { -45.0f, 0.0f, 0.0f }, { 0.0f, 95.0f, -850.0f }, 150.0f } };
 
-Vec lbl_1_data_150[] = { 0.0f, 0.0f, -850.0f, -250.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 0.0f };
+Vec lbl_1_data_150[5] = { 0.0f, 0.0f, -850.0f, -250.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 0.0f };
 
-Vec lbl_1_data_180[] = { 0.0f, 0.0f, -850.0f, 850.0f, 0.0f, 0.0f, 1200.0f, 0.0f, 0.0f, 1650.0f, 0.0f, 0.0f };
+Vec lbl_1_data_180[5] = { 0.0f, 0.0f, -850.0f, 850.0f, 0.0f, 0.0f, 1200.0f, 0.0f, 0.0f, 1650.0f, 0.0f, 0.0f };
 
-Vec lbl_1_data_1B0[] = { { -250.0f, 45.0f, 500.0f }, { 0.0f, 45.0f, 500.0f }, { 250.0f, 45.0f, 500.0f } };
+Vec lbl_1_data_1B0[4] = { { -250.0f, 45.0f, 500.0f }, { 0.0f, 45.0f, 500.0f }, { 250.0f, 45.0f, 500.0f } };
+
+/* ---- v17z29: GOOOOOOOAL!!, Bowser Mode -------------------------------------
+ * All 4 heroes kick, from 4 spots instead of 3. The goalie is a 5th player:
+ * a character no hero plays, hidden, with Bowser drawn in its place.
+ * Bowser steers it from his controller (stick moves, A dives the way the
+ * stick points, A alone jumps up). With no controller synced to the
+ * app the goalie plays on its own (v17z40). Heroes need 10 goals in 30 seconds.
+ * v17z36: the goalie is the Bowser from Beach Volley Folly (m433 extra
+ * character 0 = character 8, model m433 file 97) with his own volleyball
+ * motions: dig dive for side saves, spike for jump saves. The Koopa Kid
+ * goalie and the Bowser behind the goal are gone. */
+s32 m423Bowser;
+#define M423_LANES (m423Bowser ? 4 : 3)
+#define M423LaneChr(j) (lbl_1_bss_EC[(j) == 3 ? 4 : (j)])
+#define M423_BOWSER_SCALE 0.85f /* guess, to be tuned on Kyle's TV */
+static s32 m423FreeChr;
+static s32 m423Idle;
+static s32 m423Saves;
+static s32 m423Ended;
+/* v17z64: heroes need 15 goals in Bowser mode (10 was too easy with 4 kickers).
+   The score box grows a third row of 5 ball icons to show them. */
+#define M423_GOALS (m423Bowser ? 15 : 10)
+#define M423_HUD_N (m423Bowser ? 34 : 24)
+/* v17z91 (Kyle: the goal stars overlap a line): the third row of v17z64 sat
+ * on the bottom edge of the score box (rows at -8, 10 and 28 around its
+ * middle). In Bowser Mode the three rows now sit inside the box, at -14, 0
+ * and 14, with the icons a little smaller so the rows don't touch. */
+#define M423_HUD_ROW_Y(row) (-14 + 14 * (row))
+#define M423_HUD_ICON (m423Bowser ? 0.85f : 1.0f)
+
+/* m433 motions for extra character 0 (Bowser): m433's lbl_1_data_208[slot] + 0 */
+#define M423_BMOT_IDLE  0 /* slot 0: idle, loops */
+#define M423_BMOT_WALK  1 /* slot 1: walk */
+#define M423_BMOT_RUN   2 /* slot 2: run */
+#define M423_BMOT_DIVE  3 /* slot 6: long dig dive (m433 state 7) */
+#define M423_BMOT_GETUP 4 /* slot 7: up from the dive (m433 state 8) */
+#define M423_BMOT_SPIKE 5 /* slot 8: spike swing (m433 state 11) */
+#define M423_BMOT_WIN   6 /* slot 15: match won (m433 state 19) */
+#define M423_BMOT_SAD   7 /* slot 14: point lost (m433 state 18) */
+#define M423_BMOT_MAX   8
+static const s32 m423BowserMotFile[M423_BMOT_MAX] = {
+    DATA_MAKE_NUM(DATADIR_M433, 0x67), DATA_MAKE_NUM(DATADIR_M433, 0x6D), DATA_MAKE_NUM(DATADIR_M433, 0x73),
+    DATA_MAKE_NUM(DATADIR_M433, 0x8B), DATA_MAKE_NUM(DATADIR_M433, 0x91), DATA_MAKE_NUM(DATADIR_M433, 0x97),
+    DATA_MAKE_NUM(DATADIR_M433, 0xBB), DATA_MAKE_NUM(DATADIR_M433, 0xC1),
+};
+static s16 m423BowserMdl = -1;
+static s16 m423BowserMot[M423_BMOT_MAX];
+static s32 m423BowserMotCur;
+static s32 m423BowserGoalieMot; /* the hidden goalie's motion we last copied */
+
+static const float m423LaneX[2][4] = { { -250.0f, 0.0f, 250.0f, 0.0f }, { -330.0f, -110.0f, 110.0f, 330.0f } };
+static const float m423LaneZ[4] = { 850.0f, 1200.0f, 1650.0f, 2000.0f };
+
+static void M423LanesSet(void)
+{
+    s32 b = m423Bowser ? 1 : 0;
+    s32 j;
+
+    lbl_1_data_150[0].x = 0.0f;
+    lbl_1_data_150[0].y = 0.0f;
+    lbl_1_data_150[0].z = -850.0f;
+    lbl_1_data_180[0] = lbl_1_data_150[0];
+    for (j = 0; j < 4; j++) {
+        lbl_1_data_150[j + 1].x = m423LaneX[b][j];
+        lbl_1_data_150[j + 1].y = 0.0f;
+        lbl_1_data_150[j + 1].z = 0.0f;
+        lbl_1_data_180[j + 1].x = m423LaneZ[j];
+        lbl_1_data_180[j + 1].y = 0.0f;
+        lbl_1_data_180[j + 1].z = 0.0f;
+        lbl_1_data_1B0[j].x = m423LaneX[b][j];
+        lbl_1_data_1B0[j].y = 45.0f;
+        lbl_1_data_1B0[j].z = 500.0f;
+    }
+}
+
+static s32 M423FreeChar(void)
+{
+    s32 c, i, used;
+
+    for (c = 0; c < 8; c++) {
+        for (used = 0, i = 0; i < 4; i++) {
+            if (GWPlayerCfg[i].character == c) {
+                used = 1;
+            }
+        }
+        if (!used) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+/* one m433 file, read straight off the disc so the whole m433.bin
+ * archive never has to sit in memory */
+static void *M423BowserRead(s32 file)
+{
+    return HuDataReadNumHeapShortForce(file, HU_MEMNUM_OVL, HEAP_MODEL);
+}
+
+static void M423BowserMotion(s32 n)
+{
+    s32 loop;
+
+    if (m423BowserMdl == -1 || m423BowserMotCur == n || m423BowserMot[n] == -1) {
+        return;
+    }
+    m423BowserMotCur = n;
+    loop = (n == M423_BMOT_IDLE || n == M423_BMOT_WALK || n == M423_BMOT_RUN);
+    Hu3DMotionShiftSet(m423BowserMdl, m423BowserMot[n], 0.0f, n == M423_BMOT_DIVE ? 4.0f : 8.0f,
+        loop ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE);
+}
+
+static void M423BowserCreate(void)
+{
+    void *data;
+    s32 i;
+
+    m423BowserMdl = -1;
+    for (i = 0; i < M423_BMOT_MAX; i++) {
+        m423BowserMot[i] = -1;
+    }
+    data = M423BowserRead(DATA_MAKE_NUM(DATADIR_M433, 97));
+    if (data == NULL) {
+        return;
+    }
+    m423BowserMdl = Hu3DModelCreate(data);
+    if (m423BowserMdl == -1) {
+        return;
+    }
+    for (i = 0; i < M423_BMOT_MAX; i++) {
+        data = M423BowserRead(m423BowserMotFile[i]);
+        if (data != NULL) {
+            m423BowserMot[i] = Hu3DJointMotion(m423BowserMdl, data);
+        }
+    }
+    if (m423BowserMot[M423_BMOT_IDLE] != -1) {
+        Hu3DMotionSet(m423BowserMdl, m423BowserMot[M423_BMOT_IDLE]);
+        Hu3DModelAttrSet(m423BowserMdl, HU3D_MOTATTR_LOOP);
+    }
+    m423BowserMotCur = M423_BMOT_IDLE;
+    m423BowserGoalieMot = -1;
+    Hu3DModelCameraSet(m423BowserMdl, 5);
+    Hu3DModelShadowSet(m423BowserMdl);
+    Hu3DModelScaleSet(m423BowserMdl, M423_BOWSER_SCALE, M423_BOWSER_SCALE, M423_BOWSER_SCALE);
+    Hu3DModelPosSet(m423BowserMdl, 0.0f, 0.0f, -850.0f);
+}
+
+/* the goalie's buttons from Bowser's controller. Leaves the COM in charge
+ * (unk06 = 1) when nobody is at the controller. */
+static void M423BowserPad(StructBssBCData *w)
+{
+    s32 x, y;
+
+    BowserModePadUpdate();
+    x = bowserPadStkX;
+    y = bowserPadStkY;
+    if (bowserPadBtn & PAD_BUTTON_LEFT) {
+        x = -72;
+    }
+    if (bowserPadBtn & PAD_BUTTON_RIGHT) {
+        x = 72;
+    }
+    if (bowserPadBtn || x > 20 || x < -20 || y > 20 || y < -20) {
+        m423Idle = 0;
+    }
+    else if (m423Idle < 1000) {
+        m423Idle++;
+    }
+    /* v17z40 (Kyle): with a controller synced to the app the computer never plays Bowser */
+    if (!BowserModePadSynced()) {
+        w->unk06 = 1;
+        return;
+    }
+    w->unk06 = 0;
+    /* B dives too, so a pad held either way works */
+    w->unk0E = (bowserPadBtn & PAD_BUTTON_B) ? (bowserPadBtn | PAD_BUTTON_A) : bowserPadBtn;
+    w->unk10 = (bowserPadBtnDown & PAD_BUTTON_B) ? (bowserPadBtnDown | PAD_BUTTON_A) : bowserPadBtnDown;
+    w->unk12 = x * 80 / 72;
+    w->unk14 = y * 80 / 72;
+}
+
+/* every frame after the goalie moved: Bowser takes its place. The hidden
+ * goalie's motion (unk16) picks Bowser's m433 motion; Bowser copies its
+ * facing, so a side dive (goalie turned +-90) is his forward dig dive
+ * thrown toward that post. */
+static void M423BowserFollow(OMOBJ *obj, StructBssBCData *w)
+{
+    Hu3DModelAttrSet(obj->mdlId[0], HU3D_ATTR_DISPOFF);
+    if (m423BowserMdl == -1) {
+        return;
+    }
+    if (w->unk16 != m423BowserGoalieMot) {
+        m423BowserGoalieMot = w->unk16;
+        switch (w->unk16) {
+            case 1:
+                M423BowserMotion(M423_BMOT_WALK);
+                break;
+            case 2:
+                M423BowserMotion(M423_BMOT_RUN);
+                break;
+            case 3: /* dive to +x */
+            case 5: /* dive to -x */
+                M423BowserMotion(M423_BMOT_DIVE);
+                break;
+            case 4:
+            case 6:
+                M423BowserMotion(M423_BMOT_GETUP);
+                break;
+            case 7: /* jump save */
+                M423BowserMotion(M423_BMOT_SPIKE);
+                break;
+            case 9:
+                M423BowserMotion(M423_BMOT_WIN);
+                break;
+            case 10:
+                M423BowserMotion(M423_BMOT_SAD);
+                break;
+            case 8: /* landing from the jump: let the spike play out */
+                break;
+            default:
+                M423BowserMotion(M423_BMOT_IDLE);
+                break;
+        }
+    }
+    /* one-shot motions that end while the goalie stands still go back to idle */
+    if ((m423BowserMotCur == M423_BMOT_GETUP || m423BowserMotCur == M423_BMOT_SPIKE)
+        && (w->unk16 == 0 || w->unk16 == 8) && Hu3DMotionEndCheck(m423BowserMdl)) {
+        M423BowserMotion(M423_BMOT_IDLE);
+    }
+    Hu3DModelPosSet(m423BowserMdl, obj->trans.x, obj->trans.y, obj->trans.z);
+    Hu3DModelRotSet(m423BowserMdl, 0.0f, obj->rot.y, 0.0f);
+}
+
+/* every frame: Bowser's motions and the app's info */
+static void M423BowserUpdate(void)
+{
+    BowserModeLiveInfo(0, lbl_1_bss_114 < 6 ? 30 : (lbl_1_bss_108 < 0 ? 0 : (lbl_1_bss_108 + REFRESH_RATE - 1) / REFRESH_RATE));
+    BowserModeLiveInfo(1, lbl_1_bss_104 < 0 ? 0 : lbl_1_bss_104);
+    BowserModeLiveInfo(2, m423Saves > 255 ? 255 : m423Saves);
+}
 
 Vec lbl_1_data_1D4 = { 1000.0f, 2000.0f, 1000.0f };
 Vec lbl_1_data_1E0 = { 0.0f, 1.0f, 0.0f };
@@ -457,11 +698,22 @@ void ObjectSetup(void)
     lbl_1_bss_CC = NULL;
     lbl_1_bss_A8 = NULL;
     lbl_1_bss_B8 = NULL;
-    lbl_1_bss_AC[0] = lbl_1_bss_AC[1] = lbl_1_bss_AC[2] = NULL;
+    lbl_1_bss_AC[0] = lbl_1_bss_AC[1] = lbl_1_bss_AC[2] = lbl_1_bss_AC[3] = NULL;
+    m423Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 423;
+    m423BowserMdl = -1;
+    m423Idle = m423Saves = m423Ended = 0;
+    m423BowserMotCur = 0;
+    m423BowserGoalieMot = -1;
+    m423FreeChr = M423FreeChar();
+    M423LanesSet();
+    lbl_1_bss_BC[4] = NULL;
+    if (m423Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     lbl_1_bss_114 = 0;
     lbl_1_bss_110 = 0;
     lbl_1_bss_108 = 0;
-    lbl_1_bss_104 = 10;
+    lbl_1_bss_104 = M423_GOALS;
     lbl_1_bss_100 = -1;
     lbl_1_bss_FC = 0;
     lbl_1_bss_90 = -1;
@@ -470,6 +722,7 @@ void ObjectSetup(void)
         lbl_1_bss_DC[i] = 0;
         lbl_1_bss_EC[i] = -1;
     }
+    lbl_1_bss_EC[4] = -1;
     Hu3DShadowCreate(30.0f, 1000.0f, 250000.0f);
     Hu3DShadowTPLvlSet(0.5f);
     Hu3DShadowPosSet(&lbl_1_data_1D4, &lbl_1_data_1E0, &lbl_1_data_1EC);
@@ -492,6 +745,9 @@ void fn_1_318(omObjData *arg0)
     Hu3DGLightInfinitytSet(var_r31);
     fn_1_F10();
     fn_1_34D8();
+    if (m423Bowser) {
+        M423BowserCreate();
+    }
     fn_1_3BFC();
     fn_1_95C4();
     fn_1_D930();
@@ -517,6 +773,9 @@ void fn_1_3B0(omObjData *arg0)
     s32 var_r29;
     s32 i;
 
+    if (m423Bowser) {
+        M423BowserUpdate();
+    }
     switch (lbl_1_bss_114) {
         case 0:
             fn_1_10540(2, 1, 1, 0.0f);
@@ -613,7 +872,12 @@ void fn_1_3B0(omObjData *arg0)
             break;
         case 9:
             if (lbl_1_bss_104 <= 0) {
-                lbl_1_bss_11C = MGSeqWinCreate(lbl_1_bss_EC[0], lbl_1_bss_EC[1], lbl_1_bss_EC[2], -1);
+                if (m423Bowser) {
+                    lbl_1_bss_11C = MGSeqWinCreate(lbl_1_bss_EC[0], lbl_1_bss_EC[1], lbl_1_bss_EC[2], lbl_1_bss_EC[4]);
+                }
+                else {
+                    lbl_1_bss_11C = MGSeqWinCreate(lbl_1_bss_EC[0], lbl_1_bss_EC[1], lbl_1_bss_EC[2], -1);
+                }
                 fn_1_7AA8(1);
                 for (i = 0; i < 4; i++) {
                     if (lbl_1_bss_EC[3] != GWPlayerCfg[i].character) {
@@ -643,7 +907,12 @@ void fn_1_3B0(omObjData *arg0)
                 lbl_1_bss_108 = 0;
             }
             else {
-                lbl_1_bss_11C = MGSeqWinCreate(lbl_1_bss_EC[3], -1, -1, -1);
+                if (m423Bowser) {
+                    lbl_1_bss_11C = MGSeqCreate(5, 3, 8, -1, -1, -1); /* v17z29: Bowser wins */
+                }
+                else {
+                    lbl_1_bss_11C = MGSeqWinCreate(lbl_1_bss_EC[3], -1, -1, -1);
+                }
                 fn_1_7AA8(0);
                 for (i = 0; i < 4; i++) {
                     if (lbl_1_bss_EC[3] == GWPlayerCfg[i].character) {
@@ -1615,6 +1884,35 @@ void fn_1_3BFC(void)
             }
         }
     }
+    if (m423Bowser) {
+        /* v17z29: the 4 heroes take the 4 spots in a random order and the
+         * goalie is a 5th object, player 4, for Bowser */
+        for (i = 0; i < 4; i++) {
+            sp8[i] = i;
+        }
+        for (i = 0; i < 32; i++) {
+            temp_r28 = (s16)(frand() & 0xFFF) % 4;
+            temp_r27 = (s16)(frand() & 0xFFF) % 4;
+            var_r29 = sp8[temp_r27];
+            sp8[temp_r27] = sp8[temp_r28];
+            sp8[temp_r28] = var_r29;
+        }
+        for (i = 0; i < 4; i++) {
+            lbl_1_bss_BC[i] = omAddObjEx(lbl_1_bss_120, 0x40, 4, 11, -1, fn_1_3FE0);
+            lbl_1_bss_BC[i]->work[0] = i;
+            lbl_1_bss_BC[i]->work[1] = 1;
+            lbl_1_bss_BC[i]->work[2] = sp8[i];
+            M423LaneChr(sp8[i]) = GWPlayerCfg[i].character;
+            lbl_1_bss_AC[sp8[i]] = lbl_1_bss_BC[i];
+        }
+        lbl_1_bss_EC[3] = m423FreeChr;
+        lbl_1_bss_BC[4] = omAddObjEx(lbl_1_bss_120, 0x40, 4, 11, -1, fn_1_3FE0);
+        lbl_1_bss_BC[4]->work[0] = 4;
+        lbl_1_bss_BC[4]->work[1] = 0;
+        lbl_1_bss_BC[4]->work[2] = 0;
+        lbl_1_bss_FC = 0;
+        return;
+    }
     var_r25 = 1;
     for (i = 0, var_r26 = 0; i < 4; i++) {
         lbl_1_bss_BC[i] = omAddObjEx(lbl_1_bss_120, 0x40, 4, 11, -1, fn_1_3FE0);
@@ -1673,10 +1971,19 @@ void fn_1_3FE0(omObjData *arg0)
     temp_r31 = arg0->data = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(*temp_r31), MEMORY_DEFAULT_NUM);
     memset(temp_r31, 0, sizeof(*temp_r31));
     temp_r31->unk00 = arg0->work[0];
-    temp_r31->unk02 = GWPlayerCfg[arg0->work[0]].character;
-    temp_r31->unk04 = GWPlayerCfg[arg0->work[0]].pad_idx;
-    temp_r31->unk06 = GWPlayerCfg[arg0->work[0]].iscom;
-    temp_r31->unk08 = GWPlayerCfg[arg0->work[0]].diff;
+    if (arg0->work[0] >= 4) {
+        /* v17z29: Bowser's goalie, a character no hero plays */
+        temp_r31->unk02 = m423FreeChr;
+        temp_r31->unk04 = 0;
+        temp_r31->unk06 = 0;
+        temp_r31->unk08 = 2;
+    }
+    else {
+        temp_r31->unk02 = GWPlayerCfg[arg0->work[0]].character;
+        temp_r31->unk04 = GWPlayerCfg[arg0->work[0]].pad_idx;
+        temp_r31->unk06 = GWPlayerCfg[arg0->work[0]].iscom;
+        temp_r31->unk08 = GWPlayerCfg[arg0->work[0]].diff;
+    }
     temp_r31->unk0A = arg0->work[1];
     temp_r31->unk0C = arg0->work[2];
     memset(&temp_r31->unk1C, 0, sizeof(temp_r31->unk1C));
@@ -1747,7 +2054,10 @@ void fn_1_3FE0(omObjData *arg0)
             }
         }
         temp_r31->unk84 = i;
-        arg0->func = fn_1_5D18;
+        if (m423Bowser) {
+            Hu3DModelAttrSet(arg0->mdlId[0], HU3D_ATTR_DISPOFF); /* v17z36: the m433 Bowser stands in */
+        }
+        arg0->objFunc = fn_1_5D18;
     }
     else {
         for (i = 0; i < 8; i++) {
@@ -2138,6 +2448,9 @@ void fn_1_5D18(omObjData *arg0)
     temp_r31->unk10 = HuPadBtnDown[temp_r31->unk04];
     temp_r31->unk12 = HuPadStkX[temp_r31->unk04];
     temp_r31->unk14 = HuPadStkY[temp_r31->unk04];
+    if (m423Bowser && temp_r31->unk00 >= 4) {
+        M423BowserPad(temp_r31);
+    }
     if (fn_1_F00() == 6) {
         if (temp_r31->unk06 != 0) {
             temp_r31->unk0E &= ~PAD_BUTTON_A;
@@ -2533,6 +2846,9 @@ void fn_1_5D18(omObjData *arg0)
             break;
     }
     lbl_1_bss_B8 = arg0;
+    if (m423Bowser) {
+        M423BowserFollow(arg0, temp_r31);
+    }
     temp_r31->unkEC = arg0->trans.x - temp_r31->unkE0;
     temp_r31->unkF0 = arg0->trans.y - temp_r31->unkE4;
     temp_r31->unkF4 = arg0->trans.z - temp_r31->unkE8;
@@ -2550,7 +2866,7 @@ void fn_1_77D0(void)
 {
     s32 i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < (m423Bowser ? 5 : 4); i++) {
         fn_1_77C4(lbl_1_bss_BC[i]);
     }
 }
@@ -2561,7 +2877,7 @@ s32 fn_1_781C(void)
     StructBssBCData *temp_r31;
     s32 i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < (m423Bowser ? 5 : 4); i++) {
         temp_r29 = lbl_1_bss_BC[i];
         temp_r31 = temp_r29->data;
         if (temp_r31->unk0A == 0) {
@@ -2575,7 +2891,7 @@ s32 fn_1_781C(void)
             }
         }
     }
-    if (i >= 4) {
+    if (i >= (m423Bowser ? 5 : 4)) {
         return 1;
     }
     return 0;
@@ -2587,7 +2903,7 @@ s32 fn_1_791C(void)
     StructBssBCData *temp_r31;
     s32 i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < (m423Bowser ? 5 : 4); i++) {
         temp_r30 = lbl_1_bss_BC[i];
         temp_r31 = temp_r30->data;
         if (temp_r31->unk0A == 0) {
@@ -2601,7 +2917,7 @@ s32 fn_1_791C(void)
             }
         }
     }
-    if (i >= 4) {
+    if (i >= (m423Bowser ? 5 : 4)) {
         return 1;
     }
     return 0;
@@ -2613,7 +2929,7 @@ void fn_1_7AA8(s32 arg0)
     StructBssBCData *temp_r31;
     s32 i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < (m423Bowser ? 5 : 4); i++) {
         var_r29 = lbl_1_bss_BC[i];
         temp_r31 = var_r29->data;
         if (temp_r31->unk0A == 0) {
@@ -2756,8 +3072,14 @@ void fn_1_82C8(s32 arg0, s32 arg1, s32 arg2)
     if (lbl_1_bss_B8 != NULL) {
         var_r31 = lbl_1_bss_B8;
         var_r30 = var_r31->data;
-        omVibrate(var_r30->unk00, 12, 6, 6);
+        if (var_r30->unk00 < 4) {
+            omVibrate(var_r30->unk00, 12, 6, 6);
+        }
         HuAudFXPlay(0x61A);
+        if (m423Bowser) {
+            m423Saves++;
+            /* v17z64: no laugh on saves any more (Kyle), just the vanilla block sound above */
+        }
     }
 }
 
@@ -3069,7 +3391,7 @@ void fn_1_9614(omObjData *arg0)
     var_r31 = var_r28 = arg0->data = HuMemDirectMallocNum(HEAP_SYSTEM, 15 * sizeof(*var_r31), MEMORY_DEFAULT_NUM);
     memset(var_r31, 0, 15 * sizeof(*var_r31));
     for (i = 0; i < 15; i++, var_r31++) {
-        var_r31->unk04 = i % 3;
+        var_r31->unk04 = i % M423_LANES;
         var_r31->unk02 = i;
         var_r31->unk06 = 0;
         var_r31->unk0A = 0;
@@ -3089,8 +3411,8 @@ void fn_1_9614(omObjData *arg0)
         var_r31->unk8C = 0.995f;
         var_r31->unk90 = -0.5f;
         var_r31->unk68.x = var_r31->unk68.y = var_r31->unk68.z = 0.0f;
-        if (i < 3) {
-            var_r31->unk00 = Hu3DModelCreateFile(lbl_1_data_738[lbl_1_bss_EC[var_r31->unk04]]);
+        if (i < M423_LANES) {
+            var_r31->unk00 = Hu3DModelCreateFile(lbl_1_data_738[M423LaneChr(var_r31->unk04)]);
         }
         else {
             var_r31->unk00 = Hu3DModelLink(var_r28[var_r31->unk04].unk00);
@@ -3398,8 +3720,8 @@ s32 fn_1_A9D4(s32 arg0, Vec arg1, Vec arg2)
         return -1;
     }
     var_r31 = lbl_1_bss_A8->data;
-    for (i = 0, var_r27 = -1; i < 3; i++) {
-        if (arg0 == lbl_1_bss_EC[i]) {
+    for (i = 0, var_r27 = -1; i < M423_LANES; i++) {
+        if (arg0 == M423LaneChr(i)) {
             var_r27 = i;
         }
     }
@@ -3518,7 +3840,7 @@ void fn_1_AEE8(s32 arg0)
     temp_r31->unk0A = 1;
     temp_r31->unk08 = 1;
     temp_r31->unk14 = 0;
-    fn_1_F574(temp_r31->unk38, 0.75f, lbl_1_bss_EC[temp_r31->unk04]);
+    fn_1_F574(temp_r31->unk38, 0.75f, M423LaneChr(temp_r31->unk04));
     HuAudFXPlay(9);
     fn_1_3A8C();
     lbl_1_bss_DC[temp_r31->unk04]++;
@@ -4244,7 +4566,7 @@ void fn_1_DBC8(void)
     temp_r31->func = NULL;
 }
 
-inline s32 fn_1_DC24(Vec arg0, Vec arg1, float arg2, float arg3, float arg4, GXColor arg5)
+s32 fn_1_DC24(Vec arg0, Vec arg1, float arg2, float arg3, float arg4, GXColor arg5)
 {
     omObjData *var_r27;
     StructBssA4Data *temp_r28;
@@ -4675,7 +4997,9 @@ s16 lbl_1_data_83C[] = { 0x7F, 0x7F, 0x7F, 0x100 };
 
 s16 lbl_1_data_844[][2] = { { -75, 10 }, { -61, -14 }, { -47, 10 }, { 0, 0 }, { -12, -8 }, { -12, -8 }, { 6, -8 }, { 6, -8 }, { 24, -8 }, { 24, -8 },
     { 42, -8 }, { 42, -8 }, { 60, -8 }, { 60, -8 }, { -12, 10 }, { -12, 10 }, { 6, 10 }, { 6, 10 }, { 24, 10 }, { 24, 10 }, { 42, 10 }, { 42, 10 },
-    { 60, 10 }, { 60, 10 } };
+    { 60, 10 }, { 60, 10 },
+    /* v17z64: third row, Bowser mode only */
+    { -12, 28 }, { -12, 28 }, { 6, 28 }, { 6, 28 }, { 24, 28 }, { 24, 28 }, { 42, 28 }, { 42, 28 }, { 60, 28 }, { 60, 28 } };
 
 void fn_1_F6E0(omObjData *arg0)
 {
@@ -4691,7 +5015,7 @@ void fn_1_F6E0(omObjData *arg0)
         var_r31->unk04 = 70;
         var_r31->unk08 = 0;
         var_r31->unk0C = 0;
-        for (i = 0; i < 24; i++) {
+        for (i = 0; i < M423_HUD_N; i++) {
             switch (i) {
                 case 0:
                 case 1:
@@ -4718,6 +5042,9 @@ void fn_1_F6E0(omObjData *arg0)
                     }
                     var_r31->unk70[i][0] = lbl_1_data_844[i][0];
                     var_r31->unk70[i][1] = lbl_1_data_844[i][1];
+                    if (m423Bowser) {
+                        var_r31->unk70[i][1] = M423_HUD_ROW_Y((i - 4) / 10); /* v17z91 */
+                    }
                     break;
             }
             espDispOn(var_r29);
@@ -4726,7 +5053,7 @@ void fn_1_F6E0(omObjData *arg0)
             espPosSet(var_r29, var_r31->unk00 + var_r31->unk70[i][0], var_r31->unk04 + var_r31->unk70[i][1]);
             espBankSet(var_r29, 0);
         }
-        for (i = 0; i < 10; i++) {
+        for (i = 0; i < 15; i++) {
             var_r31->unk190[i][0] = 0;
             var_r31->unk190[i][1] = 0;
         }
@@ -4759,19 +5086,19 @@ void fn_1_FA40(omObjData *arg0)
         var_f31 = 1.0f;
     }
     var_f31 = 1.0f;
-    temp_r28 = 10 - lbl_1_bss_104;
+    temp_r28 = M423_GOALS - lbl_1_bss_104;
     for (i = 0; i < 4; i++) {
         temp_f30 = temp_r31->unk00 + temp_r31->unk70[i][0];
         temp_f29 = temp_r31->unk04 + temp_r31->unk70[i][1];
         espPosSet(temp_r31->unk10[i], temp_f30, temp_f29);
         espScaleSet(temp_r31->unk10[i], 1.0f, 1.0f);
     }
-    for (i = 4; i < 24; i++) {
+    for (i = 4; i < M423_HUD_N; i++) {
         temp_f30 = temp_r31->unk00 + temp_r31->unk70[i][0];
         temp_f29 = temp_r31->unk04 + temp_r31->unk70[i][1];
         if (!(i & 1)) {
             espPosSet(temp_r31->unk10[i], temp_f30, temp_f29);
-            espScaleSet(temp_r31->unk10[i], 1.0f, 1.0f);
+            espScaleSet(temp_r31->unk10[i], M423_HUD_ICON, M423_HUD_ICON);
         }
         else {
             temp_r29 = (i - 4) / 2;
@@ -4799,7 +5126,7 @@ void fn_1_FA40(omObjData *arg0)
                 espDispOn(temp_r31->unk10[i]);
                 espPosSet(temp_r31->unk10[i], temp_f30, temp_f29);
                 espTPLvlSet(temp_r31->unk10[i], var_f28);
-                espScaleSet(temp_r31->unk10[i], var_f31, var_f31);
+                espScaleSet(temp_r31->unk10[i], var_f31 * M423_HUD_ICON, var_f31 * M423_HUD_ICON);
             }
             else {
                 espDispOff(temp_r31->unk10[i]);
@@ -4815,7 +5142,7 @@ void fn_1_FF10(omObjData *arg0)
 
     if (arg0 && arg0->data) {
         temp_r29 = arg0->data;
-        for (i = 0; i < 24; i++) {
+        for (i = 0; i < M423_HUD_N; i++) {
             espKill(temp_r29->unk10[i]);
         }
         arg0->data = NULL;
@@ -4834,7 +5161,7 @@ void fn_1_10028(s32 arg0)
     s32 i;
 
     temp_r30 = lbl_1_bss_98->data;
-    for (i = 0; i < 24; i++) {
+    for (i = 0; i < M423_HUD_N; i++) {
         if (arg0 != 0) {
             espDispOn(temp_r30->unk10[i]);
         }

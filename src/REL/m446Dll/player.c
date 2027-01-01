@@ -1,6 +1,7 @@
 #include "REL/m446Dll.h"
 
 #include "game/audio.h"
+#include "game/bowser_mode.h"
 #include "game/chrman.h"
 #include "game/gamework_data.h"
 #include "game/hu3d.h"
@@ -15,6 +16,19 @@ extern void fn_1_77C8(unkStruct7 *, u8);
 
 // bss
 unkStruct3 *lbl_1_bss_30;
+
+/* v17z96 (Kyle: "Bowser should also be added into all the story mode 1v1
+ * games he plays"): in a Bowser battle Shy Guy stays, hidden, and Bowser is
+ * drawn in his place (BowserModeDuelCover). Shy Guy stands 70 over the
+ * floor to look over the table; Bowser is tall enough from the floor. The
+ * hand that lays the cards is still the game's own. */
+#define M446_BOWSER_SCALE 0.7f
+static const BowserCoverMove m446BowserMove[4] = {
+    { BOWSER_COVER_IDLE, BOWSER_COVER_LOOP, 0, 0 },
+    { BOWSER_COVER_WALK, BOWSER_COVER_LOOP, 0, 0 }, /* turns round to the camera */
+    { BOWSER_COVER_WIN, 0, 0, 0 },
+    { BOWSER_COVER_LOSE, 0, 0, 0 },
+};
 
 // data
 s32 lbl_1_data_228[9] = {
@@ -280,6 +294,9 @@ unkStruct8 *m446PlayerCreate(s32 arg0, unkStruct6 *arg1)
         CharMotionSet(var_r31->unk64, var_r31->unk40[0]);
     }
     Hu3DModelAttrSet(var_r31->unk3C[0], HU3D_MOTATTR_LOOP);
+    if (var_r31->unk70 != 0 && BowserModeDuelCover(var_r31->unk3C[0], m446BowserMove, 4, M446_BOWSER_SCALE, -70.0f)) {
+        BowserModeDuelCoverMove(0); /* v17z96: Bowser stands in Shy Guy's place */
+    }
     var_r28 = fn_1_1DF4(var_r31);
     if (!var_r28) {
         OSReport("[!] m446PlayerCreate ERROR...\n");
@@ -605,6 +622,7 @@ void fn_1_5B48(unkStruct8 *arg0)
         case 0:
             if (arg0->unk70 != 0) {
                 Hu3DMotionShiftSet(arg0->unk3C[0], arg0->unk40[2], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
+                BowserModeDuelCoverMove(2); /* v17z96 */
             }
             else {
                 CharMotionShiftSet(arg0->unk64, arg0->unk40[2], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
@@ -630,6 +648,7 @@ void fn_1_5C24(unkStruct8 *arg0)
         case 0:
             if (arg0->unk70 != 0) {
                 Hu3DMotionShiftSet(arg0->unk3C[0], arg0->unk40[3], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
+                BowserModeDuelCoverMove(3); /* v17z96 */
             }
             else {
                 CharMotionShiftSet(arg0->unk64, arg0->unk40[3], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
@@ -659,6 +678,7 @@ void fn_1_5D00(unkStruct8 *arg0)
             Hu3DModelAmbSet(arg0->unk3C[0], 0.8f, 0.8f, 0.8f);
             if (arg0->unk70 != 0) {
                 Hu3DMotionShiftSet(arg0->unk3C[0], arg0->unk40[1], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
+                BowserModeDuelCoverMove(1); /* v17z96 */
             }
             else {
                 CharMotionShiftSet(arg0->unk64, arg0->unk40[1], 0.0f, 10.0f, HU3D_MOTATTR_LOOP);
@@ -815,6 +835,9 @@ void fn_1_637C(unkStruct8 *arg0, s32 arg1)
             Hu3DModelAttrReset(arg0->unk3C[0], HU3D_ATTR_DISPOFF);
             Hu3DModelAttrSet(arg0->unk3C[0], HU3D_MOTATTR_LOOP);
             Hu3DModelAttrSet(arg0->unk3C[1], HU3D_ATTR_DISPOFF);
+            if (arg0->unk70 != 0) {
+                BowserModeDuelCoverMove(0); /* v17z96: Bowser comes back standing, not in his last pose */
+            }
             arg0->unk48.x = 0.0f;
             if (arg0->unk70 != 0) {
                 var_f31 = 70.0f;

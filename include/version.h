@@ -28,6 +28,7 @@
 #define REFRESH_FREQ (1.0f / REFRESH_RATE_F)
 
 #if _WIN32
+#define REL_EXPORT __declspec(dllexport)
 #ifdef TARGET_DOL
 #define SHARED_SYM __declspec(dllexport)
 #else
@@ -35,6 +36,7 @@
 #endif
 
 #else
+    #define REL_EXPORT
     #define SHARED_SYM
 #endif
 

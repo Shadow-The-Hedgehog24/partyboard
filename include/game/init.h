@@ -5,13 +5,13 @@
 #include "version.h"
 
 SHARED_SYM extern GXRenderModeObj *RenderMode;
-extern OSHeapHandle currentHeapHandle;
+SHARED_SYM extern OSHeapHandle currentHeapHandle;
 
-extern void *DemoFrameBuffer1;
-extern void *DemoFrameBuffer2;
-extern void *DemoCurrentBuffer;
-extern u32 minimumVcount;
-extern float minimumVcountf;
+SHARED_SYM extern void *DemoFrameBuffer1;
+SHARED_SYM extern void *DemoFrameBuffer2;
+SHARED_SYM extern void *DemoCurrentBuffer;
+SHARED_SYM extern u32 minimumVcount;
+SHARED_SYM extern float minimumVcountf;
 SHARED_SYM extern u32 worstVcount;
 
 void HuSysInit(GXRenderModeObj *mode);

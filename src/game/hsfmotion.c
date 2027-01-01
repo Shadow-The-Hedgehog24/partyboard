@@ -8,33 +8,45 @@
 #include "ext_math.h"
 #include <string.h>
 
+extern BOOL
+omMp7OvlNow(void); /* v17z204, objmain.c */
+extern s16
+CharMotionZeroMatchFallback(s16 modelId, s16 motId); /* chrman.c */
+
 #define HU3D_MOTATTR_SHIFT_ALL (HU3D_MOTATTR_SHIFT_LOOP | HU3D_MOTATTR_SHIFT_PAUSE | HU3D_MOTATTR_SHIFT_REV)
 #define HU3D_MOTATTR_NOSHIFT_ALL (HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE | HU3D_MOTATTR_REV)
 #define HU3D_MOTATTR_ALL (HU3D_MOTATTR_SHIFT_ALL | HU3D_MOTATTR_NOSHIFT_ALL)
 
-static s32 SearchObjectIndex(HSFDATA *arg0, u32 arg1);
-static s32 SearchAttributeIndex(HSFDATA *arg0, u32 arg1);
+static s32
+SearchObjectIndex(HSFDATA* arg0, u32 arg1);
+static s32
+SearchAttributeIndex(HSFDATA* arg0, u32 arg1);
 
 SHARED_SYM HU3DMOTION Hu3DMotion[HU3D_MOTION_MAX];
 
-static HSFBITMAP *bitMapPtr;
+static HSFBITMAP* bitMapPtr;
 
-void Hu3DMotionInit(void)
+void
+Hu3DMotionInit(void)
 {
-    HU3DMOTION *var_r31;
+    HU3DMOTION* var_r31;
     s16 i;
 
-    var_r31 = (HU3DMOTION *)Hu3DData;
+    var_r31 = Hu3DMotion;
     for (i = 0; i < HU3D_MOTION_MAX; i++, var_r31++) {
         var_r31->hsf = 0;
     }
 }
 
-s16 Hu3DMotionCreate(void *arg0)
+s16
+Hu3DMotionCreate(void* arg0)
 {
-    HU3DMOTION *var_r31;
+    HU3DMOTION* var_r31;
     s16 i;
 
+    if (arg0 == NULL) {
+        return -1;
+    }
     var_r31 = Hu3DMotion;
     for (i = 0; i < HU3D_MOTION_MAX; i++, var_r31++) {
         if (var_r31->hsf == 0) {
@@ -51,11 +63,20 @@ s16 Hu3DMotionCreate(void *arg0)
     return i;
 }
 
-s16 Hu3DMotionModelCreate(s16 arg0)
+s16
+Hu3DMotionModelCreate(s16 arg0)
 {
-    HU3DMODEL *temp_r29 = &Hu3DData[arg0];
-    HU3DMOTION *var_r31;
+    HU3DMODEL* temp_r29;
+    HU3DMOTION* var_r31;
     s16 i;
+
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return -1;
+    }
+    temp_r29 = &Hu3DData[arg0];
+    if (temp_r29->hsf == NULL) {
+        return -1;
+    }
 
     var_r31 = Hu3DMotion;
     for (i = 0; i < HU3D_MOTION_MAX; i++, var_r31++) {
@@ -74,19 +95,26 @@ s16 Hu3DMotionModelCreate(s16 arg0)
     return i;
 }
 
-s32 Hu3DMotionKill(s16 arg0)
+s32
+Hu3DMotionKill(s16 arg0)
 {
-    HU3DMODEL *var_r30;
-    HU3DMOTION *temp_r31;
+    HU3DMODEL* var_r30;
+    HU3DMOTION* temp_r31;
     s16 i;
 
+    if (arg0 < 0 || arg0 >= HU3D_MOTION_MAX) { /* v17z193: MP7 checks the id */
+        return 0;
+    }
     temp_r31 = &Hu3DMotion[arg0];
     if (temp_r31->hsf == 0) {
         return 0;
     }
     var_r30 = Hu3DData;
+    /* v17z193: like MP7, keep a motion that another model still uses in any slot (overlay, shift,
+     * shape, cluster), not only as its main motion. Hu3DModelKill frees its source motion through
+     * here; with MP4's check a linked model's shape motion was freed (Picture This crash). */
     for (i = 0; i < 512; i++, var_r30++) {
-        if (var_r30->hsf && var_r30->motId == arg0 && temp_r31->modelId != i) {
+        if (var_r30->hsf && temp_r31->modelId != i && (var_r30->motId == arg0 || var_r30->motIdOvl == arg0 || var_r30->motIdShift == arg0 || var_r30->motIdShape == arg0 || var_r30->motIdCluster[0] == arg0 || var_r30->motIdCluster[1] == arg0 || var_r30->motIdCluster[2] == arg0 || var_r30->motIdCluster[3] == arg0)) {
             break;
         }
     }
@@ -95,16 +123,18 @@ s32 Hu3DMotionKill(s16 arg0)
     }
     if (temp_r31->modelId == -1) {
         HuMemDirectFree(temp_r31->hsf);
-    } else {
+    }
+    else {
         Hu3DData[temp_r31->modelId].motIdSrc = -1;
     }
     temp_r31->hsf = NULL;
     return 1;
 }
 
-void Hu3DMotionAllKill(void)
+void
+Hu3DMotionAllKill(void)
 {
-    HU3DMOTION *var_r27;
+    HU3DMOTION* var_r27;
     s16 i;
 
     var_r27 = Hu3DMotion;
@@ -115,8 +145,15 @@ void Hu3DMotionAllKill(void)
     }
 }
 
-void Hu3DMotionSet(s16 arg0, s16 arg1)
+void
+Hu3DMotionSet(s16 arg0, s16 arg1)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    if (arg1 < -1 || arg1 >= HU3D_MOTION_MAX) {
+        return;
+    }
     Hu3DData[arg0].motIdShift = -1;
     Hu3DData[arg0].motId = arg1;
     Hu3DData[arg0].motWork.time = 0.0f;
@@ -124,41 +161,85 @@ void Hu3DMotionSet(s16 arg0, s16 arg1)
     Hu3DData[arg0].motWork.end = Hu3DMotionMaxTimeGet(arg0);
 }
 
-void Hu3DMotionOverlaySet(s16 arg0, s16 arg1)
+void
+Hu3DMotionOverlaySet(s16 arg0, s16 arg1)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    if (arg1 < -1 || arg1 >= HU3D_MOTION_MAX) {
+        return;
+    }
     Hu3DData[arg0].motIdOvl = arg1;
     Hu3DData[arg0].motOvlWork.time = 0.0f;
     Hu3DData[arg0].motOvlWork.speed = 1.0f;
 }
 
-void Hu3DMotionOverlayReset(s16 arg0)
+void
+Hu3DMotionOverlayReset(s16 arg0)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     Hu3DData[arg0].motIdOvl = -1;
 }
 
-float Hu3DMotionOverlayTimeGet(s16 arg0)
+float
+Hu3DMotionOverlayTimeGet(s16 arg0)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0.0f;
+    }
     return Hu3DData[arg0].motOvlWork.time;
 }
 
-void Hu3DMotionOverlayTimeSet(s16 arg0, float arg1)
+void
+Hu3DMotionOverlayTimeSet(s16 arg0, float arg1)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     Hu3DData[arg0].motOvlWork.time = arg1;
 }
 
-void Hu3DMotionOverlaySpeedSet(s16 arg0, float arg1)
+void
+Hu3DMotionOverlaySpeedSet(s16 arg0, float arg1)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     Hu3DData[arg0].motOvlWork.speed = arg1;
 }
 
-void Hu3DMotionShiftSet(s16 arg0, s16 arg1, float arg2, float arg3, u32 arg4)
+void
+Hu3DMotionShiftSet(s16 arg0, s16 arg1, float arg2, float arg3, u32 arg4)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
-    HU3DMOTION *sp10 = &Hu3DMotion[arg1];
+    HU3DMODEL* temp_r31;
+    HU3DMOTION* sp10;
     s32 var_r30;
+
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    if (arg1 < 0 || arg1 >= HU3D_MOTION_MAX || Hu3DMotion[arg1].hsf == NULL) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
+    sp10 = &Hu3DMotion[arg1];
 
     arg4 &= ~HU3D_MOTATTR;
     var_r30 = 0;
+    /* batch-1214 (Bumper Crop: Shadow and Pangoro T-posed and never moved): a model whose HSF has no
+       motion of its own (our guest bodies; MP4/MP7 character files carry one) starts with motId -1, and
+       Hu3DMotionNext skips such a model, so a shift into the first move never ran and never ended.
+       Nothing to blend from: play the move straight away with the shift's start time and attributes. */
+    if (temp_r31->motId == -1 && temp_r31->motIdShift == -1 && arg1 >= 0) {
+        Hu3DMotionSet(arg0, arg1);
+        temp_r31->motWork.time = arg2;
+        temp_r31->motAttr &= ~((HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE | HU3D_MOTATTR_REV) & ~HU3D_MOTATTR);
+        temp_r31->motAttr |= arg4 & (HU3D_MOTATTR_LOOP | HU3D_MOTATTR_PAUSE | HU3D_MOTATTR_REV) & ~HU3D_MOTATTR;
+        return;
+    }
     if (temp_r31->motIdShift != -1) {
         temp_r31->motId = temp_r31->motIdShift;
         temp_r31->motWork.time = temp_r31->motShiftWork.time;
@@ -202,8 +283,15 @@ void Hu3DMotionShiftSet(s16 arg0, s16 arg1, float arg2, float arg3, u32 arg4)
     temp_r31->motAttr &= ~HU3D_MOTATTR;
 }
 
-void Hu3DMotionShapeSet(s16 arg0, s16 arg1)
+void
+Hu3DMotionShapeSet(s16 arg0, s16 arg1)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    if (arg1 < -1 || arg1 >= HU3D_MOTION_MAX) {
+        return;
+    }
     Hu3DData[arg0].motIdShape = arg1;
     Hu3DData[arg0].motShapeWork.time = 0.0f;
     Hu3DData[arg0].motShapeWork.speed = 1.0f;
@@ -211,43 +299,74 @@ void Hu3DMotionShapeSet(s16 arg0, s16 arg1)
     Hu3DData[arg0].motShapeWork.end = Hu3DMotionShapeMaxTimeGet(arg0);
 }
 
-s16 Hu3DMotionShapeIDGet(s16 arg0)
+s16
+Hu3DMotionShapeIDGet(s16 arg0)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return -1;
+    }
     return Hu3DData[arg0].motIdShape;
 }
 
-void Hu3DMotionShapeSpeedSet(s16 arg0, float arg1)
+void
+Hu3DMotionShapeSpeedSet(s16 arg0, float arg1)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     temp_r31->motShapeWork.speed = arg1;
 }
 
-void Hu3DMotionShapeTimeSet(s16 arg0, float arg1)
+void
+Hu3DMotionShapeTimeSet(s16 arg0, float arg1)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     Hu3DData[arg0].motShapeWork.time = arg1;
 }
 
-float Hu3DMotionShapeMaxTimeGet(s16 arg0)
+float
+Hu3DMotionShapeMaxTimeGet(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0.0f;
+    }
+    temp_r31 = &Hu3DData[arg0];
     return Hu3DMotionMotionMaxTimeGet(temp_r31->motIdShape);
 }
 
-void Hu3DMotionShapeStartEndSet(s16 arg0, float arg1, float arg2)
+void
+Hu3DMotionShapeStartEndSet(s16 arg0, float arg1, float arg2)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     temp_r31->motShapeWork.start = arg1;
     temp_r31->motShapeWork.end = arg2;
 }
 
-s16 Hu3DMotionClusterSet(s16 arg0, s16 arg1)
+s16
+Hu3DMotionClusterSet(s16 arg0, s16 arg1)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
     s16 i;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 < 0 || arg1 >= HU3D_MOTION_MAX) {
+        return -1;
+    }
+    temp_r31 = &Hu3DData[arg0];
+    if (temp_r31->hsf == NULL || Hu3DMotion[arg1].hsf == NULL) {
+        return -1;
+    }
     for (i = 0; i < 4; i++) {
         if (temp_r31->motIdCluster[i] == -1) {
             temp_r31->motIdCluster[i] = arg1;
@@ -263,10 +382,18 @@ s16 Hu3DMotionClusterSet(s16 arg0, s16 arg1)
     return -1;
 }
 
-s16 Hu3DMotionClusterNoSet(s16 arg0, s16 arg1, s16 arg2)
+s16
+Hu3DMotionClusterNoSet(s16 arg0, s16 arg1, s16 arg2)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 < 0 || arg1 >= HU3D_MOTION_MAX || arg2 < 0 || arg2 >= 4) {
+        return -1;
+    }
+    temp_r31 = &Hu3DData[arg0];
+    if (temp_r31->hsf == NULL || Hu3DMotion[arg1].hsf == NULL) {
+        return -1;
+    }
     Hu3DMotionClusterReset(arg0, arg2);
     temp_r31->motIdCluster[arg2] = arg1;
     temp_r31->clusterTime[arg2] = 0.0f;
@@ -276,23 +403,32 @@ s16 Hu3DMotionClusterNoSet(s16 arg0, s16 arg1, s16 arg2)
     return arg2;
 }
 
-void Hu3DMotionShapeReset(s16 arg0)
+void
+Hu3DMotionShapeReset(s16 arg0)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     Hu3DData[arg0].motIdShape = -1;
 }
 
-void Hu3DMotionClusterReset(s16 arg0, s16 arg1)
+void
+Hu3DMotionClusterReset(s16 arg0, s16 arg1)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
     s16 i;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     if (arg1 == -1) {
         for (i = 0; i < 4; i++) {
             temp_r31->motIdCluster[i] = -1;
         }
         temp_r31->attr &= ~HU3D_ATTR_CLUSTER_ON;
     }
-    else {
+    else if (arg1 >= 0 && arg1 < 4) {
         temp_r31->motIdCluster[arg1] = -1;
         for (i = 0; i < 4; i++) {
             if (temp_r31->motIdCluster[i] != -1) {
@@ -303,24 +439,39 @@ void Hu3DMotionClusterReset(s16 arg0, s16 arg1)
     }
 }
 
-s16 Hu3DMotionIDGet(s16 arg0)
+s16
+Hu3DMotionIDGet(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return -1;
+    }
+    temp_r31 = &Hu3DData[arg0];
     return temp_r31->motId;
 }
 
-s16 Hu3DMotionShiftIDGet(s16 arg0)
+s16
+Hu3DMotionShiftIDGet(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return -1;
+    }
+    temp_r31 = &Hu3DData[arg0];
     return temp_r31->motIdShift;
 }
 
-void Hu3DMotionTimeSet(s16 arg0, float arg1)
+void
+Hu3DMotionTimeSet(s16 arg0, float arg1)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     if (Hu3DMotionMaxTimeGet(arg0) <= arg1) {
         arg1 = Hu3DMotionMaxTimeGet(arg0);
     }
@@ -328,7 +479,9 @@ void Hu3DMotionTimeSet(s16 arg0, float arg1)
         arg1 = 0.0f;
     }
     temp_r31->motWork.time = arg1;
-    if (temp_r31->hsf != (HSFDATA *)-1 && temp_r31->hsf->cenvNum != 0 && (temp_r31->motAttr & HU3D_MOTATTR_PAUSE)) {
+    /* v17z164+: a model with no motion (motId -1, e.g. a linked copy of a still model in MP7's
+       Fun Run and Pokey Pummel) ran Hu3DMotion[-1] here and wrote over memory */
+    if (temp_r31->motId != -1 && temp_r31->hsf != NULL && temp_r31->hsf != (HSFDATA*)-1 && temp_r31->hsf->cenvNum != 0 && (temp_r31->motAttr & HU3D_MOTATTR_PAUSE)) {
         Hu3DMotionExec(arg0, temp_r31->motId, arg1, 0);
         if (temp_r31->motIdShift != -1) {
             Hu3DSubMotionExec(arg0);
@@ -337,67 +490,106 @@ void Hu3DMotionTimeSet(s16 arg0, float arg1)
     }
 }
 
-float Hu3DMotionTimeGet(s16 arg0)
+float
+Hu3DMotionTimeGet(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0.0f;
+    }
+    temp_r31 = &Hu3DData[arg0];
     return temp_r31->motWork.time;
 }
 
-float Hu3DMotionShiftTimeGet(s16 arg0)
+float
+Hu3DMotionShiftTimeGet(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0.0f;
+    }
+    temp_r31 = &Hu3DData[arg0];
     return temp_r31->motShiftWork.time;
 }
 
-float Hu3DMotionMaxTimeGet(s16 arg0)
+float
+Hu3DMotionMaxTimeGet(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
-    HU3DMOTION *temp_r30;
-    HSFMOTION *temp_r29;
+    HU3DMODEL* temp_r31;
+    HU3DMOTION* temp_r30;
+    HSFMOTION* temp_r29;
     s16 temp_r28;
 
-    if (temp_r31->motId == -1) {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0.0f;
+    }
+    temp_r31 = &Hu3DData[arg0];
+    if (temp_r31->motId < 0 || temp_r31->motId >= HU3D_MOTION_MAX) {
         return 0.0f;
     }
     temp_r30 = &Hu3DMotion[temp_r31->motId];
+    /* v17z218: Blame It on the Crane asks every frame for model 255 (a character number field
+     * that holds 0xFF), which MP4 never used. With more models in play that slot can be a dead
+     * model whose motion is already gone: hsf NULL, crash reading 0x48. Answer 0 like an empty slot. */
+    if (temp_r31->hsf == NULL || temp_r30->hsf == NULL || temp_r30->hsf->motion == NULL) {
+        return 0.0f;
+    }
     temp_r29 = temp_r30->hsf->motion;
     temp_r28 = 0.0001 + temp_r29->maxTime;
     return temp_r28;
 }
 
-float Hu3DMotionShiftMaxTimeGet(s16 arg0)
+float
+Hu3DMotionShiftMaxTimeGet(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
-    HU3DMOTION *temp_r30;
-    HSFMOTION *temp_r29;
+    HU3DMODEL* temp_r31;
+    HU3DMOTION* temp_r30;
+    HSFMOTION* temp_r29;
     s16 temp_r28;
 
-    if (temp_r31->motIdShift == -1) {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 0.0f;
+    }
+    temp_r31 = &Hu3DData[arg0];
+    if (temp_r31->motIdShift < 0 || temp_r31->motIdShift >= HU3D_MOTION_MAX) {
         return 0.0f;
     }
     temp_r30 = &Hu3DMotion[temp_r31->motIdShift];
+    if (temp_r30->hsf == NULL || temp_r30->hsf->motion == NULL) {
+        return 0.0f;
+    }
     temp_r29 = temp_r30->hsf->motion;
     temp_r28 = 0.0001 + temp_r29->maxTime;
     return temp_r28;
 }
 
-void Hu3DMotionShiftStartEndSet(s16 arg0, float arg1, float arg2)
+void
+Hu3DMotionShiftStartEndSet(s16 arg0, float arg1, float arg2)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     temp_r31->motShiftWork.start = arg1;
     temp_r31->motShiftWork.end = arg2;
 }
 
-float Hu3DMotionMotionMaxTimeGet(s16 arg0)
+float
+Hu3DMotionMotionMaxTimeGet(s16 arg0)
 {
-    HU3DMOTION *temp_r31 = &Hu3DMotion[arg0];
-    HSFMOTION *temp_r30;
+    HU3DMOTION* temp_r31;
+    HSFMOTION* temp_r30;
     s16 temp_r29;
 
-    if (temp_r31->hsf == 0) {
+    if (arg0 < 0 || arg0 >= HU3D_MOTION_MAX) {
+        return 0.0f;
+    }
+    temp_r31 = &Hu3DMotion[arg0];
+    if (temp_r31->hsf == 0 || temp_r31->hsf->motion == NULL) {
         return 0.0f;
     }
     temp_r30 = temp_r31->hsf->motion;
@@ -405,16 +597,25 @@ float Hu3DMotionMotionMaxTimeGet(s16 arg0)
     return temp_r29;
 }
 
-void Hu3DMotionStartEndSet(s16 arg0, float arg1, float arg2)
+void
+Hu3DMotionStartEndSet(s16 arg0, float arg1, float arg2)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     temp_r31->motWork.start = arg1;
     temp_r31->motWork.end = arg2;
 }
 
-s32 Hu3DMotionEndCheck(s16 arg0)
+s32
+Hu3DMotionEndCheck(s16 arg0)
 {
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return 1;
+    }
     if (!(Hu3DData[arg0].motAttr & HU3D_MOTATTR_REV)) {
         return (Hu3DMotionMaxTimeGet(arg0) <= Hu3DMotionTimeGet(arg0));
     }
@@ -423,26 +624,40 @@ s32 Hu3DMotionEndCheck(s16 arg0)
     }
 }
 
-void Hu3DMotionSpeedSet(s16 arg0, float arg1)
+void
+Hu3DMotionSpeedSet(s16 arg0, float arg1)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     temp_r31->motWork.speed = arg1;
 }
 
-void Hu3DMotionShiftSpeedSet(s16 arg0, float arg1)
+void
+Hu3DMotionShiftSpeedSet(s16 arg0, float arg1)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     temp_r31->motShiftWork.speed = arg1;
 }
 
-void Hu3DMotionNoMotSet(s16 arg0, char *arg1, u32 arg2)
+void
+Hu3DMotionNoMotSet(s16 arg0, char* arg1, u32 arg2)
 {
-    HSFCONSTDATA *var_r29;
-    HSFOBJECT *temp_r3;
+    HSFCONSTDATA* var_r29;
+    HSFOBJECT* temp_r3;
 
     temp_r3 = Hu3DModelObjPtrGet(arg0, arg1);
+    if (temp_r3 == NULL) {
+        return;
+    }
     if (temp_r3->constData == 0) {
         var_r29 = ObjConstantMake(temp_r3, Hu3DData[arg0].mallocNo);
     }
@@ -470,21 +685,33 @@ void Hu3DMotionNoMotSet(s16 arg0, char *arg1, u32 arg2)
     }
 }
 
-void Hu3DMotionNoMotReset(s16 arg0, char *arg1, u32 arg2) {
-    HSFOBJECT *temp_r31;
-    HSFCONSTDATA *temp_r30;
+void
+Hu3DMotionNoMotReset(s16 arg0, char* arg1, u32 arg2)
+{
+    HSFOBJECT* temp_r31;
+    HSFCONSTDATA* temp_r30;
 
     temp_r31 = Hu3DModelObjPtrGet(arg0, arg1);
+    if (temp_r31 == NULL) {
+        return;
+    }
     temp_r30 = temp_r31->constData;
+    if (temp_r30 == NULL) {
+        return;
+    }
     temp_r30->attr &= ~arg2;
 }
 
-void Hu3DMotionForceSet(s16 arg0, char *arg1, u32 arg2, float arg3)
+void
+Hu3DMotionForceSet(s16 arg0, char* arg1, u32 arg2, float arg3)
 {
-    HSFCONSTDATA *var_r29;
-    HSFOBJECT *temp_r3;
+    HSFCONSTDATA* var_r29;
+    HSFOBJECT* temp_r3;
 
     temp_r3 = Hu3DModelObjPtrGet(arg0, arg1);
+    if (temp_r3 == NULL) {
+        return;
+    }
     if (temp_r3->constData == 0) {
         var_r29 = ObjConstantMake(temp_r3, Hu3DData[arg0].mallocNo);
     }
@@ -512,17 +739,23 @@ void Hu3DMotionForceSet(s16 arg0, char *arg1, u32 arg2, float arg3)
     }
 }
 
-void Hu3DMotionNext(s16 arg0)
+void
+Hu3DMotionNext(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
-    HSFMOTION *temp_r29;
-    HU3DMOTION *temp_r27;
+    HU3DMODEL* temp_r31;
+    HSFMOTION* temp_r29;
+    HU3DMOTION* temp_r27;
     u32 temp_r28;
     s16 i;
 
-    temp_r27 = &Hu3DMotion[temp_r31->motId];
-    temp_r29 = temp_r27->hsf->motion;
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
     temp_r28 = temp_r31->motAttr;
+    /* v17z194: MP4 read Hu3DMotion[motId].hsf->motion here even with motId -1. A model with only a
+     * shape or cluster motion (Picture This pages) then read Hu3DMotion[-1] = NULL and crashed at
+     * address 0x48. The value was never used in the motId block. */
     if (temp_r31->motId != -1) {
         temp_r27 = &Hu3DMotion[temp_r31->motId];
         if (!(temp_r28 & HU3D_MOTATTR_PAUSE)) {
@@ -548,27 +781,31 @@ void Hu3DMotionNext(s16 arg0)
             }
         }
     }
-    if (temp_r31->motIdOvl != -1) {
+    if (temp_r31->motIdOvl >= 0 && temp_r31->motIdOvl < HU3D_MOTION_MAX) {
         temp_r27 = &Hu3DMotion[temp_r31->motIdOvl];
-        temp_r29 = temp_r27->hsf->motion;
-        if (!(temp_r28 & HU3D_MOTATTR_OVL_PAUSE)) {
-            if (!(temp_r28 & HU3D_MOTATTR_OVL_REV)) {
-                temp_r31->motOvlWork.time += temp_r31->motOvlWork.speed * minimumVcountf;
-            }
-            else {
-                temp_r31->motOvlWork.time -= temp_r31->motOvlWork.speed * minimumVcountf;
-            }
-            if (temp_r28 & HU3D_MOTATTR_OVL_LOOP) {
-                if (temp_r31->motOvlWork.time < 0.0f) {
-                    temp_r31->motOvlWork.time = temp_r29->maxTime;
-                } else if (temp_r31->motOvlWork.time >= temp_r29->maxTime) {
+        if (temp_r27->hsf != NULL && temp_r27->hsf->motion != NULL) {
+            temp_r29 = temp_r27->hsf->motion;
+            if (!(temp_r28 & HU3D_MOTATTR_OVL_PAUSE)) {
+                if (!(temp_r28 & HU3D_MOTATTR_OVL_REV)) {
+                    temp_r31->motOvlWork.time += temp_r31->motOvlWork.speed * minimumVcountf;
+                }
+                else {
+                    temp_r31->motOvlWork.time -= temp_r31->motOvlWork.speed * minimumVcountf;
+                }
+                if (temp_r28 & HU3D_MOTATTR_OVL_LOOP) {
+                    if (temp_r31->motOvlWork.time < 0.0f) {
+                        temp_r31->motOvlWork.time = temp_r29->maxTime;
+                    }
+                    else if (temp_r31->motOvlWork.time >= temp_r29->maxTime) {
+                        temp_r31->motOvlWork.time = 0.0f;
+                    }
+                }
+                else if (temp_r31->motOvlWork.time < 0.0f) {
                     temp_r31->motOvlWork.time = 0.0f;
                 }
-            }
-            else if (temp_r31->motOvlWork.time < 0.0f) {
-                temp_r31->motOvlWork.time = 0.0f;
-            } else if (temp_r31->motOvlWork.time >= temp_r29->maxTime) {
-                temp_r31->motOvlWork.time = temp_r29->maxTime;
+                else if (temp_r31->motOvlWork.time >= temp_r29->maxTime) {
+                    temp_r31->motOvlWork.time = temp_r29->maxTime;
+                }
             }
         }
     }
@@ -594,6 +831,17 @@ void Hu3DMotionNext(s16 arg0)
             temp_r31->motAttr &= ~HU3D_MOTATTR_ALL;
             temp_r31->motAttr |= temp_r28;
             temp_r31->motAttr &= ~HU3D_MOTATTR;
+            if ((temp_r31->motAttr & HU3D_MOTATTR_PAUSE) &&
+                temp_r31->motId != -1 &&
+                temp_r31->hsf != NULL && temp_r31->hsf != (HSFDATA*)-1 &&
+                temp_r31->hsf->cenvNum != 0 &&
+                (temp_r31->attr & (HU3D_ATTR_ENVELOPE_OFF | HU3D_ATTR_HOOKFUNC)) == 0) {
+                Hu3DMotionExec(arg0, temp_r31->motId, temp_r31->motWork.time, 0);
+                InitVtxParm(temp_r31->hsf);
+                EnvelopeProc(temp_r31->hsf);
+                PPCSync();
+                GXInvalidateVtxCache();
+            }
             return;
         }
         if (!(temp_r31->motAttr & HU3D_MOTATTR_SHIFT_PAUSE)) {
@@ -620,50 +868,58 @@ void Hu3DMotionNext(s16 arg0)
             }
         }
     }
-    if (temp_r31->motIdShape != -1 && !(temp_r28 & HU3D_MOTATTR_SHAPE_PAUSE)) {
+    if (temp_r31->motIdShape >= 0 && temp_r31->motIdShape < HU3D_MOTION_MAX && !(temp_r28 & HU3D_MOTATTR_SHAPE_PAUSE)) {
         temp_r27 = &Hu3DMotion[temp_r31->motIdShape];
-        temp_r29 = temp_r27->hsf->motion;
-        if (!(temp_r28 & HU3D_MOTATTR_SHAPE_REV)) {
-            temp_r31->motShapeWork.time += temp_r31->motShapeWork.speed * minimumVcountf;
-        }
-        else {
-            temp_r31->motShapeWork.time -= temp_r31->motShapeWork.speed * minimumVcountf;
-        }
-        if (temp_r28 & HU3D_MOTATTR_SHAPE_LOOP) {
-            if (temp_r31->motShapeWork.time < temp_r31->motShapeWork.start) {
-                temp_r31->motShapeWork.time = temp_r31->motShapeWork.end;
+        if (temp_r27->hsf != NULL && temp_r27->hsf->motion != NULL) {
+            temp_r29 = temp_r27->hsf->motion;
+            if (!(temp_r28 & HU3D_MOTATTR_SHAPE_REV)) {
+                temp_r31->motShapeWork.time += temp_r31->motShapeWork.speed * minimumVcountf;
             }
-            else if (temp_r31->motShapeWork.time >= temp_r31->motShapeWork.end) {
+            else {
+                temp_r31->motShapeWork.time -= temp_r31->motShapeWork.speed * minimumVcountf;
+            }
+            if (temp_r28 & HU3D_MOTATTR_SHAPE_LOOP) {
+                if (temp_r31->motShapeWork.time < temp_r31->motShapeWork.start) {
+                    temp_r31->motShapeWork.time = temp_r31->motShapeWork.end;
+                }
+                else if (temp_r31->motShapeWork.time >= temp_r31->motShapeWork.end) {
+                    temp_r31->motShapeWork.time = temp_r31->motShapeWork.start;
+                }
+            }
+            else if (temp_r31->motShapeWork.time < temp_r31->motShapeWork.start) {
                 temp_r31->motShapeWork.time = temp_r31->motShapeWork.start;
             }
-        }
-        else if (temp_r31->motShapeWork.time < temp_r31->motShapeWork.start) {
-            temp_r31->motShapeWork.time = temp_r31->motShapeWork.start;
-        }
-        else if (temp_r31->motShapeWork.time >= temp_r31->motShapeWork.end) {
-            temp_r31->motShapeWork.time = temp_r31->motShapeWork.end;
+            else if (temp_r31->motShapeWork.time >= temp_r31->motShapeWork.end) {
+                temp_r31->motShapeWork.time = temp_r31->motShapeWork.end;
+            }
         }
     }
     if (temp_r31->attr & HU3D_ATTR_CLUSTER_ON) {
         for (i = 0; i < 4; i++) {
-            if (temp_r31->motIdCluster[i] != -1 && !(temp_r31->clusterAttr[i] & HU3D_CLUSTER_ATTR_PAUSE)) {
+            if (temp_r31->motIdCluster[i] >= 0 && temp_r31->motIdCluster[i] < HU3D_MOTION_MAX && !(temp_r31->clusterAttr[i] & HU3D_CLUSTER_ATTR_PAUSE)) {
                 temp_r27 = &Hu3DMotion[temp_r31->motIdCluster[i]];
+                if (temp_r27->hsf == NULL || temp_r27->hsf->motion == NULL) {
+                    continue;
+                }
                 temp_r29 = temp_r27->hsf->motion;
                 if (!(temp_r31->clusterAttr[i] & HU3D_CLUSTER_ATTR_REV)) {
                     temp_r31->clusterTime[i] += temp_r31->clusterSpeed[i] * minimumVcountf;
-                } else {
+                }
+                else {
                     temp_r31->clusterTime[i] -= temp_r31->clusterSpeed[i] * minimumVcountf;
                 }
                 if (temp_r31->clusterAttr[i] & HU3D_CLUSTER_ATTR_LOOP) {
                     if (temp_r31->clusterTime[i] < 0.0f) {
                         temp_r31->clusterTime[i] = temp_r29->maxTime;
-                    } else if (temp_r31->clusterTime[i] >= temp_r29->maxTime) {
+                    }
+                    else if (temp_r31->clusterTime[i] >= temp_r29->maxTime) {
                         temp_r31->clusterTime[i] = 0.0f;
                     }
                 }
                 else if (temp_r31->clusterTime[i] < 0.0f) {
                     temp_r31->clusterTime[i] = 0.0f;
-                } else if (temp_r31->clusterTime[i] >= temp_r29->maxTime) {
+                }
+                else if (temp_r31->clusterTime[i] >= temp_r29->maxTime) {
                     temp_r31->clusterTime[i] = temp_r29->maxTime;
                 }
             }
@@ -671,33 +927,43 @@ void Hu3DMotionNext(s16 arg0)
     }
 }
 
-void Hu3DMotionExec(s16 arg0, s16 arg1, float arg2, s32 arg3)
+void
+Hu3DMotionExec(s16 arg0, s16 arg1, float arg2, s32 arg3)
 {
-    HU3DMOTION *sp18;
-    HSFDATA *sp14;
-    HSFTRACK *sp10;
-    HSFCONSTDATA *temp_r28;
-    HSFDATA *temp_r29;
-    HSFMOTION *temp_r21;
-    HSFOBJECT *temp_r31;
-    HSFOBJECT *var_r19;
-    HSFCLUSTER *var_r23;
-    HSFTRACK *track;
-    HSFTRACK *temp_r25;
-    HSFTRACK *temp_r22;
-    HSFTRACK *var_r26;
-    HU3DMODEL *temp_r27;
+    HU3DMOTION* sp18;
+    HSFDATA* sp14;
+    HSFTRACK* sp10;
+    HSFCONSTDATA* temp_r28;
+    HSFDATA* temp_r29;
+    HSFMOTION* temp_r21;
+    HSFOBJECT* temp_r31;
+    HSFOBJECT* var_r19;
+    HSFCLUSTER* var_r23;
+    HSFTRACK* track;
+    HSFTRACK* temp_r25;
+    HSFTRACK* temp_r22;
+    HSFTRACK* var_r26;
+    HU3DMODEL* temp_r27;
     s16 temp_r24;
     s16 var_r18;
-    float *temp_r17;
+    float* temp_r17;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 < 0 || arg1 >= HU3D_MOTION_MAX) {
+        return;
+    }
     temp_r27 = &Hu3DData[arg0];
     sp18 = &Hu3DMotion[arg1];
     temp_r29 = temp_r27->hsf;
     sp14 = sp18->hsf;
+    if (temp_r29 == NULL || temp_r29 == (HSFDATA*)-1 || sp14 == NULL || sp14->motion == NULL) {
+        return;
+    }
     temp_r21 = sp14->motion;
     track = temp_r21->track;
     var_r19 = temp_r29->object;
+    if (track == NULL || var_r19 == NULL) {
+        return;
+    }
     if (arg3 == 0) {
         for (var_r18 = 0; var_r18 < temp_r29->objectNum; var_r19++, var_r18++) {
             temp_r31 = var_r19;
@@ -723,10 +989,12 @@ void Hu3DMotionExec(s16 arg0, s16 arg1, float arg2, s32 arg3)
                     if (!(temp_r24 & 0x200)) {
                         temp_r31->mesh.curr.rot.z = temp_r31->mesh.base.rot.z;
                     }
-                } else {
+                }
+                else {
                     temp_r31->mesh.curr = temp_r31->mesh.base;
                 }
-            } else {
+            }
+            else {
                 temp_r31->mesh.curr = temp_r31->mesh.base;
             }
         }
@@ -772,7 +1040,7 @@ void Hu3DMotionExec(s16 arg0, s16 arg1, float arg2, s32 arg3)
                     }
                     else {
                         temp_r17 = GetObjTRXPtr(temp_r31, track->channel);
-                        if (temp_r17 != (float *)-1) {
+                        if (temp_r17 != (float*)-1) {
                             *temp_r17 = GetCurve(track, arg2);
                         }
                     }
@@ -780,35 +1048,39 @@ void Hu3DMotionExec(s16 arg0, s16 arg1, float arg2, s32 arg3)
                 break;
             case HSF_TRACK_MORPH:
                 temp_r25 = track;
-                if (temp_r25->target < temp_r29->objectNum) {
+                if (temp_r25->target != 0xFFFF && temp_r25->target < temp_r29->objectNum && temp_r25->morphWeight >= 0 && temp_r25->morphWeight < 33) {
                     temp_r31 = &temp_r29->object[temp_r25->target];
                     temp_r31->mesh.mesh.morphWeight[temp_r25->morphWeight] = GetCurve(temp_r25, arg2);
                 }
                 break;
             case HSF_TRACK_MATERIAL:
                 if (!(temp_r27->attr & HU3D_ATTR_CURVE_MOTOFF)) {
-                    if (track->attrIdx < temp_r29->materialNum) {
+                    if (temp_r29->material != NULL && track->attrIdx >= 0 && track->attrIdx < temp_r29->materialNum) {
                         SetObjMatMotion(arg0, track, GetCurve(track, arg2));
                     }
                 }
                 break;
             case HSF_TRACK_CLUSTER:
                 if (!(temp_r27->attr & HU3D_ATTR_CURVE_MOTOFF)) {
-                    var_r23 = &temp_r29->cluster[track->cluster];
-                    var_r23->index = GetClusterCurve(track, arg2);
+                    if (temp_r29->cluster != NULL && track->cluster >= 0 && track->cluster < temp_r29->clusterNum) {
+                        var_r23 = &temp_r29->cluster[track->cluster];
+                        var_r23->index = GetClusterCurve(track, arg2);
+                    }
                 }
                 break;
             case HSF_TRACK_CLUSTER_WEIGHT:
                 if (!(temp_r27->attr & HU3D_ATTR_CURVE_MOTOFF)) {
                     temp_r22 = track;
-                    var_r23 = &temp_r29->cluster[temp_r22->cluster];
-                    var_r23->weight[temp_r22->clusterWeight] = GetClusterWeightCurve(temp_r22, arg2);
+                    if (temp_r29->cluster != NULL && temp_r22->cluster >= 0 && temp_r22->cluster < temp_r29->clusterNum && temp_r22->clusterWeight >= 0 && temp_r22->clusterWeight < 32) {
+                        var_r23 = &temp_r29->cluster[temp_r22->cluster];
+                        var_r23->weight[temp_r22->clusterWeight] = GetClusterWeightCurve(temp_r22, arg2);
+                    }
                 }
                 break;
             case HSF_TRACK_ATTRIBUTE:
                 var_r26 = track;
                 if (var_r26->cluster != -1 || !(temp_r27->attr & HU3D_ATTR_CURVE_MOTOFF)) {
-                    if (var_r26->attrIdx != -1 && var_r26->attrIdx < temp_r29->attributeNum) {
+                    if (temp_r29->attribute != NULL && var_r26->attrIdx >= 0 && var_r26->attrIdx < temp_r29->attributeNum) {
                         SetObjAttrMotion(arg0, var_r26, GetCurve(var_r26, arg2));
                     }
                 }
@@ -817,18 +1089,28 @@ void Hu3DMotionExec(s16 arg0, s16 arg1, float arg2, s32 arg3)
     }
 }
 
-void Hu3DCameraMotionExec(s16 arg0)
+void
+Hu3DCameraMotionExec(s16 arg0)
 {
-    HU3DMODEL *temp_r30;
-    HU3DMOTION *temp_r28;
-    HSFDATA *temp_r27;
-    HSFMOTION *motion;
-    HSFTRACK *track;
-    HSFTRACK *temp_r26;
+    HU3DMODEL* temp_r30;
+    HU3DMOTION* temp_r28;
+    HSFDATA* temp_r27;
+    HSFMOTION* motion;
+    HSFTRACK* track;
+    HSFTRACK* temp_r26;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r30 = &Hu3DData[arg0];
+    if (temp_r30->motId < 0 || temp_r30->motId >= HU3D_MOTION_MAX) {
+        return;
+    }
     temp_r28 = &Hu3DMotion[temp_r30->motId];
     temp_r27 = temp_r28->hsf;
+    if (temp_r27 == NULL || temp_r27->motion == NULL || temp_r27->motion->track == NULL) {
+        return;
+    }
     motion = temp_r27->motion;
     track = motion->track;
     if (temp_r30->attr & HU3D_ATTR_CAMERA_MOTON) {
@@ -841,29 +1123,42 @@ void Hu3DCameraMotionExec(s16 arg0)
     }
 }
 
-void Hu3DSubMotionExec(s16 arg0)
+void
+Hu3DSubMotionExec(s16 arg0)
 {
-    HU3DMODEL *temp_r30;
-    HU3DMOTION *temp_r22;
-    HSFDATA *temp_r28;
-    HSFDATA *temp_r21;
-    HSFMOTION *motion;
-    HSFTRACK *track;
-    HSFOBJECT *var_r23;
-    HSFOBJECT *temp_r26;
-    float *temp_r31;
+    HU3DMODEL* temp_r30;
+    HU3DMOTION* temp_r22;
+    HSFDATA* temp_r28;
+    HSFDATA* temp_r21;
+    HSFMOTION* motion;
+    HSFTRACK* track;
+    HSFOBJECT* var_r23;
+    HSFOBJECT* temp_r26;
+    float* temp_r31;
     float var_f30;
     float var_f31;
     s16 temp_r24;
     s16 var_r27;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r30 = &Hu3DData[arg0];
+    if (temp_r30->motIdShift < 0 || temp_r30->motIdShift >= HU3D_MOTION_MAX) {
+        return;
+    }
     temp_r22 = &Hu3DMotion[temp_r30->motIdShift];
     temp_r28 = temp_r30->hsf;
     temp_r21 = temp_r22->hsf;
+    if (temp_r28 == NULL || temp_r28 == (HSFDATA*)-1 || temp_r21 == NULL || temp_r21->motion == NULL) {
+        return;
+    }
     motion = temp_r21->motion;
     track = motion->track;
     var_r23 = temp_r28->object;
+    if (track == NULL || var_r23 == NULL) {
+        return;
+    }
     if (temp_r30->motId == -1) {
         for (var_r27 = 0; var_r27 < temp_r28->objectNum; var_r23++, var_r27++) {
             temp_r26 = var_r23;
@@ -883,7 +1178,7 @@ void Hu3DSubMotionExec(s16 arg0)
                     temp_r26 = &temp_r28->object[track->target];
                     temp_r24 = track->channel;
                     temp_r31 = GetObjTRXPtr(temp_r26, temp_r24);
-                    if (temp_r31 != (float *)-1) {
+                    if (temp_r31 != (float*)-1) {
                         if (temp_r24 == 0x1C || temp_r24 == 0x1D || temp_r24 == 0x1E) {
                             var_f31 = GetCurve(track, temp_r30->motShiftWork.time);
                             if (var_f31 < 0.0f) {
@@ -913,43 +1208,45 @@ void Hu3DSubMotionExec(s16 arg0)
 }
 
 #ifdef __MWERKS__
-__declspec(weak) float *GetObjTRXPtr(HSFOBJECT *arg0, u16 arg1)
+__declspec(weak) float*
+GetObjTRXPtr(HSFOBJECT* arg0, u16 arg1)
 {
 #else
-float *GetObjTRXPtr(HSFOBJECT *arg0, u16 arg1)
+float*
+GetObjTRXPtr(HSFOBJECT* arg0, u16 arg1)
 {
 #endif
-    HSFCONSTDATA *temp_r31 = arg0->constData;
+    HSFCONSTDATA* temp_r31 = arg0->constData;
 
     switch (arg1) {
         case 8:
             if (temp_r31 && (temp_r31->attr & 0x10)) {
-                return (float *)-1;
+                return (float*)-1;
             }
             return &arg0->mesh.curr.pos.x;
         case 9:
             if (temp_r31 && (temp_r31->attr & 0x20)) {
-                return (float *)-1;
+                return (float*)-1;
             }
             return &arg0->mesh.curr.pos.y;
         case 10:
             if (temp_r31 && (temp_r31->attr & 0x40)) {
-                return (float *)-1;
+                return (float*)-1;
             }
             return &arg0->mesh.curr.pos.z;
         case 28:
             if (temp_r31 && (temp_r31->attr & 0x80)) {
-                return (float *)-1;
+                return (float*)-1;
             }
             return &arg0->mesh.curr.rot.x;
         case 29:
             if (temp_r31 && (temp_r31->attr & 0x100)) {
-                return (float *)-1;
+                return (float*)-1;
             }
             return &arg0->mesh.curr.rot.y;
         case 30:
             if (temp_r31 && (temp_r31->attr & 0x200)) {
-                return (float *)-1;
+                return (float*)-1;
             }
             return &arg0->mesh.curr.rot.z;
         case 31:
@@ -959,14 +1256,16 @@ float *GetObjTRXPtr(HSFOBJECT *arg0, u16 arg1)
         case 33:
             return &arg0->mesh.curr.scale.z;
         default:
-            return (float *)-1;
+            return (float*)-1;
     }
 }
 
-void SetObjMatMotion(s16 arg0, HSFTRACK *arg1, float arg2) {
-    HSFMATERIAL *temp_r31;
-    HSFDATA *temp_r29;
-    HU3DMODEL *temp_r30;
+void
+SetObjMatMotion(s16 arg0, HSFTRACK* arg1, float arg2)
+{
+    HSFMATERIAL* temp_r31;
+    HSFDATA* temp_r29;
+    HU3DMODEL* temp_r30;
     float var_f31;
 
     temp_r30 = &Hu3DData[arg0];
@@ -1018,11 +1317,13 @@ void SetObjMatMotion(s16 arg0, HSFTRACK *arg1, float arg2) {
     }
 }
 
-void SetObjAttrMotion(s16 arg0, HSFTRACK *arg1, float arg2) {
-    HU3DMODEL *temp_r28;
-    HSFDATA *temp_r27;
-    HSFATTRIBUTE *temp_r30;
-    HU3DATTRANIM *var_r31;
+void
+SetObjAttrMotion(s16 arg0, HSFTRACK* arg1, float arg2)
+{
+    HU3DMODEL* temp_r28;
+    HSFDATA* temp_r27;
+    HSFATTRIBUTE* temp_r30;
+    HU3DATTRANIM* var_r31;
     float var_f30;
 
     temp_r28 = &Hu3DData[arg0];
@@ -1047,18 +1348,23 @@ void SetObjAttrMotion(s16 arg0, HSFTRACK *arg1, float arg2) {
         case 0x21:
         case 0x43:
             if (temp_r30->animWorkP == 0) {
-                var_r31 = HuMemDirectMallocNum(HEAP_DATA, sizeof(HU3DATTRANIM), Hu3DData[arg0].mallocNo);
+                var_r31 = HuMemDirectMallocNum(HEAP_MODEL, sizeof(HU3DATTRANIM), Hu3DData[arg0].mallocNo);
+                if (var_r31 == NULL) {
+                    return;
+                }
                 temp_r30->animWorkP = var_r31;
                 var_r31->attr = 0;
                 var_r31->trans3D.x = var_r31->trans3D.y = var_r31->trans3D.z = 0.0f;
                 var_r31->rot.x = var_r31->rot.y = var_r31->rot.z = 0.0f;
                 var_r31->scale3D.x = var_r31->scale3D.y = var_r31->scale3D.z = 1.0f;
-            } else {
+            }
+            else {
                 var_r31 = temp_r30->animWorkP;
             }
             if (arg1->channel != 0x43) {
                 var_r31->attr |= 4;
-            } else {
+            }
+            else {
                 var_r31->attr |= 8;
             }
             break;
@@ -1106,9 +1412,10 @@ void SetObjAttrMotion(s16 arg0, HSFTRACK *arg1, float arg2) {
     }
 }
 
-void SetObjCameraMotion(s16 modelId, HSFTRACK *trackP, float value)
+void
+SetObjCameraMotion(s16 modelId, HSFTRACK* trackP, float value)
 {
-    HU3DMODEL *modelP;
+    HU3DMODEL* modelP;
     Vec upOfs;
     Vec dir;
     float weight;
@@ -1196,18 +1503,39 @@ void SetObjCameraMotion(s16 modelId, HSFTRACK *trackP, float value)
                     }
                 }
                 break;
+            /* v17z204: Mario Party 7 camera motions also carry near (17) and far (18) clip
+               tracks. Air Farce's camera sits 10000 units above the course and sets far
+               through its motion; without it the default far of 5000 clipped the course and
+               the sky, and only the HUD and a few buoys showed. MP7 minigames only, so MP4's
+               own camera motions keep their old behaviour. */
+            case 17:
+            case 18:
+                if (omMp7OvlNow()) {
+                    for (i = 0, bit = 1; i < HU3D_CAM_MAX; i++, bit <<= 1) {
+                        if (bit & cameraBit) {
+                            if (trackP->channel == 17) {
+                                Hu3DCamera[i].nnear = value;
+                            }
+                            else {
+                                Hu3DCamera[i].ffar = value;
+                            }
+                        }
+                    }
+                }
+                break;
         }
     }
 }
 
-void SetObjLightMotion(s16 modelId, HSFTRACK *trackP, float value)
+void
+SetObjLightMotion(s16 modelId, HSFTRACK* trackP, float value)
 {
     s16 lightId;
-    HU3DMODEL *modelP;
-    HSFDATA *hsf;
-    HSFOBJECT *objectPtr;
-    HSFOBJECT *obj;
-    HU3DLIGHT *lightP;
+    HU3DMODEL* modelP;
+    HSFDATA* hsf;
+    HSFOBJECT* objectPtr;
+    HSFOBJECT* obj;
+    HU3DLIGHT* lightP;
     float weight;
     s16 i;
 
@@ -1225,7 +1553,10 @@ void SetObjLightMotion(s16 modelId, HSFTRACK *trackP, float value)
             }
         }
     }
-    if (i != hsf->objectNum) {
+    if (i != hsf->objectNum && lightId >= 0 && lightId < 8) {
+        if (modelP->lightId[lightId] < 0 || modelP->lightId[lightId] >= 8) {
+            return;
+        }
         lightP = &Hu3DGlobalLight[modelP->lightId[lightId]];
         weight = value;
         if (value > 1.0f) {
@@ -1260,9 +1591,10 @@ void SetObjLightMotion(s16 modelId, HSFTRACK *trackP, float value)
     }
 }
 
-float GetCurve(HSFTRACK *track, float arg1)
+float
+GetCurve(HSFTRACK* track, float arg1)
 {
-    float *var_r30;
+    float* var_r30;
 
     switch (track->curveType) {
         case HSF_CURVE_LINEAR:
@@ -1281,37 +1613,54 @@ float GetCurve(HSFTRACK *track, float arg1)
     return 0.0f;
 }
 
-float GetConstant(s32 arg0, float *arg1, float arg2)
+float
+GetConstant(s32 arg0, float* arg1, float arg2)
 {
-    float *var_r31;
+    float* var_r31;
     s16 i;
 
+    if (arg0 <= 0 || arg1 == NULL) {
+        return 0.0f;
+    }
     var_r31 = arg1;
     if (arg2 == 0.0f || arg0 == 1) {
         return arg1[1];
     }
     for (i = 0; i < arg0; i++, var_r31 += 2) {
         if (arg2 < var_r31[0]) {
+            if (i == 0) {
+                return arg1[1];
+            }
             return var_r31[-1];
         }
     }
     return var_r31[-1];
 }
 
-float GetLinear(s32 arg0, float arg1[][2], float arg2)
+float
+GetLinear(s32 arg0, float arg1[][2], float arg2)
 {
     float var_f31;
     float var_f30;
     s16 temp_r30;
     s16 var_r31;
 
+    if (arg0 <= 0 || arg1 == NULL) {
+        return 0.0f;
+    }
     if (arg2 == 0.0f || arg0 == 1) {
         return arg1[0][1];
     }
     for (var_r31 = 0; var_r31 < arg0; var_r31++) {
         if (arg2 < arg1[var_r31][0]) {
+            if (var_r31 == 0) {
+                return arg1[0][1];
+            }
             temp_r30 = var_r31 - 1;
             var_f30 = arg1[var_r31][0] - arg1[temp_r30][0];
+            if (var_f30 == 0.0f) {
+                return arg1[temp_r30][1];
+            }
             var_f31 = arg1[temp_r30][1] + (arg2 - arg1[temp_r30][0]) * ((arg1[var_r31][1] - arg1[temp_r30][1]) / var_f30);
             return var_f31;
         }
@@ -1320,10 +1669,12 @@ float GetLinear(s32 arg0, float arg1[][2], float arg2)
 }
 
 #ifdef __MWERKS__
-__declspec(weak) float GetBezier(s32 arg0, HSFTRACK *arg1, float arg2)
+__declspec(weak) float
+GetBezier(s32 arg0, HSFTRACK* arg1, float arg2)
 {
 #else
-float GetBezier(s32 arg0, HSFTRACK *arg1, float arg2)
+float
+GetBezier(s32 arg0, HSFTRACK* arg1, float arg2)
 {
 #endif
     float temp_f24;
@@ -1338,6 +1689,9 @@ float GetBezier(s32 arg0, HSFTRACK *arg1, float arg2)
     float(*var_r29)[4];
     s32 i;
 
+    if (arg0 <= 0 || arg1 == NULL || arg1->data == NULL) {
+        return 0.0f;
+    }
     var_r31 = arg1->data;
     if (arg2 == 0.0f || arg0 == 1) {
         return var_r31[0][1];
@@ -1347,13 +1701,18 @@ float GetBezier(s32 arg0, HSFTRACK *arg1, float arg2)
         i = 0;
     }
     if (i == -1) {
-        var_r31 = (float(*)[4])arg1->data + arg1->start;
-        var_r29 = var_r31 - 1;
-        for (i = arg1->start; i < arg0; i++, var_r31++) {
-            if (arg2 >= var_r29[0][0] && arg2 < var_r31[0][0]) {
-                break;
+        if (arg1->start > 0 && arg1->start < arg0) {
+            var_r31 = (float(*)[4])arg1->data + arg1->start;
+            var_r29 = var_r31 - 1;
+            for (i = arg1->start; i < arg0; i++, var_r31++) {
+                if (arg2 >= var_r29[0][0] && arg2 < var_r31[0][0]) {
+                    break;
+                }
+                var_r29 = var_r31;
             }
-            var_r29 = var_r31;
+        }
+        else {
+            i = arg0;
         }
         if (i >= arg0) {
             var_r31 = arg1->data;
@@ -1365,64 +1724,110 @@ float GetBezier(s32 arg0, HSFTRACK *arg1, float arg2)
         }
     }
     arg1->start = i;
+    if (i == 0) {
+        return var_r31[0][1];
+    }
     if (i == arg0) {
         return var_r31[-1][1];
     }
     temp_f24 = var_r31[0][0];
     var_r31--;
     temp_f29 = var_r31[0][0];
+    if (temp_f24 == temp_f29) {
+        return var_r31[0][1];
+    }
     temp_f31 = (arg2 - temp_f29) / (temp_f24 - temp_f29);
     temp_f30 = temp_f31 * temp_f31;
     temp_f28 = 2.0f * temp_f30;
     temp_f27 = 3.0f * temp_f30;
     temp_f26 = temp_f31 * temp_f30;
     temp_f25 = temp_f31 * temp_f28;
-    return var_r31[0][1] * (temp_f25 - temp_f27 + 1.0f) + var_r31[1][1] * (-temp_f25 + temp_f27) + var_r31[0][2] * (temp_f26 - temp_f28 + temp_f31)
-        + var_r31[1][3] * (temp_f26 - temp_f30);
+    return var_r31[0][1] * (temp_f25 - temp_f27 + 1.0f) + var_r31[1][1] * (-temp_f25 + temp_f27) + var_r31[0][2] * (temp_f26 - temp_f28 + temp_f31) + var_r31[1][3] * (temp_f26 - temp_f30);
 }
 
-HSFBITMAP *GetBitMap(s32 arg0, HSFBITMAPKEY *arg1, float arg2)
+HSFBITMAP*
+GetBitMap(s32 arg0, HSFBITMAPKEY* arg1, float arg2)
 {
     s16 var_r31;
 
+    if (arg0 <= 0 || arg1 == NULL) {
+        return NULL;
+    }
     if (arg2 == 0.0f || arg0 == 1) {
         return arg1->data;
     }
     for (var_r31 = 0; var_r31 < arg0; var_r31++, arg1++) {
         if (arg2 < arg1->time * 60.0f) {
+            if (var_r31 == 0) {
+                return arg1->data;
+            }
             break;
         }
     }
     return arg1[-1].data;
 }
 
-s16 Hu3DJointMotion(s16 arg0, void *arg1)
+s16
+Hu3DJointMotion(s16 arg0, void* arg1)
 {
     s16 var_r29;
+    HSFMOTION* motP;
+    HSFTRACK* trkP;
+    s32 i;
+    s32 total = 0;
+    s32 matched = 0;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || Hu3DData[arg0].hsf == NULL || arg1 == NULL) {
+        return -1;
+    }
     var_r29 = Hu3DMotionCreate(arg1);
+    if (var_r29 < 0) {
+        return -1;
+    }
     JointModel_Motion(arg0, var_r29);
+    if (Hu3DMotion[var_r29].hsf != NULL && Hu3DMotion[var_r29].hsf->motion != NULL) {
+        motP = Hu3DMotion[var_r29].hsf->motion;
+        trkP = motP->track;
+        for (i = 0; i < motP->numTracks; i++, trkP++) {
+            if (trkP->type == HSF_TRACK_TRANSFORM) {
+                total++;
+                if (trkP->target != 0xFFFF) {
+                    matched++;
+                }
+            }
+        }
+        if (total >= 20 && matched == 0) {
+            var_r29 = CharMotionZeroMatchFallback(arg0, var_r29);
+        }
+    }
     return var_r29;
 }
 
-void JointModel_Motion(s16 arg0, s16 arg1)
+void
+JointModel_Motion(s16 arg0, s16 arg1)
 {
-    HU3DMODEL *temp_r24;
-    HU3DMOTION *temp_r23;
-    HSFDATA *temp_r26;
-    HSFDATA *temp_r22;
-    HSFMOTION *motion;
-    HSFTRACK *track;
-    HSFTRACK *var_r28;
-    HSFTRACK *var_r27;
-    HSFTRACK *var_r31;
+    HU3DMODEL* temp_r24;
+    HU3DMOTION* temp_r23;
+    HSFDATA* temp_r26;
+    HSFDATA* temp_r22;
+    HSFMOTION* motion;
+    HSFTRACK* track;
+    HSFTRACK* var_r28;
+    HSFTRACK* var_r27;
+    HSFTRACK* var_r31;
     s32 temp_r21;
     s32 i;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX || arg1 < 0 || arg1 >= HU3D_MOTION_MAX) {
+        return;
+    }
     temp_r24 = &Hu3DData[arg0];
     temp_r23 = &Hu3DMotion[arg1];
     temp_r26 = temp_r24->hsf;
     temp_r22 = temp_r23->hsf;
+    if (temp_r26 == NULL || temp_r26 == (HSFDATA*)-1 || temp_r22 == NULL || temp_r22->motion == NULL || temp_r22->motion->track == NULL) {
+        return;
+    }
     motion = temp_r22->motion;
     track = motion->track;
     for (i = 0; i < motion->numTracks; i++, track++) {
@@ -1451,10 +1856,18 @@ void JointModel_Motion(s16 arg0, s16 arg1)
     }
 }
 
-void Hu3DMotionCalc(s16 arg0)
+void
+Hu3DMotionCalc(s16 arg0)
 {
-    HU3DMODEL *temp_r31 = &Hu3DData[arg0];
+    HU3DMODEL* temp_r31;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
+    temp_r31 = &Hu3DData[arg0];
+    if (temp_r31->hsf == NULL || temp_r31->hsf == (HSFDATA*)-1) {
+        return;
+    }
     if ((temp_r31->attr & HU3D_ATTR_DISPOFF) || (temp_r31->attr & HU3D_ATTR_HOOK)) {
         return;
     }
@@ -1494,29 +1907,37 @@ void Hu3DMotionCalc(s16 arg0)
     temp_r31->attr |= HU3D_ATTR_MOT_EXEC;
 }
 
-static s32 SearchObjectIndex(HSFDATA *arg0, u32 arg1)
+static s32
+SearchObjectIndex(HSFDATA* arg0, u32 arg1)
 {
     s32 i;
-    char *temp_r28;
-    HSFOBJECT *var_r30;
+    char* temp_r28;
+    HSFOBJECT* var_r30;
 
+    if (arg0 == NULL || arg0->object == NULL) {
+        return -1;
+    }
     var_r30 = arg0->object;
     temp_r28 = SetName(&arg1);
     for (i = 0; i < arg0->objectNum; i++, var_r30++) {
-        if (CmpObjectName(var_r30->name, temp_r28) == 0) {
+        if (var_r30->name != NULL && CmpObjectName(var_r30->name, temp_r28) == 0) {
             return i;
         }
     }
     return -1;
 }
 
-static s32 SearchAttributeIndex(HSFDATA *arg0, u32 arg1)
+static s32
+SearchAttributeIndex(HSFDATA* arg0, u32 arg1)
 {
-    HSFATTRIBUTE *var_r31;
+    HSFATTRIBUTE* var_r31;
     size_t temp_r28;
-    char *temp_r27;
+    char* temp_r27;
     s32 i;
 
+    if (arg0 == NULL || arg0->attribute == NULL) {
+        return -1;
+    }
     var_r31 = arg0->attribute;
     temp_r27 = SetName(&arg1);
     for (i = 0; i < arg0->attributeNum; i++, var_r31++) {

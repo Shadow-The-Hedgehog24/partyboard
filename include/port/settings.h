@@ -111,6 +111,7 @@ struct UserSettings {
 
     struct {
         ConfigVar<std::string> isoPath;
+        ConfigVar<std::string> modRootPath;
         ConfigVar<DiscVerificationState> isoVerification;
         ConfigVar<std::string> graphicsBackend;
         ConfigVar<bool> skipPreLaunchUI;

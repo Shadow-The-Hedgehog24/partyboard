@@ -185,6 +185,9 @@ s32 GWMessDelayGet(void)
 
 void GWMGRecordSet(s32 index, u32 value)
 {
+    if (index < 0 || index >= 15) {
+        return;
+    }
     if (!_CheckFlag(FLAG_ID_MAKE(1, 12))) {
         GWGameStat.mg_record[index] = value;
     }
@@ -192,6 +195,9 @@ void GWMGRecordSet(s32 index, u32 value)
 
 u32 GWMGRecordGet(s32 index)
 {
+    if (index < 0 || index >= 15) {
+        return 0;
+    }
     return GWGameStat.mg_record[index];
 }
 
@@ -199,11 +205,20 @@ void GWCharColorGet(s32 character, GXColor *color)
 {
     GXColor char_color[] = { { 227, 67, 67, 255 }, { 68, 67, 227, 255 }, { 241, 158, 220, 255 }, { 67, 228, 68, 255 }, { 138, 60, 180, 255 },
         { 146, 85, 55, 255 }, { 227, 228, 68, 255 }, { 40, 40, 40, 255 } };
+    if (color == NULL) {
+        return;
+    }
+    if (character < 0 || character >= 8) {
+        character = 0;
+    }
     *color = char_color[character];
 }
 
 void GWBoardPlayCountSet(s32 board, u8 value)
 {
+    if (board < 0 || board >= 9) {
+        return;
+    }
     if (value > 99) {
         value = 99;
     }
@@ -212,41 +227,64 @@ void GWBoardPlayCountSet(s32 board, u8 value)
 
 void GWBoardPlayCountAdd(s32 board, u8 value)
 {
-    value += GWGameStat.board_play_count[board];
-    if (value > 99) {
-        value = 99;
+    s32 total;
+    if (board < 0 || board >= 9) {
+        return;
     }
-    GWGameStat.board_play_count[board] = value;
+    total = (s32)GWGameStat.board_play_count[board] + (s32)value;
+    if (total > 99) {
+        total = 99;
+    }
+    GWGameStat.board_play_count[board] = (u8)total;
 }
 
 u8 GWBoardPlayCountGet(s32 board)
 {
+    if (board < 0 || board >= 9) {
+        return 0;
+    }
     return GWGameStat.board_play_count[board];
 }
 
 void GWBoardMaxStarsSet(s32 board, s16 value)
 {
+    if (board < 0 || board >= 9) {
+        return;
+    }
     GWGameStat.board_max_stars[board] = value;
 }
 
 s32 GWBoardMaxStarsGet(s32 board)
 {
+    if (board < 0 || board >= 9) {
+        return 0;
+    }
     return GWGameStat.board_max_stars[board];
 }
 
 void GWBoardMaxCoinsSet(s32 board, s32 value)
 {
+    if (board < 0 || board >= 9) {
+        return;
+    }
     GWGameStat.board_max_coins[board] = value;
 }
 
 s32 GWBoardMaxCoinsGet(s32 board)
 {
+    if (board < 0 || board >= 9) {
+        return 0;
+    }
     return GWGameStat.board_max_coins[board];
 }
 
 s32 GWBoardWinCountInc(s32 character, s32 board)
 {
-    s32 win_count = GWGameStat.board_win_count[board][character] + 1;
+    s32 win_count;
+    if (board < 0 || board >= 9 || character < 0 || character >= 8) {
+        return 0;
+    }
+    win_count = GWGameStat.board_win_count[board][character] + 1;
     if (win_count > 99) {
         win_count = 99;
     }
@@ -256,11 +294,17 @@ s32 GWBoardWinCountInc(s32 character, s32 board)
 
 s32 GWBoardWinCountGet(s32 character, s32 board)
 {
+    if (board < 0 || board >= 9 || character < 0 || character >= 8) {
+        return 0;
+    }
     return GWGameStat.board_win_count[board][character];
 }
 
 void GWBoardWinCountSet(s32 character, s32 board, s32 value)
 {
+    if (board < 0 || board >= 9 || character < 0 || character >= 8) {
+        return;
+    }
     GWGameStat.board_win_count[board][character] = value;
 }
 
@@ -274,6 +318,9 @@ s32 GWMGAvailGet(s32 id)
         return 1;
     }
 #endif
+    if (id < 0 || id >= 63) { /* MP7 port: MP4 has 63 minigames (bits 0-62); MP7 rows start at index 63 (MP7MG_FIRST) and count as seen and allowed. Bit 63 is unused save space, so Catchy Tunes (row 63) read it as unseen */
+        return 1;
+    }
     word = id >> 5;
     bit = id % 32;
     if (GWGameStat.mg_avail[word] & (1 << bit)) {
@@ -289,6 +336,9 @@ void GWMGAvailSet(s32 id)
     s32 word;
     s32 bit;
     id -= 401;
+    if (id < 0 || id >= 63) { /* MP7 port: MP4 has 63 minigames (bits 0-62); MP7 rows start at index 63 (MP7MG_FIRST) and count as seen and allowed. Bit 63 is unused save space, so Catchy Tunes (row 63) read it as unseen */
+        return;
+    }
     word = id >> 5;
     bit = id % 32;
     GWGameStat.mg_avail[word] |= (1 << bit);
@@ -299,6 +349,9 @@ s32 GWMGCustomGet(s32 id)
     s32 word;
     s32 bit;
     id -= 401;
+    if (id < 0 || id >= 63) { /* MP7 port: MP4 has 63 minigames (bits 0-62); MP7 rows start at index 63 (MP7MG_FIRST) and count as seen and allowed. Bit 63 is unused save space, so Catchy Tunes (row 63) read it as unseen */
+        return 1;
+    }
     word = id >> 5;
     bit = id % 32;
     if (GWGameStat.mg_custom[word] & (1 << bit)) {
@@ -314,6 +367,9 @@ void GWMGCustomSet(s32 id)
     s32 word;
     s32 bit;
     id -= 401;
+    if (id < 0 || id >= 63) { /* MP7 port: MP4 has 63 minigames (bits 0-62); MP7 rows start at index 63 (MP7MG_FIRST) and count as seen and allowed. Bit 63 is unused save space, so Catchy Tunes (row 63) read it as unseen */
+        return;
+    }
     word = id >> 5;
     bit = id % 32;
     GWGameStat.mg_custom[word] |= (1 << bit);
@@ -324,6 +380,9 @@ void GWMGCustomReset(s32 id)
     s32 word;
     s32 bit;
     id -= 401;
+    if (id < 0 || id >= 63) { /* MP7 port: MP4 has 63 minigames (bits 0-62); match GWMGAvailSet/GWMGCustomSet */
+        return;
+    }
     word = id >> 5;
     bit = id % 32;
     GWGameStat.mg_custom[word] &= ~(1 << bit);
@@ -331,11 +390,17 @@ void GWMGCustomReset(s32 id)
 
 s16 GWCoinsGet(s32 player)
 {
+    if (player < 0 || player >= GW_PLAYER_MAX) {
+        return 0;
+    }
     return GWPlayer[player].coins;
 }
 
 void GWCoinsSet(s32 player, s16 value)
 {
+    if (player < 0 || player >= GW_PLAYER_MAX) {
+        return;
+    }
     if (!_CheckFlag(FLAG_ID_MAKE(1, 12))) {
         if (value < 0) {
             value = 0;
@@ -352,11 +417,25 @@ void GWCoinsSet(s32 player, s16 value)
 
 void GWCoinsAdd(s32 player, s16 amount)
 {
-    GWCoinsSet(player, GWPlayer[player].coins + amount);
+    s32 total;
+    if (player < 0 || player >= GW_PLAYER_MAX) {
+        return;
+    }
+    total = (s32)GWPlayer[player].coins + (s32)amount;
+    if (total < 0) {
+        total = 0;
+    }
+    if (total > 999) {
+        total = 999;
+    }
+    GWCoinsSet(player, (s16)total);
 }
 
 void GWStarsSet(s32 player, s16 value)
 {
+    if (player < 0 || player >= GW_PLAYER_MAX) {
+        return;
+    }
     if (value < 0) {
         value = 0;
     }
@@ -371,11 +450,25 @@ void GWStarsSet(s32 player, s16 value)
 
 void GWStarsAdd(s32 player, s16 amount)
 {
-    GWStarsSet(player, GWPlayer[player].stars + amount);
+    s32 total;
+    if (player < 0 || player >= GW_PLAYER_MAX) {
+        return;
+    }
+    total = (s32)GWPlayer[player].stars + (s32)amount;
+    if (total < 0) {
+        total = 0;
+    }
+    if (total > 999) {
+        total = 999;
+    }
+    GWStarsSet(player, (s16)total);
 }
 
 s32 GWStarsGet(s32 player)
 {
+    if (player < 0 || player >= GW_PLAYER_MAX) {
+        return 0;
+    }
     return GWPlayer[player].stars;
 }
 
@@ -392,10 +485,32 @@ void GWTotalStarsSet(s16 value)
 
 void GWTotalStarsAdd(s16 amount)
 {
-    GWTotalStarsSet(GWGameStat.total_stars + amount);
+    s32 total = (s32)GWGameStat.total_stars + (s32)amount;
+    if (total < 0) {
+        total = 0;
+    }
+    if (total > 10000) {
+        total = 10000;
+    }
+    GWTotalStarsSet((s16)total);
 }
 
 u16 GWTotalStarsGet(void)
 {
     return GWGameStat.total_stars;
 }
+
+s32 GWAnnouncerGet(void)
+{
+    return (GWGameStat.announcer < GW_ANNOUNCER_MAX) ? GWGameStat.announcer : GW_ANNOUNCER_DEFAULT;
+}
+
+void GWAnnouncerSet(s32 value)
+{
+    if (value < 0 || value >= GW_ANNOUNCER_MAX) {
+        value = GW_ANNOUNCER_DEFAULT;
+    }
+    GWGameStat.announcer = (u8)value;
+}
+
+s32 partyVictoryCeremonyFlag = 0;

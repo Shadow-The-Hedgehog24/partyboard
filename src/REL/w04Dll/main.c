@@ -1,3 +1,4 @@
+#include "game/board/item2.h" /* BoardItemFull: MP2 items hold one, MP1 none */
 #include "REL/w04Dll.h"
 #include "REL/board_executor.h"
 #include "game/chrman.h"
@@ -190,6 +191,7 @@ static s32 fn_1_798(void) {
     var_r30 = GWPlayer[var_r31].space_curr;
     sp8 = BoardSpaceFlagGet(0, var_r30);
     fn_1_9EBC();
+    return 0;
 }
 
 static s32 fn_1_7FC(void) {
@@ -242,7 +244,7 @@ static void fn_1_958(void) {
     s32 var_r29;
 
     temp_r31 = GWSystem.player_curr;
-    if (BoardPlayerItemCount(temp_r31) == 3) {
+    if (BoardItemFull(temp_r31)) {
         BoardWinCreate(2, MAKE_MESSID(32, 12), 3);
         BoardWinWait();
         BoardWinKill();
@@ -404,6 +406,7 @@ static s32 fn_1_103C(void) {
         fn_1_DB0();
     }
     BoardRollDispSet(1);
+    return 0;
 }
 
 s32 fn_1_1130(s16 arg0, float arg1, float arg2) {

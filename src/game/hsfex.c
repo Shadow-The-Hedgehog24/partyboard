@@ -1,3 +1,4 @@
+#include "game/board/mp3board.h"
 #include "game/hsfex.h"
 #include "game/hu3d.h"
 #include "game/disp.h"
@@ -28,6 +29,9 @@ void CamMotionEx2(s16 arg0, s16 arg1, float arg2, s16 arg3) {
             break;
         }
     }
+    if (i >= HU3D_CAM_MAX) {
+        return;
+    }
     temp_r30 = &Hu3DCamera[i];
     CamMotionEx(arg0, arg1, &temp_r30->pos, &temp_r30->up, &temp_r30->target, arg2, arg3);
 }
@@ -57,20 +61,35 @@ void CamMotionEx(s16 arg0, s16 arg1, Vec *arg2, Vec *arg3, Vec *arg4, float arg5
     HsfexStruct02 *temp_r21;
     HSFTRACK *var_r28;
 
+    if (arg0 < 0 || arg0 >= HU3D_MODEL_MAX) {
+        return;
+    }
     temp_r23 = &Hu3DData[arg0];
+    if (temp_r23->motId < 0 || temp_r23->motId >= HU3D_MOTION_MAX || temp_r23->hsf == NULL) {
+        return;
+    }
     temp_r19 = &Hu3DMotion[temp_r23->motId];
     temp_r22 = temp_r23->hsf;
     temp_r18 = temp_r19->hsf;
+    if (temp_r18 == NULL || temp_r18->motion == NULL) {
+        return;
+    }
     temp_r26 = temp_r18->motion;
     for (var_r25 = 0; var_r25 < HU3D_CAM_MAX; var_r25++) {
         if (arg1 & (1 << var_r25)) {
             break;
         }
     }
+    if (var_r25 >= HU3D_CAM_MAX) {
+        return;
+    }
     temp_r27 = &Hu3DCamera[var_r25];
     temp_f29 = temp_r26->maxTime;
-    sp1A = 0.5f + (temp_f29 / 6.0f) + 1.0f;
-    var_r31 = temp_r21 = HuMemDirectMallocNum(HEAP_SYSTEM, (sp1A + 1) * sizeof(HsfexStruct02), MEMORY_DEFAULT_NUM);
+    sp1A = (temp_f29 > 0.0f) ? ((s16)(temp_f29 / 6.0f) + 3) : 3;
+    var_r31 = temp_r21 = HuMemDirectMallocNum(HEAP_HEAP, sp1A * sizeof(HsfexStruct02), HU_MEMNUM_OVL);
+    if (temp_r21 == NULL) {
+        return;
+    }
     var_r31->unk00 = 0.0f;
     var_r31->unk08 = *arg2;
     var_r31->unk20 = *arg4;
@@ -91,7 +110,7 @@ void CamMotionEx(s16 arg0, s16 arg1, Vec *arg2, Vec *arg3, Vec *arg4, float arg5
         }
         var_f31 += 6.0f;
     }
-    if (var_f31 != temp_f29) {
+    if (var_f31 - 6.0f < temp_f29) {
         var_r31->unk00 = temp_f29;
         var_r28 = temp_r26->track;
         temp_r20 = &var_r28[temp_r26->numTracks];
@@ -119,7 +138,7 @@ void CamMotionEx(s16 arg0, s16 arg1, Vec *arg2, Vec *arg3, Vec *arg4, float arg5
     var_f31 = var_f27;
     while (var_f31 < var_r29) {
         var_f27 += var_r31->unk04;
-        var_r31->unk00 = arg5 * (var_f27 / var_f26);
+        var_r31->unk00 = (var_f26 != 0.0f) ? (arg5 * (var_f27 / var_f26)) : 0.0f;
         var_f31 += 1.0f;
         var_r31++;
     }
@@ -137,12 +156,12 @@ void CamMotionEx(s16 arg0, s16 arg1, Vec *arg2, Vec *arg3, Vec *arg4, float arg5
                 break;
             }
         var_r31 = temp_r21;
-        for (var_r30 = 0; var_r30 < var_r29; var_r30++, var_r31++) {
+        for (var_r30 = 0; var_r30 < var_r29 - 1; var_r30++, var_r31++) {
             if (var_r31->unk00 <= var_f30 && var_r31[1].unk00 > var_f30) {
                 break;
             }
         }
-        if (var_r30 != var_r29) {
+        if (var_r30 < var_r29 - 1) {
             if (var_r30 == 0) {
                 sp1C[0] = -1.0f;
             } else {
@@ -151,8 +170,9 @@ void CamMotionEx(s16 arg0, s16 arg1, Vec *arg2, Vec *arg3, Vec *arg4, float arg5
             sp1C[1] = var_r31->unk00;
             if (var_r30 >= var_r29 - 1) {
                 sp1C[2] = 1.0f + var_r31->unk00;
+            } else {
+                sp1C[2] = var_r31[1].unk00;
             }
-            sp1C[2] = var_r31[1].unk00;
             if (var_r30 >= var_r29 - 2) {
                 sp1C[3] = 1.0f + sp1C[2];
             } else {
@@ -427,10 +447,16 @@ void Hu3D2Dto3D(Vec *arg0, s16 arg1, Vec *arg2) {
     s16 i;
     Mtx spC;
 
+    if (Mp3View2Dto3D(arg0, arg1, arg2)) {
+        return; /* a Mario Party 3 board's camera (board/mp3board.c) */
+    }
     for (i = 0; i < HU3D_CAM_MAX; i++) {
         if (arg1 & (1 << i)) {
             break;
         }
+    }
+    if (i >= HU3D_CAM_MAX) {
+        i = 0;
     }
     temp_r31 = &Hu3DCamera[i];
     temp_f30 = sind(temp_r31->fov / 2) / cosd(temp_r31->fov / 2);
@@ -454,10 +480,16 @@ void Hu3D3Dto2D(Vec *arg0, s16 arg1, Vec *arg2) {
     s16 i;
     Mtx sp1C;
 
+    if (Mp3View3Dto2D(arg0, arg1, arg2)) {
+        return; /* a Mario Party 3 board's camera (board/mp3board.c) */
+    }
     for (i = 0; i < HU3D_CAM_MAX; i++) {
         if (arg1 & (1 << i)) {
             break;
         }
+    }
+    if (i >= HU3D_CAM_MAX) {
+        i = 0;
     }
     temp_r31 = &Hu3DCamera[i];
     C_MTXLookAt(sp1C, &temp_r31->pos, &temp_r31->up, &temp_r31->target);

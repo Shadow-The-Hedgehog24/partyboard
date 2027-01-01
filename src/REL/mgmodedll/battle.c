@@ -27,6 +27,8 @@ s32 fn_1_1129C(void);
 s32 fn_1_11E68(void);
 void fn_1_1222C(void);
 void fn_1_2783C(s16 evtno);
+ANIMDATA *MgSelGuestAnimRead(s32 guest, s32 kind);
+ANIMDATA *MgSelCharAnimRead(s32 charNo, s32 kind);
 
 s32 fn_1_E72C(void)
 {
@@ -440,7 +442,10 @@ void fn_1_10564(void)
     temp_r28 = -(((mgBattleStarMax + 1) * 42) / 2) + 20;
     temp_r26 = -64;
     for (temp_r31 = 0; temp_r31 < 4; temp_r31++) {
-        temp_r24 = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 74) + lbl_1_bss_2C24[temp_r31], MEMORY_DEFAULT_NUM));
+        temp_r24 = MgSelCharAnimRead(lbl_1_bss_2C24[temp_r31], 1); /* v17z163 + N64 skins */
+        if (temp_r24 == NULL) {
+            temp_r24 = HuSprAnimRead(HuDataReadNum(DATA_MAKE_NUM(DATADIR_MGMODE, 74) + lbl_1_bss_2C24[temp_r31], HU_MEMNUM_OVL));
+        }
         temp_r27 = HuSprCreate(temp_r24, 190, 0);
         HuSprGrpMemberSet(temp_r30, (temp_r31 * 8) + 0, temp_r27);
         HuSprPosSet(temp_r30, (temp_r31 * 8) + 0, temp_r28, temp_r26 + (temp_r31 * 42));

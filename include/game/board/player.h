@@ -1,5 +1,6 @@
 #ifndef _BOARD_PLAYER_H
 #define _BOARD_PLAYER_H
+#include "version.h"
 
 #include "math.h"
 #include "dolphin.h"
@@ -73,6 +74,7 @@ void BoardPlayerMtxSet(s32, Mtx*);
 void BoardPlayerPosSetV(s32, Vec*);
 void BoardPlayerPosSet(s32, f32, f32, f32);
 void BoardPlayerPosGet(s32, Vec*);
+void BoardPlayerRideSet(s32 player, s32 mot, float lift); /* v17z267 */
 void BoardPlayerRotSetV(s32, Vec*);
 void BoardPlayerRotSet(s32, f32, f32, f32);
 void BoardPlayerRotGet(s32, Vec*);
@@ -115,6 +117,7 @@ void BoardPlayerZoomRestore(s32);
 void BoardJunctionMaskSet(s32);
 void BoardJunctionMaskReset(s32);
 void BoardJunctionMaskZero(void);
+s32 BoardPlayerJunctionPick(s32 player); /* MP3 boards: the fork arrows from a walk event, -1 = none */
 void BoardPlayerVoiceEnableSet(s32, s32, s32);
 
 #ifndef __MWERKS__

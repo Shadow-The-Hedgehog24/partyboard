@@ -62,6 +62,7 @@ endif ()
 # Add version information to CI environment variables
 if(DEFINED ENV{GITHUB_ENV})
     file(APPEND "$ENV{GITHUB_ENV}" "PARTY_BOAD_VERSION=${PARTY_BOARD_WC_DESCRIBE}\n")
+    file(APPEND "$ENV{GITHUB_ENV}" "PARTY_BOARD_VERSION=${PARTY_BOARD_WC_DESCRIBE}\n")
 endif()
 
 message(STATUS "Party Board version set to ${PARTY_BOARD_WC_DESCRIBE}")
@@ -104,7 +105,7 @@ set(VERSION 1)
 set(PARTY_BOARD_BUNDLE_NAME PartyBoard)
 set(PARTY_BOARD_BUNDLE_IDENTIFIER com.mariopartyrd.partyboard)
 set(PARTY_BOARD_COMPANY_NAME "Mario Party R&D")
-set(PARTY_BOARD_FILE_DESCRIPTION "Party Board")
+set(PARTY_BOARD_FILE_DESCRIPTION "Ultimate Mario Party 4 - Party Board")
 set(PARTY_BOARD_PRODUCT_NAME "PartyBoard")
 set(PARTY_BOARD_COPYRIGHT "Copyright (C) Mario Party R&D contributors")
 
@@ -118,6 +119,9 @@ set(AURORA_ENABLE_RMLUI ON CACHE BOOL "Enable RmlUi UI support" FORCE)
 set(RUNTIME_SANITIZE OFF)
 set(SKIP_HU_ALLOC OFF CACHE BOOL "Skip the built in allocator" FORCE)
 
+# Ensure M_PI and standard math constants are always visible across C11/C++20 TUs
+add_compile_definitions(_USE_MATH_DEFINES)
+
 # Set build type to RelWithDebInfo if not specified
 if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
@@ -128,10 +132,12 @@ if ((CMAKE_SYSTEM_NAME STREQUAL Linux) OR APPLE)
     set(CMAKE_BUILD_RPATH "$ORIGIN")
 elseif (MSVC)
     add_compile_options(/bigobj)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX)
 endif ()
 
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
 add_subdirectory(extern/musyx EXCLUDE_FROM_ALL)
+set_target_properties(musyx PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 include(extern/aurora/cmake/AuroraCopyRuntimeDLLs.cmake)
 
@@ -141,47 +147,81 @@ include(files.cmake)
 source_group("Game" FILES ${GAME_FILES})
 source_group("Port" FILES ${PORT_FILES})
 
+set(PARTYBOARD_MSVC_WARN_FLAGS
+    /wd4244 # implicit narrowing conversion
+    /wd4101 # unreferenced local variable
+    /wd4102 # unreferenced label
+    /wd4305 # truncation
+    /wd4018 # signed/unsigned mismatch
+    /wd4996 # unsafe sprintf, etc
+    /wd4146 # unary minus operator applied to unsigned type
+    /wd4552 # result of expression not used
+    /wd4553 # result of expression not used: == vs =
+    /wd4113 # function pointer parameter list mismatch
+    /wd4068 # unknown pragma
+)
+
 add_library(dol SHARED ${GAME_FILES} ${PORT_FILES} extern/libco/libco.c)
-set_target_properties(dol PROPERTIES C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default)
-target_compile_definitions(dol PRIVATE TARGET_PC NON_MATCHING OPTIMIZED_TEXTURE_LOADING BYTESWAPPING TARGET_DOL VERSION=${VERSION} MUSY_VERSION_MAJOR=1 MUSY_VERSION_MINOR=5 MUSY_VERSION_PATCH=4)
-target_include_directories(dol PRIVATE include extern extern/aurora/include extern/aurora/include/dolphin ${CMAKE_BINARY_DIR})
-target_link_libraries(dol PUBLIC aurora::core aurora::card aurora::dvd aurora::gx aurora::mtx aurora::os aurora::si aurora::vi aurora::pad musyx absl::flat_hash_map nlohmann_json::nlohmann_json fmt::fmt rmlui_debugger)
-# TODO it doesn't work on Linux yet
+set_target_properties(dol PROPERTIES
+    C_VISIBILITY_PRESET default
+    CXX_VISIBILITY_PRESET default
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
+target_compile_definitions(dol PRIVATE
+    TARGET_PC
+    NON_MATCHING
+    OPTIMIZED_TEXTURE_LOADING
+    BYTESWAPPING
+    TARGET_DOL
+    VERSION=${VERSION}
+    MUSY_VERSION_MAJOR=1
+    MUSY_VERSION_MINOR=5
+    MUSY_VERSION_PATCH=4
+)
+target_include_directories(dol PRIVATE
+    ${CMAKE_SOURCE_DIR}
+    include
+    extern
+    extern/aurora/include
+    extern/aurora/include/dolphin
+    ${CMAKE_BINARY_DIR}
+)
+target_link_libraries(dol PUBLIC
+    aurora::core
+    aurora::card
+    aurora::dvd
+    aurora::gx
+    aurora::mtx
+    aurora::os
+    aurora::si
+    aurora::vi
+    aurora::pad
+    musyx
+    absl::flat_hash_map
+    nlohmann_json::nlohmann_json
+    fmt::fmt
+    rmlui_debugger
+)
 if (WIN32)
-    if(USE_ASAN)
+    target_link_libraries(dol PRIVATE ws2_32)
+    if (USE_ASAN)
         target_compile_definitions(dol PRIVATE USE_ASAN)
         set_source_files_properties(${GAME_FILES} PROPERTIES COMPILE_OPTIONS "-fsanitize=address")
-    endif()
-    if(SKIP_HU_ALLOC)
+    endif ()
+    if (SKIP_HU_ALLOC)
         target_compile_definitions(dol PRIVATE SKIP_HU_ALLOC)
-    endif()
-endif()
+    endif ()
+endif ()
 if (MSVC)
-    target_link_options(dol PRIVATE "/DEF:${CMAKE_SOURCE_DIR}/dol.def")
-    # target_compile_options(dol PRIVATE "/WX")
-    target_compile_options(dol PRIVATE "/wd4244") # implicit narrowing conversion
-    target_compile_options(dol PRIVATE "/wd4101") # unreferenced local variable
-    target_compile_options(dol PRIVATE "/wd4102") # unreferenced label
-    target_compile_options(dol PRIVATE "/wd4305") # truncation
-    target_compile_options(dol PRIVATE "/wd4018") # signed/unsigned mismatch
-    target_compile_options(dol PRIVATE "/wd4996") # unsafe sprintf, etc
-    target_compile_options(dol PRIVATE "/wd4146") # unary minus operator applied to unsigned type, result still unsigned
-    target_compile_options(dol PRIVATE "/wd4552") # result of expression not used
-    target_compile_options(dol PRIVATE "/wd4553") # result of expression not used: == vs =
-    target_compile_options(dol PRIVATE "/wd4113") # function pointer parameter list mismatch
-    # target_compile_options(dol PRIVATE "/Zi")
-    #    target_compile_options(dol PRIVATE "/Ob0")
-    target_compile_options(dol PRIVATE "/Od")
-    if(NOT USE_ASAN AND RUNTIME_SANITIZE)
-        target_compile_options(dol PRIVATE "/GS")
-        target_compile_options(dol PRIVATE "/RTC1")  # incompatible with asan
-    endif()
-else ()
-    # target_compile_options(dol PRIVATE "-fvisibility=hidden")
-    # target_link_options(dol PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/dol.map")
+    # Merged by WINDOWS_EXPORT_ALL_SYMBOLS ON to export Aurora/Dolphin SDK functions from dol.dll
+    target_sources(dol PRIVATE ${CMAKE_SOURCE_DIR}/dol.def)
+    target_compile_options(dol PRIVATE ${PARTYBOARD_MSVC_WARN_FLAGS})
+    if (NOT USE_ASAN AND RUNTIME_SANITIZE)
+        target_compile_options(dol PRIVATE "/GS" "/RTC1")
+    endif ()
 endif ()
 
-if(ANDROID)
+if (ANDROID)
     add_library(partyboard SHARED src/port/entry.cpp)
     set_target_properties(partyboard PROPERTIES OUTPUT_NAME main)
 else ()
@@ -194,67 +234,151 @@ aurora_copy_runtime_dlls(partyboard dol)
 
 list(APPEND BINARY_TARGETS partyboard dol)
 
-set(REL_TARGETS "")
-foreach (rel_file ${REL_FILES})
-    get_filename_component(rel_dir ${rel_file} DIRECTORY)
-    get_filename_component(rel_target ${rel_dir} NAME)
-    list(APPEND REL_TARGETS ${rel_target})
-endforeach ()
-list(REMOVE_DUPLICATES REL_TARGETS)
-
-# Add RELs
-foreach (dir ${REL_TARGETS})
-    if (IS_DIRECTORY ${CMAKE_SOURCE_DIR}/src/REL/${dir})
-        set(REL_SOURCE_FILES ${REL_FILES})
-        list(FILTER REL_SOURCE_FILES INCLUDE REGEX "^src/REL/${dir}/.*\\.c$")
-
-        if (REL_SOURCE_FILES)
-            add_library(${dir} SHARED ${REL_SOURCE_FILES})
-            list(APPEND BINARY_TARGETS ${dir})
-            if (USE_ASAN)
-                set_source_files_properties(${REL_SOURCE_FILES} PROPERTIES COMPILE_OPTIONS "-fsanitize=address")
-                target_compile_definitions(${dir} PRIVATE USE_ASAN)
-            endif()
-            if (dir MATCHES "^w..Dll")
-                target_sources(${dir} PRIVATE src/REL/board_executor.c)
-            endif()
-            target_compile_definitions(${dir} PRIVATE TARGET_PC OPTIMIZED_TEXTURE_LOADING BYTESWAPPING NON_MATCHING VERSION=${VERSION})
-            target_include_directories(${dir} PRIVATE include extern extern/aurora/include extern/aurora/include/dolphin)
-            if (MSVC)
-                set_target_properties(${dir} PROPERTIES LINK_FLAGS "/EXPORT:ObjectSetup")
-                # target_compile_options(${dir} PRIVATE "/WX")
-                target_compile_options(${dir} PRIVATE "/wd4244") # implicit narrowing conversion
-                target_compile_options(${dir} PRIVATE "/wd4101") # unreferenced local variable
-                target_compile_options(${dir} PRIVATE "/wd4102") # unreferenced label
-                target_compile_options(${dir} PRIVATE "/wd4305") # truncation
-                target_compile_options(${dir} PRIVATE "/wd4018") # signed/unsigned mismatch
-                target_compile_options(${dir} PRIVATE "/wd4996") # unsafe sprintf, etc
-                target_compile_options(${dir} PRIVATE "/wd4146") # unary minus operator applied to unsigned type, result still unsigned
-                target_compile_options(${dir} PRIVATE "/wd4552") # result of expression not used
-                target_compile_options(${dir} PRIVATE "/wd4553") # result of expression not used: == vs =
-                target_compile_options(${dir} PRIVATE "/wd4113") # function pointer parameter list mismatch
-                target_compile_options(${dir} PRIVATE "/wd4068") # unknown pragma
-                # target_compile_options(${dir} PRIVATE "/Zi")
-                #                target_compile_options(${dir} PRIVATE "/Ob0")
-                target_compile_options(${dir} PRIVATE "/Od")
-                if(NOT USE_ASAN AND RUNTIME_SANITIZE)
-                    target_compile_options(${dir} PRIVATE "/GS")
-                    target_compile_options(${dir} PRIVATE "/RTC1")  # incompatible with asan
-                endif()
-            elseif (NOT WIN32)
-                # target_compile_options(${dir} PRIVATE "-fvisibility=hidden")
-                if (APPLE)
-                    target_link_options(${dir} PRIVATE "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/rel_symbols.txt")
-                else()
-                    target_link_options(${dir} PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/rel.map")
-                endif()
-                set_target_properties(${dir} PROPERTIES PREFIX "")
-            endif ()
-            target_link_libraries(${dir} PRIVATE dol musyx aurora::mtx aurora::gx)
-            add_dependencies(partyboard ${dir})
-        endif ()
+# Build shared static PIC helper libraries once per era
+function(partyboard_add_era_lib lib_name folder_inc)
+    cmake_parse_arguments(ERA "" "" "SOURCES;EXTRA_DEFS" ${ARGN})
+    add_library(${lib_name} STATIC ${ERA_SOURCES})
+    set_target_properties(${lib_name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_definitions(${lib_name} PRIVATE
+        TARGET_PC
+        NON_MATCHING
+        OPTIMIZED_TEXTURE_LOADING
+        BYTESWAPPING
+        VERSION=${VERSION}
+        MUSY_VERSION_MAJOR=1
+        MUSY_VERSION_MINOR=5
+        MUSY_VERSION_PATCH=4
+        ${ERA_EXTRA_DEFS}
+    )
+    target_include_directories(${lib_name} PRIVATE
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/${folder_inc}
+        include
+        extern
+        extern/aurora/include
+        extern/aurora/include/dolphin
+        ${CMAKE_BINARY_DIR}
+    )
+    target_link_libraries(${lib_name} PRIVATE musyx aurora::mtx aurora::gx)
+    if (MSVC)
+        target_compile_options(${lib_name} PRIVATE ${PARTYBOARD_MSVC_WARN_FLAGS})
     endif ()
-endforeach ()
+    foreach (_src IN LISTS ERA_SOURCES)
+        if (_src MATCHES "^src/REL/mp6/lib/m6_.*\\.c$")
+            if (MSVC)
+                set_property(SOURCE ${_src} APPEND PROPERTY COMPILE_OPTIONS "/O1")
+            else ()
+                set_property(SOURCE ${_src} APPEND PROPERTY COMPILE_OPTIONS "-O1" "-g0")
+            endif ()
+        endif ()
+    endforeach ()
+endfunction()
+
+partyboard_add_era_lib(n64lib src/REL/n64lib SOURCES ${N64LIB_FILES} EXTRA_DEFS N64_HAS_MP12MOT_DIRS)
+partyboard_add_era_lib(mp3lib src/REL/mp3/lib SOURCES ${MP3LIB_FILES})
+partyboard_add_era_lib(mp5lib src/REL/mp5/lib SOURCES ${MP5LIB_FILES})
+partyboard_add_era_lib(mp6lib src/REL/mp6/lib SOURCES ${MP6LIB_FILES})
+partyboard_add_era_lib(mp7lib src/REL/mp7/lib SOURCES ${MP7LIB_FILES})
+partyboard_add_era_lib(mp10lib src/REL/mp10/lib SOURCES ${MP10LIB_FILES})
+
+# Helper to register each of the 544 REL shared modules
+function(partyboard_add_rel target_name)
+    cmake_parse_arguments(REL "" "FOLDER;ERA_LIB" "SOURCES;EXTRA_DEFS;EXTRA_INCS" ${ARGN})
+
+    set(_has_epilog FALSE)
+    foreach (_src IN LISTS REL_SOURCES)
+        if (_src MATCHES "^src/REL/mp[567]/.+_bowser\\.c$")
+            set_property(SOURCE ${_src} PROPERTY LANGUAGE CXX)
+            if (MSVC)
+                set_property(SOURCE ${_src} APPEND PROPERTY COMPILE_OPTIONS "/EHsc")
+            else ()
+                set_property(SOURCE ${_src} APPEND PROPERTY COMPILE_OPTIONS "-Wno-write-strings")
+            endif ()
+            if (_src MATCHES "^src/REL/mp6/.+_bowser\\.c$")
+                set_property(SOURCE ${_src} APPEND PROPERTY COMPILE_DEFINITIONS "MP6_BOWSER_PORT")
+            endif ()
+        endif ()
+        if (_src MATCHES "_recomp\\.c$")
+            if (MSVC)
+                set_property(SOURCE ${_src} APPEND PROPERTY COMPILE_OPTIONS "/O1")
+            else ()
+                set_property(SOURCE ${_src} APPEND PROPERTY COMPILE_OPTIONS "-O1" "-g0")
+            endif ()
+        endif ()
+        if (_src MATCHES "_(prize|result)\\.c$")
+            set(_has_epilog TRUE)
+        endif ()
+    endforeach ()
+
+    add_library(${target_name} SHARED ${REL_SOURCES})
+    if (USE_ASAN)
+        set_source_files_properties(${REL_SOURCES} PROPERTIES COMPILE_OPTIONS "-fsanitize=address")
+        target_compile_definitions(${target_name} PRIVATE USE_ASAN)
+    endif ()
+
+    target_compile_definitions(${target_name} PRIVATE
+        TARGET_PC
+        OPTIMIZED_TEXTURE_LOADING
+        BYTESWAPPING
+        NON_MATCHING
+        VERSION=${VERSION}
+        MUSY_VERSION_MAJOR=1
+        MUSY_VERSION_MINOR=5
+        MUSY_VERSION_PATCH=4
+        ${REL_EXTRA_DEFS}
+    )
+
+    set(_extra_inc_dirs "")
+    foreach (_inc IN LISTS REL_EXTRA_INCS)
+        list(APPEND _extra_inc_dirs "${CMAKE_SOURCE_DIR}/${_inc}")
+    endforeach ()
+
+    target_include_directories(${target_name} PRIVATE
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/${REL_FOLDER}
+        ${_extra_inc_dirs}
+        include
+        extern
+        extern/aurora/include
+        extern/aurora/include/dolphin
+        ${CMAKE_BINARY_DIR}
+    )
+
+    if (MSVC)
+        set_target_properties(${target_name} PROPERTIES LINK_FLAGS "/EXPORT:ObjectSetup")
+        target_compile_options(${target_name} PRIVATE ${PARTYBOARD_MSVC_WARN_FLAGS})
+        if (NOT USE_ASAN AND RUNTIME_SANITIZE)
+            target_compile_options(${target_name} PRIVATE "/GS" "/RTC1")
+        endif ()
+    elseif (NOT WIN32)
+        if (APPLE)
+            target_link_options(${target_name} PRIVATE "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/rel_symbols.txt")
+            if (_has_epilog)
+                target_link_options(${target_name} PRIVATE "LINKER:-exported_symbol,_ModuleEpilog")
+            endif ()
+        else ()
+            target_link_options(${target_name} PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/rel.map")
+        endif ()
+        set_target_properties(${target_name} PROPERTIES PREFIX "")
+    endif ()
+
+    if (REL_ERA_LIB)
+        target_link_libraries(${target_name} PRIVATE ${REL_ERA_LIB} dol musyx aurora::mtx aurora::gx)
+    else ()
+        target_link_libraries(${target_name} PRIVATE dol musyx aurora::mtx aurora::gx)
+    endif ()
+
+    add_dependencies(partyboard ${target_name})
+
+    set(_bins ${BINARY_TARGETS})
+    list(APPEND _bins ${target_name})
+    set(BINARY_TARGETS "${_bins}" PARENT_SCOPE)
+endfunction()
+
+partyboard_register_all_rels()
+
+list(LENGTH BINARY_TARGETS _total_binary_targets)
+message(STATUS "Registered ${_total_binary_targets} binary targets (partyboard + dol + 544 RELs)")
 
 if (ANDROID)
     # SDLActivity loads SDL_main via dlsym on Android. Since aurora::main is a static
@@ -270,7 +394,7 @@ if (NOT APPLE)
             COMMENT "Copying resources"
     )
 endif ()
-#
+
 if (WIN32)
     set(PARTY_BOARD_WINDOWS_RESOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/platforms/windows)
     set(PARTY_BOARD_WINDOWS_ICON_PNG ${CMAKE_CURRENT_SOURCE_DIR}/res/icon.png)
@@ -293,7 +417,6 @@ if (WIN32)
     configure_file(${PARTY_BOARD_WINDOWS_RESOURCE_DIR}/partyboard.rc.in ${PARTY_BOARD_WINDOWS_RC} @ONLY)
 
     target_sources(partyboard PRIVATE ${PARTY_BOARD_WINDOWS_ICON_ICO} ${PARTY_BOARD_WINDOWS_RC})
-    #    set_target_properties(partyboard PROPERTIES WIN32_EXECUTABLE TRUE)
 
     if (MSVC)
         target_link_options(partyboard PRIVATE /MANIFEST:NO)
@@ -362,7 +485,6 @@ endfunction()
 function(get_target_prefix target result_var)
     set(${result_var} "" PARENT_SCOPE)
     if (APPLE)
-        # Have to recreate some bundle logic here, since CMake can't tell us
         get_target_property(is_bundle ${target} MACOSX_BUNDLE)
         if (is_bundle)
             get_target_output_name(${target} output_name)
@@ -387,8 +509,7 @@ if (NOT APPLE)
     install(DIRECTORY ${CMAKE_SOURCE_DIR}/res DESTINATION ${CMAKE_INSTALL_PREFIX})
 endif ()
 
-# TODO uncomment
-if (CMAKE_BUILD_TYPE STREQUAL Debug) #OR CMAKE_BUILD_TYPE STREQUAL RelWithDebInfo)
+if (CMAKE_BUILD_TYPE STREQUAL Debug)
     set(DEBUG_FILES_LIST "")
     foreach (target IN LISTS BINARY_TARGETS EXTRA_TARGETS)
         get_target_output_name(${target} output_name)
@@ -409,8 +530,6 @@ if (CMAKE_BUILD_TYPE STREQUAL Debug) #OR CMAKE_BUILD_TYPE STREQUAL RelWithDebInf
         endif ()
         list(APPEND DEBUG_FILES_LIST "${output_name}")
     endforeach ()
-    # This is a terrible hack to only run this on CI
-    # until I turn this into a script or something
     if(DEFINED ENV{GITHUB_ENV})
         if (WIN32)
             list(TRANSFORM DEBUG_FILES_LIST APPEND ".pdb")

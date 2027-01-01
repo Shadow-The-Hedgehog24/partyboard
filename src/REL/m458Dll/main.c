@@ -19,6 +19,7 @@
 
 #include "game/frand.h"
 #include "version.h"
+#include "game/bowser_mode.h"
 
 extern s32 rand8(void);
 
@@ -1382,7 +1383,35 @@ void fn_1_59DC(omObjData *object)
     object->func = fn_1_350C;
 }
 
-void fn_1_6314(omObjData *object)
+/* v17i Bowser Mode: on Bowser's Gnarly Party the Mega hero's match is
+ * against Bowser, and the game played him. Now Bowser's player does, on
+ * his own controller (BowserModeLendPort), when he has one. */
+static s32 M458BowserPort(void)
+{
+    s32 i, heroPort = -1;
+    s32 hero = 0, port;
+
+    if (!BowserModeIsActive()) {
+        return -1;
+    }
+    for (i = 0; i < 4; i++) {
+        if (GWPlayerCfg[i].group == 0) {
+            if (!GWPlayerCfg[i].iscom) {
+                heroPort = GWPlayerCfg[i].pad_idx;
+            }
+            hero = i;
+            break;
+        }
+    }
+    port = BowserModeLendPort(heroPort);
+    if (port >= 0 && port < 4) {
+        BowserModeEventSet(BOWSER_EVT_MEGA_SHOVE, hero); /* the app tells him to grab his controller */
+    }
+    i = port;
+    return (i >= 0 && i < 4) ? i : -1;
+}
+
+void fn_1_6314(OMOBJ *object)
 {
     s32 sp10;
     void *spC;
@@ -1407,7 +1436,7 @@ void fn_1_6314(omObjData *object)
     }
     if ((work->unk_00 == 1) && (lbl_1_bss_14 != 0)) {
         work->unk_08 = -1;
-        work->unk_0C = -1;
+        work->unk_0C = M458BowserPort();
         work->unk_04 = -1;
         work->unk_10 = 0;
     }
@@ -1539,6 +1568,7 @@ void fn_1_6D9C(omObjData *object)
         }
         MGSeqKillAll();
         HuAudAllStop();
+        BowserModePortReturn(); /* v17i: the lent port goes back */
         omOvlReturnEx(1, 1);
     }
 }

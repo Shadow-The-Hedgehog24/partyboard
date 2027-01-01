@@ -319,6 +319,9 @@ float fn_1_BF38(s16);
 // cursor.c
 void fn_1_BF88(s16, s16);
 void fn_1_C0C0(void);
+extern s32 m409CursorSplit; /* v17z44 Bowser Mode: crosshairs drawn over the smoke */
+s32 M409CursorOnTop(unkStruct8 *arg0);
+void M409CursorTopDraw(HU3DMODEL *model, Mtx matrix);
 void fn_1_C164(unkStruct8 *);
 void fn_1_CB98(HU3DMODEL *model, Mtx matrix);
 unkStruct8 *fn_1_CCB0(s16 idx);
@@ -369,5 +372,9 @@ void fn_1_F370(s16, float);
 void fn_1_F408(s16, s16, u8);
 void fn_1_F478(s16, s16, u8, u8);
 void fn_1_F4F0(s16, u8);
+
+/* Bowser Mode (player.c) */
+extern s32 m409Bowser;
+extern s32 m409Lives[4];
 
 #endif

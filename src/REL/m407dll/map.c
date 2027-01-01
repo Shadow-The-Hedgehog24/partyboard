@@ -94,7 +94,19 @@ void fn_1_162C(omObjData *arg0)
     arg0->model[12] = Hu3DModelCreateFile(lbl_1_data_198[1]);
 
     for (i = 0; i < 4; i++) {
-        Hu3DModelPosSetV(arg0->model[i + 2], &lbl_1_data_1CC[i]);
+        Hu3DModelPosSetV(arg0->mdlId[i + 2], &lbl_1_data_1CC[i]);
+        if (m407Bowser) {
+            Hu3DModelPosSet(arg0->mdlId[i + 2], M407LaneX(i), lbl_1_data_1CC[i].y, lbl_1_data_1CC[i].z);
+        }
+    }
+    if (m407Bowser) {
+        /* v17z35: stretch the arena sideways for Bowser's middle lane */
+        Hu3DModelScaleSet(arg0->mdlId[0], 1.35f, 1.0f, 1.0f);
+        Hu3DModelScaleSet(arg0->mdlId[1], 1.35f, 1.0f, 1.0f);
+        Hu3DModelScaleSet(arg0->mdlId[11], 1.35f, 1.0f, 1.0f);
+        for (i = 0; i < 5; i++) {
+            Hu3DModelScaleSet(arg0->mdlId[i + 6], 1.35f, 1.0f, 1.0f);
+        }
     }
 
     for (i = 0; i < 5; i++) {

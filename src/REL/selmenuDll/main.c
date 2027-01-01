@@ -21,7 +21,6 @@
 
 #ifdef __MWERKS__
 // MSM Definitions
-static s8 *msmSeGetIndexPtr(s16 datano);
 static void msmMusSetMasterVolume(s32 value);
 #else
 #include "game/msm.h"
@@ -157,7 +156,7 @@ void ObjectSetup(void)
     OSReport(funcId);
     objman = omInitObjMan(50, 8192);
     for (i = 0; i < 4; i++) {
-        if (GWPlayerCfg[i].character >= 8) {
+        if (GWPlayerCfg[i].character < 0 || GWPlayerCfg[i].character >= 8) {
             break;
         }
     }
@@ -455,20 +454,20 @@ static void SMGroupGen(s32 index)
             team_players[smPlayerCfg[i].group][team_cnt[smPlayerCfg[i].group]++] = i;
         }
         if (frandBool()) {
-            GWPlayerCfg[team_players[0][0]].group = 0;
-            GWPlayerCfg[team_players[0][1]].group = 1;
+            smPlayerCfg[team_players[0][0]].group = 0;
+            smPlayerCfg[team_players[0][1]].group = 1;
         }
         else {
-            GWPlayerCfg[team_players[0][0]].group = 1;
-            GWPlayerCfg[team_players[0][1]].group = 0;
+            smPlayerCfg[team_players[0][0]].group = 1;
+            smPlayerCfg[team_players[0][1]].group = 0;
         }
         if (frandBool()) {
-            GWPlayerCfg[team_players[1][0]].group = 2;
-            GWPlayerCfg[team_players[1][1]].group = 3;
+            smPlayerCfg[team_players[1][0]].group = 2;
+            smPlayerCfg[team_players[1][1]].group = 3;
         }
         else {
-            GWPlayerCfg[team_players[1][0]].group = 3;
-            GWPlayerCfg[team_players[1][1]].group = 2;
+            smPlayerCfg[team_players[1][0]].group = 3;
+            smPlayerCfg[team_players[1][1]].group = 2;
         }
     }
 }
@@ -513,11 +512,7 @@ static s16 SMChangeChar(s16 player, s16 offset)
         charSelProhibitF[smPlayerCfg[i].character] = 1;
     }
     if (!offset) {
-#ifdef NON_MATCHING
-        return player;
-#else
-        return;
-#endif
+        return 0;
     }
     character = smPlayerCfg[player].character;
     do {
@@ -636,10 +631,10 @@ static void SMCharUpdate(omObjData *object)
         port = smPlayerCfg[i].pad_idx;
         if (!playerDoneF[i]) {
             if (keyDStkAllDown[port] & SM_KEY_LEFT) {
-                smPlayerCfg[port].character = SMChangeChar(i, -1);
+                smPlayerCfg[i].character = SMChangeChar(i, -1);
             }
             if (keyDStkAllDown[port] & SM_KEY_RIGHT) {
-                smPlayerCfg[port].character = SMChangeChar(i, 1);
+                smPlayerCfg[i].character = SMChangeChar(i, 1);
             }
             if (btnDownAll[port] & PAD_BUTTON_A) {
                 playerDoneF[i] = 1;
@@ -925,12 +920,11 @@ static void SMSound3DDraw(void);
 
 static void SMSound3DInit(omObjData *object)
 {
-#ifdef __MWERKS__
-    // TODO PC
-    s8 *data = msmSeGetIndexPtr(emiCompDataNo);
-    emiCompVal = data[12];
-    object->func = SMSound3DUpdate;
-#endif
+    s8 *data = (s8 *)msmSeGetIndexPtr(emiCompDataNo);
+    if (data != NULL) {
+        emiCompVal = data[12];
+    }
+    object->objFunc = SMSound3DUpdate;
 }
 
 static void SMSound3DUpdate(omObjData *object)
@@ -988,7 +982,9 @@ static void SMSound3DUpdate(omObjData *object)
                     emiCompDataNo = 0;
                 }
                 data = (s8 *)msmSeGetIndexPtr(emiCompDataNo);
-                emiCompVal = data[12];
+                if (data != NULL) {
+                    emiCompVal = data[12];
+                }
                 break;
 
             case 6:
@@ -1000,7 +996,9 @@ static void SMSound3DUpdate(omObjData *object)
                     emiCompVal = -127;
                 }
                 data = (s8 *)msmSeGetIndexPtr(emiCompDataNo);
-                data[12] = emiCompVal;
+                if (data != NULL) {
+                    data[12] = emiCompVal;
+                }
                 break;
 
             case 7:

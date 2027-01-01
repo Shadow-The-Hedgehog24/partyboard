@@ -1,10 +1,25 @@
 #include "game/board/com_path.h"
 #include "game/board/space.h"
 #include "game/flag.h"
+#include "game/gamework_data.h"
 
 #include <string.h>
 
+/* v17z98 (Kyle: freeze during a dice roll on Grand Canal): the computer players' path search
+ * walks a stretch of the board until a fork or 30 real spaces and notes every space it passes,
+ * path points too, in children[32]. Grand Canal has many path points (54 of 125 spaces), so
+ * some stretches pass up to 41 spaces: the walk wrote past the array into the next node and
+ * the search could then run on forever. Room for 64 now, and the walk ends a stretch there. */
+#define PATH_CHILD_MAX 64
 #define NODE_INDEX(x) ((x) ? ((x) - pathNodeData) : -1)
+/* v17z214 (Kyle: the game froze as a computer player reached the shop on Neon Heights and Enchanted Inferno,
+ * music still playing): a branch whose first space already lies on another stretch gets a node with no spaces of
+ * its own and one link, back to its own first space (InitPathNode). The searches below then took that node again
+ * and again without the length ever growing, and the shop's "go in?" check (DecideComEnter) never returned.
+ * Mario Party 4's own boards never make such a branch; Mario Party 7's layouts do. A node's link back to itself is
+ * now passed over, each search takes at most PATH_SEARCH_MAX nodes, and the CheckPath walks stop at PATH_DEPTH_MAX. */
+#define PATH_SEARCH_MAX 256
+#define PATH_DEPTH_MAX 16
 
 typedef struct {
     /* 0x00 */ struct {
@@ -19,9 +34,9 @@ typedef struct {
     /* 0x02 */ s8 num_children;
     /* 0x03 */ s8 max_len;
     /* 0x04 */ s16 start;
-    /* 0x06 */ s16 children[32];
+    /* 0x06 */ s16 children[PATH_CHILD_MAX];
     /* 0x46 */ s16 links[BOARD_SPACE_LINKMAX+1];
-} PathNode; // Size 0x50
+} PathNode; // Size 0x50 in the original (children[32])
 
 static PathNode *SearchPathNodeSpace(s16 arg0);
 static s16 InitPathNode(PathNode *arg0);
@@ -32,6 +47,7 @@ static BOOL CheckPathSpace(BoardSpace *arg0);
 static s16 FindValidLink(BoardSpace *arg0);
 static BOOL CheckEndSpace(BoardSpace *arg0, PathNode *arg1);
 static BOOL CheckPath(PathNode *arg0);
+static s32 checkPathDepth;
 static BOOL CheckPathFlag(PathNode *arg0, u32 arg1);
 
 static PathNode pathNodeData[16];
@@ -73,6 +89,10 @@ static s16 InitPathNode(PathNode *node) {
     do {
         space = space_link;
         space_ptr = BoardSpaceGet(0, space);
+        if (!space_ptr) {
+            num_links = 0;
+            break;
+        }
         node->children[node->num_children] = space;
         child = FindChildNode(space, node);
         if (child) {
@@ -103,8 +123,14 @@ static s16 InitPathNode(PathNode *node) {
             }
         }
         node->num_children++;
+        if (node->num_children >= PATH_CHILD_MAX - 1) {
+            num_links = 0;
+            done = 1;
+        }
     } while (done == 0);
-    AddValidLinks(space_ptr, node);
+    if (space_ptr) {
+        AddValidLinks(space_ptr, node);
+    }
     node->num_links = num_links;
     return node->max_len - path_len;
 }
@@ -167,6 +193,9 @@ static void AddValidLinks(BoardSpace *space, PathNode *node) {
 }
 
 static BOOL CheckPathSpace(BoardSpace *space) {
+    if (!space) {
+        return FALSE;
+    }
     if ((space->flag & 0x02000000) || (space->flag & 0x04000000)) {
         return FALSE;
     } else {
@@ -313,6 +342,7 @@ s16 BoardComPathShortcutLenGet(s16 space, u32 type, s32 block_pipe) {
     s16 len;
     s16 i;
     s32 search_child;
+    s32 guard;
 
     if (_CheckFlag(FLAG_ID_MAKE(1, 11))) {
         return 0;
@@ -324,14 +354,24 @@ s16 BoardComPathShortcutLenGet(s16 space, u32 type, s32 block_pipe) {
     numCandidates = 0;
     node = SearchPathNodeSpace(space);
     node_start_idx = NODE_INDEX(node);
+    if (node_start_idx < 0 || node_start_idx >= 16) {
+        return 0;
+    }
     PushCandidate(node);
     len = 0;
     num_nodes = 0;
     startPathSpaceSearch[node_start_idx] = len;
     search_child = 0;
+    guard = 0;
     while (1) {
         node = PopCandidate();
         node_idx = NODE_INDEX(node);
+        if (node_idx != -1 && ++guard > PATH_SEARCH_MAX) {
+            if (num_nodes != 0) {
+                break;
+            }
+            return 0;
+        }
         if (node_idx == -1) {
             if (num_nodes != 0) {
                 break;
@@ -361,6 +401,9 @@ s16 BoardComPathShortcutLenGet(s16 space, u32 type, s32 block_pipe) {
             if (search_child == 0) {
                 for (i = 0; i < node->num_links; i++) {
                     node_link = SearchPathNodeSpace(node->links[i]);
+                    if (node_link == node) {
+                        continue;
+                    }
                     node_idx_link = NODE_INDEX(node_link);
                     if (node_idx_link != -1 && node_idx_link >= 0 && node_idx_link < 16) {
                         startPathSpaceSearch[node_idx_link] = len;
@@ -382,14 +425,107 @@ done:
     return len;
 }
 
+/* v17z287 (Kyle: computer players avoid some paths on the Mario Party 7 boards): the search below only asks
+ * "does some stretch behind this link reach the Star within 30 spaces?" and takes the first link that says yes,
+ * however long the way. Mario Party 4's boards are small loops where that is close enough; on the ported boards
+ * (long one-way lanes, many path points, forks that rejoin) it sent the computer the long way round at about a
+ * third of the forks it could see the Star from, and saw nothing at all past the 30 spaces. On a ported board the
+ * computer now takes the link with the shortest walk to the Star over the whole board, counting dice spaces
+ * (path points, type 0 and 10, only break ties). Links into entries, hosts and pipes are left out as before. */
+#define PORT_COST_INF 0x7FFFFFFF
+#define PORT_COST_STEP 1024
+#define PORT_SPACE_MAX 256
+static s32 portCost[PORT_SPACE_MAX + 1];
+
+static s32 PortStepCost(BoardSpace *space) {
+    return (space->type == 0 || space->type == 10) ? 1 : PORT_COST_STEP;
+}
+
+static s16 PortPathBestGet(s16 start) {
+    BoardSpace *space;
+    BoardSpace *link;
+    s32 count;
+    s32 changed;
+    s32 pass;
+    s32 cost;
+    s32 best_cost;
+    s16 best;
+    s32 i;
+    s32 j;
+
+    count = BoardSpaceCountGet(0);
+    if (count > PORT_SPACE_MAX) {
+        count = PORT_SPACE_MAX;
+    }
+    space = BoardSpaceGet(0, start);
+    if (space == NULL || space->type == 8) {
+        return -1;
+    }
+    for (i = 1; i <= count; i++) {
+        space = BoardSpaceGet(0, i);
+        portCost[i] = (space != NULL && space->type == 8) ? 0 : PORT_COST_INF;
+    }
+    /* cost[u] = the cheapest walk from u to the Star: relax every link until nothing changes */
+    for (pass = 0; pass < count; pass++) {
+        changed = 0;
+        for (i = 1; i <= count; i++) {
+            space = BoardSpaceGet(0, i);
+            if (space == NULL) {
+                continue;
+            }
+            for (j = 0; j < space->link_cnt && j < BOARD_SPACE_LINKMAX; j++) {
+                if (space->link[j] <= 0 || space->link[j] > count || space->link[j] == i) {
+                    continue;
+                }
+                link = BoardSpaceGet(0, space->link[j]);
+                if (link == NULL || !CheckPathSpace(link) || portCost[space->link[j]] == PORT_COST_INF) {
+                    continue;
+                }
+                cost = portCost[space->link[j]] + PortStepCost(link);
+                if (cost < portCost[i]) {
+                    portCost[i] = cost;
+                    changed = 1;
+                }
+            }
+        }
+        if (!changed) {
+            break;
+        }
+    }
+    space = BoardSpaceGet(0, start);
+    if (space == NULL) {
+        return -1;
+    }
+    best = -1;
+    best_cost = PORT_COST_INF;
+    for (j = 0; j < space->link_cnt && j < BOARD_SPACE_LINKMAX; j++) {
+        if (space->link[j] <= 0 || space->link[j] > count || space->link[j] == start) {
+            continue;
+        }
+        link = BoardSpaceGet(0, space->link[j]);
+        if (link == NULL || !CheckPathSpace(link) || portCost[space->link[j]] == PORT_COST_INF) {
+            continue;
+        }
+        cost = portCost[space->link[j]] + PortStepCost(link);
+        if (cost < best_cost) {
+            best_cost = cost;
+            best = space->link[j];
+        }
+    }
+    return best;
+}
+
 s16 BoardComPathBestGet(s16 space) {
     PathNode *link_node;
     PathNode *node;
     s32 i;
 
+    if (GWBoardCustomIsPort()) {
+        return PortPathBestGet(space);
+    }
     PopulateCandidates(space, 30);
     node = SearchPathNodeSpace(space);
-    if (node->star != 0) {
+    if (!node || node->star != 0) {
         return -1;
     }
     if (node->num_links <= 1) {
@@ -414,6 +550,7 @@ s16 BoardComPathLenGet(s16 space, s16 space_other) {
     s16 i;
     s32 search_child;
     PathNode *link_node;
+    s32 guard;
 
     PopulateCandidates(space, 30);
     memset(startPathSpace, 0, sizeof(startPathSpace));
@@ -421,14 +558,21 @@ s16 BoardComPathLenGet(s16 space, s16 space_other) {
     numCandidates = 0;
     node = SearchPathNodeSpace(space);
     node_start_idx = NODE_INDEX(node);
+    if (node_start_idx < 0 || node_start_idx >= 16) {
+        return 0;
+    }
     PushCandidate(node);
     len = 0;
     sp16 = 0;
     startPathSpace[node_start_idx] = len;
     search_child = 0;
+    guard = 0;
     while (1) {
         node = PopCandidate();
         node_idx = NODE_INDEX(node);
+        if (node_idx != -1 && ++guard > PATH_SEARCH_MAX) {
+            return 0;
+        }
         if (node_idx == -1) {
             if (sp16 != 0) {
                 break;
@@ -451,6 +595,9 @@ s16 BoardComPathLenGet(s16 space, s16 space_other) {
             if (search_child == 0) {
                 for (i = 0; i < node->num_links; i++) {
                     link_node = SearchPathNodeSpace(node->links[i]);
+                    if (link_node == node) {
+                        continue;
+                    }
                     link_node_idx = NODE_INDEX(link_node);
                     if (link_node_idx != -1 && link_node_idx >= 0 && link_node_idx < 16) {
                         startPathSpace[link_node_idx] = len;
@@ -469,20 +616,25 @@ done:
 static BOOL CheckPath(PathNode *node) {
     s32 i;
     PathNode *link;
+    BOOL found;
 
     if (node->star != 0) {
         return TRUE;
     }
-    if (node->num_links <= 1) {
+    if (node->num_links <= 1 || checkPathDepth >= PATH_DEPTH_MAX) {
         return FALSE;
     }
+    found = FALSE;
+    checkPathDepth++;
     for (i = 0; i < node->num_links; i++) {
         link = SearchPathNodeSpace(node->links[i]);
-        if (link && CheckPath(link)) {
-            return TRUE;
+        if (link && link != node && CheckPath(link)) {
+            found = TRUE;
+            break;
         }
     }
-    return FALSE;
+    checkPathDepth--;
+    return found;
 }
 
 s16 BoardComPathBestGetFlag(s16 space, u32 flag, s16 len) {
@@ -492,6 +644,9 @@ s16 BoardComPathBestGetFlag(s16 space, u32 flag, s16 len) {
 
     PopulateCandidates(space, len);
     node = SearchPathNodeSpace(space);
+    if (!node) {
+        return -1;
+    }
     if (flag & 0x180000) {
         if (node->star != 0) {
             return -1;
@@ -520,6 +675,7 @@ s16 BoardComPathBestGetFlag(s16 space, u32 flag, s16 len) {
 static BOOL CheckPathFlag(PathNode *node, u32 flag) {
     s32 i;
     PathNode *link_node;
+    BOOL found;
 
     if (flag & 0x180000) {
         if (node->star != 0) {
@@ -534,14 +690,18 @@ static BOOL CheckPathFlag(PathNode *node, u32 flag) {
             return TRUE;
         }
     }
-    if (node->num_links <= 1) {
+    if (node->num_links <= 1 || checkPathDepth >= PATH_DEPTH_MAX) {
         return FALSE;
     }
+    found = FALSE;
+    checkPathDepth++;
     for (i = 0; i < node->num_links; i++) {
         link_node = SearchPathNodeSpace(node->links[i]);
-        if (link_node && CheckPathFlag(link_node, flag)) {
-            return TRUE;
+        if (link_node && link_node != node && CheckPathFlag(link_node, flag)) {
+            found = TRUE;
+            break;
         }
     }
-    return FALSE;
+    checkPathDepth--;
+    return found;
 }

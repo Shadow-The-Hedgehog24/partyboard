@@ -901,6 +901,7 @@ s32 fn_1_97D0(s32 arg0, s32 arg1)
     s32 var_r18;
 
     var_r30 = 0;
+    var_r28 = 0;
     var_r27 = 0;
     var_r26 = 0;
     var_r29 = arg0;

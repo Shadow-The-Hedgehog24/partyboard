@@ -59,4 +59,8 @@ void fn_1_B15C(Process *process);
 void fn_1_B1BC(void);
 void fn_1_B39C(void);
 
+extern s32 m421Bowser;
+extern s32 m421Popped;
+extern s32 m421BowserReady; /* v17z92: Bowser stands on his end spot */
+
 #endif

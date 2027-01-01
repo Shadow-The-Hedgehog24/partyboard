@@ -10,6 +10,7 @@
 typedef uintptr_t AMEM_PTR;
 
 void HuARInit(void);
+void HuARReport(const char *tag); /* v17z411 */
 AMEM_PTR HuARMalloc(u32 size);
 void HuARFree(AMEM_PTR amemptr);
 void HuAMemDump(void);

@@ -1,4 +1,5 @@
 #include "REL/m447dll.h"
+#include "game/bowser_mode.h"
 #include "REL/executor.h"
 #include "game/esprite.h"
 #include "game/frand.h"
@@ -539,15 +540,15 @@ void fn_1_1068(UnkM447Struct_00* arg0) {
 
 void fn_1_1394(UnkM447Struct_00* arg0, s16 arg1, s32 arg2) {
     HuWinComKeyReset();
-    if (arg0->unk18 == 2) {
+    if (arg0->unk18 == 2 || BowserModeDuelAuto()) { /* v17z39 */
         HuWinComKeyWait(0x100, 0x100, 0x100, 0x100, arg2);
     }
-    winData[arg1].active_pad = 1;
+    winData[arg1].active_pad = BowserModeDuelPadMask(1); /* Bowser Mode: the caught hero, or Bowser */
     HuWinMesWait(arg1);
 }
 
 s32 fn_1_141C(UnkM447Struct_00* arg0, s16 arg1, s32 arg2, s32 arg3, s32 arg4) {
-    if (arg0->unk18 == 2) {
+    if (arg0->unk18 == 2 || BowserModeDuelAuto()) { /* v17z39 */
         HuPrcSleep(arg4);
         return arg3;
     }

@@ -1,3 +1,4 @@
+#include "game/board/item2.h" /* BoardItemFull: MP2 items hold one, MP1 none */
 #include "REL/w02Dll.h"
 #ifndef __MWERKS__
 #include "game/audio.h"
@@ -82,7 +83,7 @@ extern void BoardComKeySetRight();
 extern void CharModelDataClose(s16);
 
 // function is probably global. only inlined in rels?
-inline s32 get_current_board(void)
+static inline s32 get_current_board(void)
 {
     return GWSystem.board;
 }
@@ -338,7 +339,7 @@ void fn_1_C50(void)
     s32 i, j;
 
     currPlayer = GWSystem.player_curr;
-    if (BoardPlayerItemCount((s32)currPlayer) == 3) {
+    if (BoardItemFull((s32)currPlayer)) {
         BoardWinCreate(2, MAKE_MESSID(19, 26), 4);
         BoardWinWait();
         BoardWinKill();

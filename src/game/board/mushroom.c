@@ -1,3 +1,10 @@
+#include "game/board/era_rules.h"
+#include "game/board/itemdx.h"
+#include "game/board/orb.h"
+#include "game/board/item5.h"
+#include "game/board/item3.h"
+#include "game/board/item2.h"
+#include "game/board/orbmp7.h"
 #include "game/process.h"
 #include "game/gamework_data.h"
 #include "game/board/item.h"
@@ -30,11 +37,32 @@ static const float boxOfs[2] = {-150.0f, 150.0f};
 static omObjData *boxObj[2] = {NULL, NULL};
 static s16 itemMdl = -1;
 static s8 itemResult;
+static s32 orbItemGot = -1; /* MP7 items: the orb this Mushroom Space hands over, else -1 */
 static u8 pickerChoice;
 static omObjData* itemGiveObj;
 static Process* mushroomProc;
 
+extern s32 Mp7DkSpace(s32 player); /* MP7 port (board/battle.c): DK Space under MP7 rules */
+
 void BoardMushroomExec(s32 arg0) {
+    if (BoardEraMushroomCheck(arg0)) {
+        GWPlayer[arg0].color = 3;
+        return;
+    }
+    if (GWRulesGet() == 5 && !Item5On()) {
+        BoardEraMp5FreeItemGive(arg0);
+        GWPlayer[arg0].color = 3;
+        return;
+    }
+    if (Item1SpaceOn()) {
+        Item1MushroomExec(arg0); /* MP1's Mushroom / Poisonous Mushroom block (Special Dice setting, default ON for MP1) */
+        GWPlayer[arg0].color = 3;
+        return;
+    }
+    if (Mp7DkSpace(arg0)) {
+        GWPlayer[arg0].color = 3;
+        return;
+    }
     omVibrate(arg0, 0xC, 6, 6);
     mushroomProc = HuPrcChildCreate(MushroomMain, 0x2003U, 0x3800U, 0, boardMainProc);
     HuPrcDestructorSet2(mushroomProc, KillMushroom);
@@ -104,7 +132,7 @@ static void MushroomMain(void) {
         BoardWinCreate(0, MAKE_MESSID(5, 3), -1);
         BoardWinWait();
         BoardWinKill();
-    } else if (BoardPlayerItemCount(curPlayer) == 3) {
+    } else if (BoardItemFull(curPlayer)) { /* MP2 items: one item at a time (item2.c) */
         BoardWinCreate(0, MAKE_MESSID(5, 0), -1);
         BoardWinWait();
         BoardWinKill();
@@ -162,7 +190,11 @@ static void MushroomMain(void) {
             
             WaitItemGive();
             
-            if (itemResult != 0) {
+            if (orbItemGot >= 0 && ItemDxOn()) {
+                var_r27 = ItemDxSpaceGotMes(ITEMDX_OF_ITEM(orbItemGot)); /* Deluxe #260 */
+            } else if (orbItemGot >= 0) {
+                var_r27 = OrbGotMesGet(orbItemGot);
+            } else if (itemResult != 0) {
                 var_r27 = MAKE_MESSID(5, 1);
             } else {
                 var_r27 = MAKE_MESSID(5, 2);
@@ -394,7 +426,19 @@ static void InitBox(s32 arg0) {
         itemResult = (boardTutorialData[0] ^ 1);
         var_r29 = 0;
     }
-    itemMdl = BoardModelCreate(sp8[itemResult], NULL, 0);
+    orbItemGot = OrbItemConvert(itemResult); /* item 0 Mushroom, 1 Super Mushroom (sp8 in the give step) */
+    if (ItemDxOn()) {
+        /* Mario Party 4 Deluxe (#259): any item by Deluxe's weights, its own model */
+        orbItemGot = ITEMDX_ITEM(ItemDxSpaceItemGet(arg0));
+        itemMdl = BoardModelCreate(BoardItemModelGet(orbItemGot), NULL, 0);
+    } else if (ORB_ITEM_IS_ORB(orbItemGot)) {
+        itemMdl = Orb7MdlCreate(ORB_OF_ITEM(orbItemGot)); /* MP7 items: show and name the orb handed over */
+    } else if (ITEM3_ITEM_IS(orbItemGot)) {
+        itemMdl = BoardModelCreate(sp8[itemResult], NULL, 0); /* MP3 items: a Mushroom, named as MP3's (item3.c) */
+    } else {
+        orbItemGot = -1;
+        itemMdl = BoardModelCreate(sp8[itemResult], NULL, 0);
+    }
     BoardModelVisibilitySet(itemMdl, 0);
     temp_r31 = OM_GET_WORK_PTR(boxObj[var_r29], boxObjWork);
     BoardModelScaleSet(temp_r31->unk_02, 1.5f, 1.5f, 1.5f);
@@ -507,7 +551,7 @@ static void DoItemGive(omObjData* arg0) {
         if (sp10.y > sp28.y) {
             BoardModelVisibilitySet(itemMdl, 0);
             HuAudFXPlay(0x30D);
-            BoardPlayerItemAdd(temp_r31->unk00_field1, sp8[itemResult]);
+            BoardPlayerItemAdd(temp_r31->unk00_field1, (orbItemGot >= 0) ? orbItemGot : sp8[itemResult]);
             temp_r31->unk00_field2 = 1;
         }
         /* fallthrough */
@@ -541,7 +585,11 @@ static void StartItemGive(s32 arg0) {
 
 static void KillItemMdl(void) {
     if (itemMdl != -1) {
-        BoardModelKill(itemMdl);
+        if (orbItemGot >= 0 && ORB_ITEM_IS_ORB(orbItemGot)) {
+            Orb7MdlKill(itemMdl); /* lets go of the shared orb border model too */
+        } else {
+            BoardModelKill(itemMdl);
+        }
         itemMdl = -1;
     }
 }

@@ -34,13 +34,13 @@ u16 empstrline;
 u16 strlinecnt;
 BOOL saftyFrameF;
 
-static void WireDraw(void);
+static void
+WireDraw(void);
 
-static GXColor ATTRIBUTE_ALIGN(32) fcoltbl[16] = { { 0, 0, 0, 255 }, { 0, 0, 128, 255 }, { 128, 0, 0, 255 }, { 128, 0, 128, 255 }, { 0, 128, 0, 255 },
-    { 0, 128, 128, 255 }, { 128, 128, 0, 255 }, { 128, 128, 128, 255 }, { 128, 128, 128, 128 }, { 0, 0, 255, 255 }, { 255, 0, 0, 255 },
-    { 255, 0, 255, 255 }, { 0, 255, 0, 255 }, { 0, 255, 255, 255 }, { 255, 255, 0, 255 }, { 255, 255, 255, 255 } };
+static ATTRIBUTE_ALIGN(32) GXColor fcoltbl[16] = { { 0, 0, 0, 255 }, { 0, 0, 128, 255 }, { 128, 0, 0, 255 }, { 128, 0, 128, 255 }, { 0, 128, 0, 255 }, { 0, 128, 128, 255 }, { 128, 128, 0, 255 }, { 128, 128, 128, 255 }, { 128, 128, 128, 128 }, { 0, 0, 255, 255 }, { 255, 0, 0, 255 }, { 255, 0, 255, 255 }, { 0, 255, 0, 255 }, { 0, 255, 255, 255 }, { 255, 255, 0, 255 }, { 255, 255, 255, 255 } };
 
-void pfInit(void)
+void
+pfInit(void)
 {
     int i;
     fontcolor = 15;
@@ -52,7 +52,8 @@ void pfInit(void)
     pfClsScr();
 }
 
-void pfClsScr(void)
+void
+pfClsScr(void)
 {
     int i;
     empstrline = 0;
@@ -66,11 +67,12 @@ void pfClsScr(void)
     }
 }
 
-s16 print8(s16 x, s16 y, float scale, char *str, ...)
+s16
+print8(s16 x, s16 y, float scale, char* str, ...)
 {
-    struct strline_data *strline_curr;
-    char *src = pfStrBuf;
-    char *dst;
+    struct strline_data* strline_curr;
+    char* src = pfStrBuf;
+    char* dst;
     s16 ret;
     va_list list;
     strline_curr = &strline[empstrline];
@@ -88,7 +90,7 @@ s16 print8(s16 x, s16 y, float scale, char *str, ...)
     strline_curr->y = y;
     strline_curr->scale = scale;
     dst = strline_curr->str;
-    while (*src) {
+    while (*src && (dst - strline_curr->str) < (s32)sizeof(strline_curr->str) - 1) {
         *dst++ = *src++;
     }
     *dst = 0;
@@ -96,11 +98,12 @@ s16 print8(s16 x, s16 y, float scale, char *str, ...)
     return ret;
 }
 
-s16 printWin(s16 x, s16 y, s16 w, s16 h, GXColor *color)
+s16
+printWin(s16 x, s16 y, s16 w, s16 h, GXColor* color)
 {
-    struct strline_data *strline_curr;
+    struct strline_data* strline_curr;
     s16 ret;
-    char *src = pfStrBuf;
+    char* src = pfStrBuf;
     strline_curr = &strline[empstrline];
     if (strlinecnt >= 256) {
         return -1;
@@ -120,7 +123,8 @@ s16 printWin(s16 x, s16 y, s16 w, s16 h, GXColor *color)
     return ret;
 }
 
-void pfDrawFonts(void)
+void
+pfDrawFonts(void)
 {
 #ifdef OPTIMIZED_TEXTURE_LOADING
     static bool tex_initialized = FALSE;
@@ -219,7 +223,7 @@ void pfDrawFonts(void)
                 float char_w;
                 float char_h;
                 float texcoord_x, texcoord_y;
-                char *str;
+                char* str;
                 u16 color;
                 s16 shadow_color;
                 float scale;
@@ -315,7 +319,8 @@ void pfDrawFonts(void)
 #define SAFETY_W 16
 #define SAFETY_H 40
 
-static void WireDraw(void)
+static void
+WireDraw(void)
 {
     Mtx44 proj;
     Mtx modelview;

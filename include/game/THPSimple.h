@@ -1,5 +1,6 @@
 #ifndef _GAME_THPSIMPLE_H
 #define _GAME_THPSIMPLE_H
+#include "version.h"
 
 #include "dolphin.h"
 #include "dolphin/thp/THPFile.h"
@@ -79,6 +80,6 @@ s32 THPSimpleGetVideoInfo(UnkThpStruct04 *arg0);
 s32 THPSimpleGetTotalFrame(void);
 s32 THPSimpleSetVolume(s32 left, s32 right);
 
-extern UnkThpStruct10 SimpleControl;
+SHARED_SYM extern UnkThpStruct10 SimpleControl;
 
 #endif

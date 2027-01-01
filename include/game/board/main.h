@@ -1,5 +1,6 @@
 #ifndef _BOARD_MAIN_H
 #define _BOARD_MAIN_H
+#include "version.h"
 
 #include "dolphin.h"
 #include "game/data.h"
@@ -64,11 +65,11 @@ typedef struct board_camera_data {
     BoardFocusData focus;
 } BoardCameraData;
 
-extern BoardCameraData boardCamera;
+SHARED_SYM extern BoardCameraData boardCamera;
 SHARED_SYM extern Process *boardObjMan;
 SHARED_SYM extern Process *boardMainProc;
 SHARED_SYM extern u32 boardRandSeed;
-extern omObjData *boardMainObj;
+SHARED_SYM extern omObjData *boardMainObj;
 
 typedef void (*BoardFunc)(void);
 
@@ -84,8 +85,8 @@ SHARED_SYM extern void (*boardStarShowNextHook)(void);
 SHARED_SYM extern void (*boardStarGiveHook)(void);
 SHARED_SYM extern BoardBowserHook boardBowserHook;
 SHARED_SYM extern BoardFunc boardTurnFunc;
-extern BoardLightHook boardLightResetHook;
-extern BoardLightHook boardLightSetHook;
+SHARED_SYM extern BoardLightHook boardLightResetHook;
+SHARED_SYM extern BoardLightHook boardLightSetHook;
 
 void BoardCommonInit(BoardFunc create, BoardFunc destroy);
 void BoardKill(void);

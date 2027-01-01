@@ -1,3 +1,4 @@
+#include "version.h"
 #include "game/process.h"
 #include "dolphin/os.h"
 #include "game/memory.h"
@@ -19,20 +20,22 @@ static u8 thread_arg;
 #else
 static jmp_buf processjmpbuf;
 #endif
-static Process *processtop;
-static Process *processcur;
+static HUPROCESS *processtop;
+static HUPROCESS *processcur;
 static u16 processcnt;
-u32 procfunc;
+SHARED_SYM u32 procfunc;
 
-void HuPrcInit(void)
+void
+HuPrcInit(void)
 {
     processcnt = 0;
     processtop = NULL;
 }
 
-static void LinkProcess(Process **root, Process *process)
+static void
+LinkProcess(HUPROCESS** root, HUPROCESS* process)
 {
-    Process *src_process = *root;
+    HUPROCESS* src_process = *root;
 
     if (src_process && (src_process->prio >= process->prio)) {
         while (src_process->next && src_process->next->prio >= process->prio) {
@@ -55,7 +58,8 @@ static void LinkProcess(Process **root, Process *process)
         }
     }
 }
-static void UnlinkProcess(Process **root, Process *process)
+static void
+UnlinkProcess(HUPROCESS** root, HUPROCESS* process)
 {
     if (process->next) {
         process->next->prev = process->prev;
@@ -68,13 +72,18 @@ static void UnlinkProcess(Process **root, Process *process)
     }
 }
 
-Process *HuPrcCreate(void (*func)(void), u16 prio, u32 stack_size, s32 extra_size)
+HUPROCESS*
+HuPrcCreate(void (*func)(void), u16 prio, u32 stack_size, s32 extra_size)
 {
-    Process *process;
+    HUPROCESS *process;
     size_t alloc_size;
-    void *heap;
+    void* heap;
+    void* stack;
     if (stack_size == 0) {
         stack_size = 2048;
+    }
+    if (extra_size < 0) {
+        extra_size = 0;
     }
 #ifdef TARGET_PC
     stack_size = stack_size * 2 > 0x100000 ? stack_size * 2 : 0x100000;
@@ -87,7 +96,11 @@ Process *HuPrcCreate(void (*func)(void), u16 prio, u32 stack_size, s32 extra_siz
         return NULL;
     }
     HuMemHeapInit(heap, alloc_size);
-    process = HuMemMemoryAlloc(heap, sizeof(Process), FAKE_RETADDR);
+    process = HuMemMemoryAlloc(heap, sizeof(HUPROCESS), FAKE_RETADDR);
+    if (!process) {
+        HuMemDirectFree(heap);
+        return NULL;
+    }
     process->heap = heap;
     process->exec = EXEC_NORMAL;
     process->stat = 0;
@@ -96,7 +109,12 @@ Process *HuPrcCreate(void (*func)(void), u16 prio, u32 stack_size, s32 extra_siz
 #ifdef TARGET_PC
     process->thread = co_create(stack_size, func);
 #else
-    process->base_sp = ((uintptr_t)HuMemMemoryAlloc(heap, stack_size, FAKE_RETADDR)) + stack_size - 8;
+    stack = HuMemMemoryAlloc(heap, stack_size, FAKE_RETADDR);
+    if (!stack) {
+        HuMemDirectFree(heap);
+        return NULL;
+    }
+    process->base_sp = ((uintptr_t)stack) + stack_size - 8;
     gcsetjmp(&process->jump);
     process->jump.lr = (u32)func;
     process->jump.sp = process->base_sp;
@@ -106,12 +124,18 @@ Process *HuPrcCreate(void (*func)(void), u16 prio, u32 stack_size, s32 extra_siz
     LinkProcess(&processtop, process);
     process->child = NULL;
     process->parent = NULL;
+    process->next_child = NULL;
+    process->first_child = NULL;
     processcnt++;
     return process;
 }
 
-void HuPrcChildLink(Process *parent, Process *child)
+void
+HuPrcChildLink(HUPROCESS* parent, HUPROCESS* child)
 {
+    if (!parent || !child) {
+        return;
+    }
     HuPrcChildUnlink(child);
     if (parent->child) {
         parent->child->first_child = child;
@@ -122,8 +146,12 @@ void HuPrcChildLink(Process *parent, Process *child)
     child->parent = parent;
 }
 
-void HuPrcChildUnlink(Process *process)
+void
+HuPrcChildUnlink(HUPROCESS* process)
 {
+    if (!process) {
+        return;
+    }
     if (process->parent) {
         if (process->next_child) {
             process->next_child->first_child = process->first_child;
@@ -135,19 +163,26 @@ void HuPrcChildUnlink(Process *process)
             process->parent->child = process->next_child;
         }
         process->parent = NULL;
+        process->next_child = NULL;
+        process->first_child = NULL;
     }
 }
 
-Process *HuPrcChildCreate(void (*func)(void), u16 prio, u32 stack_size, s32 extra_size, Process *parent)
+HUPROCESS*
+HuPrcChildCreate(void (*func)(void), u16 prio, u32 stack_size, s32 extra_size, HUPROCESS* parent)
 {
-    Process *child = HuPrcCreate(func, prio, stack_size, extra_size);
+    HUPROCESS* child = HuPrcCreate(func, prio, stack_size, extra_size);
+    if (!child) {
+        return NULL;
+    }
     HuPrcChildLink(parent, child);
     return child;
 }
 
-void HuPrcChildWatch()
+void
+HuPrcChildWatch()
 {
-    Process *curr = HuPrcCurrentGet();
+    HUPROCESS* curr = HuPrcCurrentGet();
     if (curr->child) {
         curr->exec = EXEC_CHILDWATCH;
 
@@ -155,20 +190,21 @@ void HuPrcChildWatch()
         thread_arg = 1;
         co_switch(processthread);
 #else
-        if (gcsetjmp(&curr->jump) == 0)
-        {
+        if (gcsetjmp(&curr->jump) == 0) {
             gclongjmp(&processjmpbuf, 1);
         }
 #endif
     }
 }
 
-Process *HuPrcCurrentGet()
+HUPROCESS*
+HuPrcCurrentGet()
 {
     return processcur;
 }
 
-static s32 SetKillStatusProcess(Process *process)
+static s32
+SetKillStatusProcess(HUPROCESS* process)
 {
     if (process->exec != EXEC_KILLED) {
         HuPrcWakeup(process);
@@ -180,30 +216,45 @@ static s32 SetKillStatusProcess(Process *process)
     }
 }
 
-s32 HuPrcKill(Process *process)
+s32
+HuPrcKill(HUPROCESS* process)
 {
     if (process == NULL) {
         process = HuPrcCurrentGet();
+    }
+    if (process == NULL) {
+        return -1;
     }
     HuPrcChildKill(process);
     HuPrcChildUnlink(process);
     return SetKillStatusProcess(process);
 }
 
-void HuPrcChildKill(Process *process)
+void
+HuPrcChildKill(HUPROCESS* process)
 {
-    Process *child = process->child;
+    HUPROCESS* child;
+    HUPROCESS* next;
+    if (!process) {
+        return;
+    }
+    child = process->child;
     while (child) {
+        next = child->next_child;
         if (child->child) {
             HuPrcChildKill(child);
         }
+        child->parent = NULL;
+        child->first_child = NULL;
+        child->next_child = NULL;
         SetKillStatusProcess(child);
-        child = child->next_child;
+        child = next;
     }
     process->child = NULL;
 }
 
-static void gcTerminateProcess(Process *process)
+static void
+gcTerminateProcess(HUPROCESS* process)
 {
     if (process->dtor) {
         process->dtor();
@@ -218,17 +269,19 @@ static void gcTerminateProcess(Process *process)
 #endif
 }
 
-void HuPrcEnd()
+void
+HuPrcEnd()
 {
-    Process *process = HuPrcCurrentGet();
+    HUPROCESS* process = HuPrcCurrentGet();
     HuPrcChildKill(process);
     HuPrcChildUnlink(process);
     gcTerminateProcess(process);
 }
 
-void HuPrcSleep(s32 time)
+void
+HuPrcSleep(s32 time)
 {
-    Process *process = HuPrcCurrentGet();
+    HUPROCESS* process = HuPrcCurrentGet();
     if (time != 0 && process->exec != EXEC_KILLED) {
         process->exec = EXEC_SLEEP;
         process->sleep_time = time;
@@ -243,30 +296,44 @@ void HuPrcSleep(s32 time)
 #endif
 }
 
-void HuPrcVSleep()
+void
+HuPrcVSleep()
 {
     HuPrcSleep(0);
 }
 
-void HuPrcWakeup(Process *process)
+void
+HuPrcWakeup(HUPROCESS* process)
 {
+    if (!process) {
+        return;
+    }
     process->sleep_time = 0;
 }
 
-void HuPrcDestructorSet2(Process *process, void (*func)(void))
+void
+HuPrcDestructorSet2(HUPROCESS* process, void (*func)(void))
 {
+    if (!process) {
+        return;
+    }
     process->dtor = func;
 }
 
-void HuPrcDestructorSet(void (*func)(void))
+void
+HuPrcDestructorSet(void (*func)(void))
 {
-    Process *process = HuPrcCurrentGet();
+    HUPROCESS* process = HuPrcCurrentGet();
+    if (!process) {
+        return;
+    }
     process->dtor = func;
 }
 
-void HuPrcCall(s32 tick)
+void
+HuPrcCall(s32 tick)
 {
-    Process *process;
+    HUPROCESS* process;
     s32 ret;
     processcur = processtop;
 #ifdef TARGET_PC
@@ -274,28 +341,42 @@ void HuPrcCall(s32 tick)
     processthread = co_active();
     while (1) {
         ret = thread_arg;
+        thread_arg = 0;
         switch (ret) {
-            case 2:
-                co_delete(processcur->thread);
+            case 2: {
+                HUPROCESS *next = processcur ? processcur->next : NULL;
+                if (processcur) {
+                    co_delete(processcur->thread);
+                    HuMemDirectFree(processcur->heap);
+                }
+                processcur = next;
+                break;
+            }
 #else
     ret = gcsetjmp(&processjmpbuf);
     while (1) {
         switch (ret) {
-            case 2:
+            case 2: {
+                HUPROCESS *next = processcur ? processcur->next : NULL;
+                if (processcur) {
+                    HuMemDirectFree(processcur->heap);
+                }
+                processcur = next;
+                break;
+            }
 #endif
-                HuMemDirectFree(processcur->heap);
             case 1:
-                #ifdef NON_MATCHING
+#ifdef NON_MATCHING
                 // avoid dereferencing NULL
                 if (!processcur) {
                     break;
                 }
-                #endif
+#endif
 #ifdef SKIP_HU_ALLOC
                 processcur = processcur->next;
 #else
                 // memory_block->magic
-                if (((u8 *)(processcur->heap))[4] != 165) {
+                if (((u8*)(processcur->heap))[4] != 165) {
 #ifdef TARGET_PC
                     printf("stack overlap error.(process pointer %p)\n", processcur);
 #else
@@ -374,30 +455,44 @@ void HuPrcCall(s32 tick)
     }
 }
 
-void *HuPrcMemAlloc(s32 size)
+void*
+HuPrcMemAlloc(s32 size)
 {
-    Process *process = HuPrcCurrentGet();
+    HUPROCESS* process = HuPrcCurrentGet();
+    if (!process) {
+        return NULL;
+    }
     return HuMemMemoryAlloc(process->heap, size, FAKE_RETADDR);
 }
 
-void HuPrcMemFree(void *ptr)
+void
+HuPrcMemFree(void* ptr)
 {
     HuMemMemoryFree(ptr, FAKE_RETADDR);
 }
 
-void HuPrcSetStat(Process *process, u16 value)
+void
+HuPrcSetStat(HUPROCESS* process, u16 value)
 {
+    if (!process) {
+        return;
+    }
     process->stat |= value;
 }
 
-void HuPrcResetStat(Process *process, u16 value)
+void
+HuPrcResetStat(HUPROCESS* process, u16 value)
 {
+    if (!process) {
+        return;
+    }
     process->stat &= ~value;
 }
 
-void HuPrcAllPause(s32 flag)
+void
+HuPrcAllPause(s32 flag)
 {
-    Process *process = processtop;
+    HUPROCESS* process = processtop;
     if (flag) {
         while (process != NULL) {
             if (!(process->stat & PROCESS_STAT_PAUSE_EN)) {
@@ -418,9 +513,10 @@ void HuPrcAllPause(s32 flag)
     }
 }
 
-void HuPrcAllUPause(s32 flag)
+void
+HuPrcAllUPause(s32 flag)
 {
-    Process *process = processtop;
+    HUPROCESS* process = processtop;
     if (flag) {
         while (process != NULL) {
             if (!(process->stat & PROCESS_STAT_UPAUSE_EN)) {

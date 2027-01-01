@@ -18,6 +18,8 @@ static void* s_cucco_play_search(void* i_actor, void*) {
     // }
     // auto* ni = static_cast<ni_class*>(i_actor);
     // return ni->mAction == ACTION_PLAY_e ? i_actor : nullptr;
+    (void)i_actor;
+    return nullptr;
 }
 
 // static void checkGoatHerding(Achievement& a, int32_t threshMs) {

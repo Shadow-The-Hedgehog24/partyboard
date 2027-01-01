@@ -9,44 +9,70 @@
 
 #define DRAW_OBJ_MAX 512
 
-#define PTR_INVALID ((void *)-1)
+#define PTR_INVALID ((void*)-1)
 
 #define HSF_TEXID_TL32 0x8000
 
 #define MTXBUF_MAX 96
 
-static void objCall(HU3DMODEL *modelP, HSFOBJECT *objPtr);
-static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr);
-static void SetTevStageNoTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP);
-static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP);
-static GXTevKColorSel SetKColor(GXTevStageID tevStage, u8 color);
-static GXTevKColorSel SetKColorRGB(GXTevStageID tevStage, GXColor *color);
-static void FlushKColor(void);
-static void SetReflect(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 texCoord, u8 color);
-static void SetProjection(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 projNo, s16 texCoord, GXTexMapID texMap, u32 texMtx);
-static void SetShadowTex(void);
-static void SetShadow(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 texCoord);
-static void FaceDrawShadow(HU3DDRAWOBJ *drawObj, HSFFACE *face);
-static void LoadTexture(HU3DMODEL *modelP, HSFBITMAP *bmpPtr, HSFATTRIBUTE *attrP, s16 texId);
-static void objNull(HU3DMODEL *modelP, HSFOBJECT *objPtr);
-static void objRoot(HU3DMODEL *modelP, HSFOBJECT *objPtr);
-static void objJoint(HU3DMODEL *modelP, HSFOBJECT *objPtr);
-static void objMap(HU3DMODEL *modelP, HSFOBJECT *objPtr);
-static void objReplica(HU3DMODEL *modelP, HSFOBJECT *objPtr);
-static void ObjDraw(HU3DDRAWOBJ *arg0);
-static void MDObjCall(HSFDATA *hsf, HSFOBJECT *objPtr);
-static void MDObjMesh(HSFDATA *hsf, HSFOBJECT *objPtr);
-static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face);
-static s32 MakeCalcNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVtx);
-static s32 MakeNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVtx);
-static void MDFaceCnt(HSFOBJECT *objPtr, HSFFACE *face);
+static void
+objCall(HU3DMODEL* modelP, HSFOBJECT* objPtr);
+static void
+objMesh(HU3DMODEL* modelP, HSFOBJECT* objPtr);
+static void
+SetTevStageNoTex(HU3DDRAWOBJ* drawObj, HSFMATERIAL* matP);
+static void
+SetTevStageTex(HU3DDRAWOBJ* drawObj, HSFMATERIAL* matP);
+static GXTevKColorSel
+SetKColor(GXTevStageID tevStage, u8 color);
+static GXTevKColorSel
+SetKColorRGB(GXTevStageID tevStage, GXColor* color);
+static void
+FlushKColor(void);
+static void
+SetReflect(HU3DDRAWOBJ* drawObj, s16 tevStage, s16 texCoord, u8 color);
+static void
+SetProjection(HU3DDRAWOBJ* drawObj, s16 tevStage, s16 projNo, s16 texCoord, GXTexMapID texMap, u32 texMtx);
+static void
+SetShadowTex(void);
+static void
+SetShadow(HU3DDRAWOBJ* drawObj, s16 tevStage, s16 texCoord);
+static void
+FaceDrawShadow(HU3DDRAWOBJ* drawObj, HSFFACE* face);
+static void
+LoadTexture(HU3DMODEL* modelP, HSFBITMAP* bmpPtr, HSFATTRIBUTE* attrP, s16 texId);
+static void
+objNull(HU3DMODEL* modelP, HSFOBJECT* objPtr);
+static void
+objRoot(HU3DMODEL* modelP, HSFOBJECT* objPtr);
+static void
+objJoint(HU3DMODEL* modelP, HSFOBJECT* objPtr);
+static void
+objMap(HU3DMODEL* modelP, HSFOBJECT* objPtr);
+static void
+objReplica(HU3DMODEL* modelP, HSFOBJECT* objPtr);
+static void
+ObjDraw(HU3DDRAWOBJ* arg0);
+static void
+MDObjCall(HSFDATA* hsf, HSFOBJECT* objPtr);
+static void
+MDObjMesh(HSFDATA* hsf, HSFOBJECT* objPtr);
+static void
+MDFaceDraw(HSFOBJECT* objPtr, HSFFACE* face);
+static s32
+MakeCalcNBT(HSFOBJECT* objPtr, HSFFACE* face, s16 endVtx, s16 startVtx);
+static s32
+MakeNBT(HSFOBJECT* objPtr, HSFFACE* face, s16 endVtx, s16 startVtx);
+static void
+MDFaceCnt(HSFOBJECT* objPtr, HSFFACE* face);
 
-void GXResetWriteGatherPipe(void);
+void
+GXResetWriteGatherPipe(void);
 
 static const Vec lbl_8011DD20 = { 0.0f, 0.0f, -1.0f };
 
 static HU3DDRAWOBJ DrawObjData[DRAW_OBJ_MAX];
-static HSFATTRIBUTE *BmpPtrBak[8];
+static HSFATTRIBUTE* BmpPtrBak[8];
 static Mtx MTXBuf[MTXBUF_MAX];
 static Vec scaleBuf[MTXBUF_MAX];
 static GXColor texCol[16];
@@ -58,16 +84,16 @@ Vec PGMaxPos;
 Vec PGMinPos;
 
 s16 MTXIdx;
-static HSFMATERIAL *materialBak;
+static HSFMATERIAL* materialBak;
 static u8 polyTypeBak;
 static s32 shadingBak;
-static void *DLBufP;
-static void *DLBufStartP;
-static HSFDRAWDATA *DrawData;
+static void* DLBufP;
+static void* DLBufStartP;
+static HSFDRAWDATA* DrawData;
 static s32 drawCnt;
 static s16 lightBit;
 static s16 DrawObjIdx;
-static HSFCONSTDATA *Hu3DObjInfoP;
+static HSFCONSTDATA* Hu3DObjInfoP;
 static s16 reflectionMapNo;
 static s16 hiliteMapNo;
 static s16 vtxModeBak;
@@ -93,39 +119,104 @@ static u16 matChgCnt;
 static u16 triCnt;
 static u16 quadCnt;
 static u16 faceCnt;
-static u16 *faceNumBuf;
+static u16* faceNumBuf;
 static s32 DLTotalNum;
 static u32 totalSize;
 static uintptr_t mallocNo;
 static s32 curModelID;
 static s16 polySize;
 static BOOL PGFinishF;
-static u8 *PGName;
+static u8* PGName;
 static BOOL TL32F;
+
+/* MP7 pieces: material hooks and mirrored cameras (game/hu3dmp7.h). */
+#include "game/hu3dmp7.h"
+extern BOOL
+omMp7OvlNow(void); /* batch-1214, objmain.c */
+static BOOL matHookCallF;
+/* MP7 tevStageNum / texGenNum: what the engine's TEV setup used, for a material hook that adds stages */
+s32 Hu3DTevStageNum;
+s32 Hu3DTexGenNum;
+
+/* A mirrored camera (Hu3DCameraReflectCreate) flips the winding of every face. */
+static void
+DrawCullSet(GXCullMode mode)
+{
+    if (Hu3DReflectCamF) {
+        mode = (mode == GX_CULL_BACK) ? GX_CULL_FRONT : GX_CULL_BACK;
+    }
+    GXSetCullMode(mode);
+}
+
+/* Runs the model's MP7 material hook instead of the engine's TEV setup. */
+static BOOL
+MatHookCall(HU3DDRAWOBJ* drawObj, HSFMATERIAL* matP, u32 flags)
+{
+    HU3DMATHOOK hook = Hu3DMatHookTbl[drawObj->model - Hu3DData];
+    s16 i;
+
+    if (!(flags & HSF_MATERIAL_MATHOOK) || hook == NULL) {
+        return FALSE;
+    }
+    hook(drawObj, matP);
+    matHookCallF = TRUE;
+    for (i = 0; i < 8; i++) {
+        BmpPtrBak[i] = PTR_INVALID;
+    }
+    return TRUE;
+}
+/* MP7 Hu3DTevStageNoTexSet / Hu3DTevStageTexSet: the engine's own TEV setup, called from a material
+   hook that adds its stages after it (MP7 ModelMetalMatHook) */
+void
+Hu3DTevStageNoTexSet(HU3DDRAWOBJ* drawObj, HSFMATERIAL* matP)
+{
+    SetTevStageNoTex(drawObj, matP);
+}
+
+void
+Hu3DTevStageTexSet(HU3DDRAWOBJ* drawObj, HSFMATERIAL* matP)
+{
+    SetTevStageTex(drawObj, matP);
+}
+
 static BOOL CancelTRXF;
 
-SHARED_SYM u8 texMtxTbl[]
-    = { GX_TEXMTX0, GX_TEXMTX1, GX_TEXMTX2, GX_TEXMTX3, GX_TEXMTX4, GX_TEXMTX5, GX_TEXMTX6, GX_TEXMTX7, GX_TEXMTX8, GX_TEXMTX9 };
+SHARED_SYM u8 texMtxTbl[] = { GX_TEXMTX0, GX_TEXMTX1, GX_TEXMTX2, GX_TEXMTX3, GX_TEXMTX4, GX_TEXMTX5, GX_TEXMTX6, GX_TEXMTX7, GX_TEXMTX8, GX_TEXMTX9 };
 
 static s16 oneceF = TRUE;
+static s16 kAlphaDirtyStages = GX_MAX_TEVSTAGE;
 static GXColor firstTev = { 0xFF, 0xFF, 0x00, 0x00 };
 static GXColor secondTev = { 0x00, 0x00, 0xFF, 0xFF };
 
-void Hu3DDrawPreInit(void)
+#define MARK_KALPHA_DIRTY(stage)                    \
+    do {                                            \
+        if ((s16)(stage) + 1 > kAlphaDirtyStages) { \
+            kAlphaDirtyStages = (s16)(stage) + 1;   \
+        }                                           \
+    } while (0)
+
+void
+Hu3DDrawPreInit(void)
 {
     DrawObjIdx = 0;
+    kAlphaDirtyStages = GX_MAX_TEVSTAGE;
 }
 
-void Hu3DDraw(HU3DMODEL *modelP, Mtx mtx, HuVecF *scale)
+void
+Hu3DDraw(HU3DMODEL* modelP, Mtx mtx, HuVecF* scale)
 {
-    HU3DDRAWOBJ *drawObj;
-    HSFDATA *hsf;
+    HU3DDRAWOBJ* drawObj;
+    HSFDATA* hsf;
     float z;
     HuVecF pos;
     s16 i;
 
     hsf = modelP->hsf;
     if (modelP->attr & HU3D_ATTR_HOOKFUNC) {
+        if (DrawObjIdx >= DRAW_OBJ_MAX) {
+            OSReport("Error: DrawObjIdx Over\n");
+            return;
+        }
         drawObj = &DrawObjData[DrawObjIdx];
         MTXCopy(mtx, drawObj->matrix);
         pos.x = drawObj->matrix[0][3];
@@ -137,9 +228,12 @@ void Hu3DDraw(HU3DMODEL *modelP, Mtx mtx, HuVecF *scale)
         DrawObjIdx++;
         return;
     }
+    if (hsf == NULL || hsf == (HSFDATA*)-1 || hsf->root == NULL) {
+        return;
+    }
     modelMeshNum = 0;
     modelObjNum = 0;
-    GXSetCullMode(GX_CULL_BACK);
+    DrawCullSet(GX_CULL_BACK);
     for (i = 0; i < 8; i++) {
         BmpPtrBak[i] = PTR_INVALID;
     }
@@ -162,7 +256,12 @@ void Hu3DDraw(HU3DMODEL *modelP, Mtx mtx, HuVecF *scale)
     oneceF = 1;
 }
 
-static void objCall(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
+static void
+objCall(HU3DMODEL* modelP, HSFOBJECT* objPtr)
+{
+    if (objPtr == NULL) {
+        return;
+    }
     modelObjNum++;
     switch (objPtr->type) {
         case HSF_OBJ_MESH:
@@ -193,40 +292,48 @@ static void objCall(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     }
 }
 
-static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
-    HU3DDRAWOBJ *drawObj;
-    HSFCONSTDATA *constData;
-    HSFTRANSFORM *transformP;
-    HSFDATA *hsf;
-    HU3DMODEL *hookMdlP;
+static void
+objMesh(HU3DMODEL* modelP, HSFOBJECT* objPtr)
+{
+    HU3DDRAWOBJ* drawObj;
+    HSFCONSTDATA* constData;
+    HSFTRANSFORM* transformP;
+    HSFDATA* hsf;
+    HU3DMODEL* hookMdlP;
     Mtx mtx;
     HuVecF pos;
-    HuVecF *prevScale;
-    HuVecF *scale;
-    void *faceData;
+    HuVecF* prevScale;
+    HuVecF* scale;
+    void* faceData;
     s16 hookIdxOld;
     s16 i;
     s16 applyF;
     s16 dispF;
     float z;
-    HSFBUFFER *faceBuf;
+    HSFBUFFER* faceBuf;
+    HU3DDRAWOBJ tmpDrawObj;
 
     faceBuf = objPtr->mesh.face;
+    constData = objPtr->constData;
+    if (faceBuf == NULL || constData == NULL) {
+        return;
+    }
     faceData = faceBuf->data;
-    drawObj = &DrawObjData[DrawObjIdx];
+    drawObj = (DrawObjIdx < DRAW_OBJ_MAX) ? &DrawObjData[DrawObjIdx] : &tmpDrawObj;
     hsf = modelP->hsf;
     if (attachMotionF == FALSE) {
         transformP = &objPtr->mesh.base;
-    } else {
+    }
+    else {
         transformP = &objPtr->mesh.curr;
     }
-    constData = objPtr->constData;
     if (!(constData->attr & HU3D_CONST_LOCK)) {
         if (CancelTRXF == FALSE) {
             if (objPtr->mesh.cenvNum != 0 && hookIdx == HU3D_MODELID_NONE) {
                 i = objPtr - hsf->object;
                 MTXConcat(MTXBuf[0], hsf->matrix->data[i + hsf->matrix->base_idx], MTXBuf[MTXIdx]);
-            } else {
+            }
+            else {
                 MTXScale(mtx, transformP->scale.x, transformP->scale.y, transformP->scale.z);
                 mtxRotCat(mtx, transformP->rot.x, transformP->rot.y, transformP->rot.z);
                 mtxTransCat(mtx, transformP->pos.x, transformP->pos.y, transformP->pos.z);
@@ -243,18 +350,21 @@ static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
                 mtx[0][3] = mtx[1][3] = mtx[2][3] = 0.0f;
                 MTXConcat(MTXBuf[MTXIdx], mtx, drawObj->matrix);
                 mtxScaleCat(drawObj->matrix, scale->x, scale->y, scale->z);
-            } else {
+            }
+            else {
                 MTXCopy(MTXBuf[MTXIdx], drawObj->matrix);
             }
             MTXIdx++;
             applyF = TRUE;
-        } else {
+        }
+        else {
             if (objPtr->flags & HSF_MATERIAL_BBOARD) {
                 MTXInverse(MTXBuf[MTXIdx - 1], mtx);
                 mtx[0][3] = mtx[1][3] = mtx[2][3] = 0.0f;
                 MTXConcat(MTXBuf[MTXIdx - 1], mtx, drawObj->matrix);
                 mtxScaleCat(drawObj->matrix, scaleBuf[MTXIdx - 1].x, scaleBuf[MTXIdx - 1].y, scaleBuf[MTXIdx - 1].z);
-            } else {
+            }
+            else {
                 MTXCopy(MTXBuf[MTXIdx - 1], drawObj->matrix);
             }
             drawObj->scale = scaleBuf[MTXIdx - 1];
@@ -262,9 +372,13 @@ static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
             applyF = FALSE;
         }
         MTXCopy(drawObj->matrix, constData->matrix);
-        if (constData->hookMdlId != HU3D_MODELID_NONE) {
+        if (constData->hookMdlId >= 0 && constData->hookMdlId < HU3D_MODEL_MAX && MTXIdx < MTXBUF_MAX - 1) {
             hookMdlP = &Hu3DData[constData->hookMdlId];
-            if (!(hookMdlP->attr & HU3D_ATTR_DISPOFF)) {
+            if (!(hookMdlP->attr & (HU3D_ATTR_DISPOFF | HU3D_ATTR_HOOKFUNC | HU3D_ATTR_CAMERA)) && hookMdlP->hsf != NULL && hookMdlP->hsf != (HSFDATA*)-1 && hookMdlP->hsf->root != NULL) {
+                Mtx savedMtx;
+                Vec savedScale;
+                MTXCopy(drawObj->matrix, savedMtx);
+                savedScale = drawObj->scale;
                 i = attachMotionF;
                 if (hookMdlP->motId != HU3D_MOTID_NONE) {
                     attachMotionF = 1;
@@ -278,7 +392,17 @@ static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
                 mtxRotCat(mtx, hookMdlP->rot.x, hookMdlP->rot.y, hookMdlP->rot.z);
                 mtxTransCat(mtx, hookMdlP->pos.x, hookMdlP->pos.y, hookMdlP->pos.z);
                 MTXConcat(mtx, hookMdlP->mtx, mtx);
-                MTXConcat(drawObj->matrix, mtx, MTXBuf[MTXIdx]);
+                if (constData->attr & HU3D_CONST_MP7_UPRIGHT) { /* v17z233: owner's root turn, hook's position */
+                    Mtx upMtx;
+                    MTXCopy(MTXBuf[0], upMtx);
+                    upMtx[0][3] = drawObj->matrix[0][3];
+                    upMtx[1][3] = drawObj->matrix[1][3];
+                    upMtx[2][3] = drawObj->matrix[2][3];
+                    MTXConcat(upMtx, mtx, MTXBuf[MTXIdx]);
+                }
+                else {
+                    MTXConcat(drawObj->matrix, mtx, MTXBuf[MTXIdx]);
+                }
                 scale = &scaleBuf[MTXIdx];
                 prevScale = scale - 1;
                 scale->x = prevScale->x * hookMdlP->scale.x;
@@ -289,9 +413,13 @@ static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
                 MTXIdx--;
                 hookIdx = hookIdxOld;
                 attachMotionF = i;
+                /* v17z437: recursive objCall(hookMdlP) reuses DrawObjData[DrawObjIdx]; restore owner matrix & scale */
+                drawObj = (DrawObjIdx < DRAW_OBJ_MAX) ? &DrawObjData[DrawObjIdx] : &tmpDrawObj;
+                MTXCopy(savedMtx, drawObj->matrix);
+                drawObj->scale = savedScale;
             }
         }
-        else {
+        if (constData->hookMdlId == HU3D_MODELID_NONE || (constData->attr & HU3D_CONST_KEEP_MESH)) {
             if (modelP->attr & HU3D_ATTR_NOCULL) {
                 dispF = ObjCullCheck(modelP->hsf, objPtr, drawObj->matrix);
             }
@@ -304,7 +432,7 @@ static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
             if (dispF && (transformP->scale.x != 0.0f || transformP->scale.y != 0.0f || transformP->scale.z != 0.0f)) {
                 drawObj->model = modelP;
                 drawObj->object = objPtr;
-                if ((constData->attr & (HU3D_CONST_NEAR|HU3D_CONST_ALTBLEND|HU3D_CONST_XLU)) && shadowModelDrawF == FALSE) {
+                if ((constData->attr & (HU3D_CONST_NEAR | HU3D_CONST_ALTBLEND | HU3D_CONST_XLU)) && shadowModelDrawF == FALSE) {
                     pos.x = drawObj->matrix[0][3];
                     pos.y = drawObj->matrix[1][3];
                     pos.z = drawObj->matrix[2][3];
@@ -315,20 +443,23 @@ static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
                     else {
                         drawObj->z = -(1000000.0f - z);
                     }
-                    DrawObjIdx++;
-                    if (DrawObjIdx > DRAW_OBJ_MAX) {
+                    if (DrawObjIdx < DRAW_OBJ_MAX) {
+                        DrawObjIdx++;
+                    }
+                    else {
                         OSReport("Error: DrawObjIdx Over\n");
-                        DrawObjIdx--;
                     }
                 }
                 else if (modelP->attr & HU3D_ATTR_ZCMP_OFF) {
                     drawObj->z = -1000000.0f;
-                    DrawObjIdx++;
-                    if (DrawObjIdx > DRAW_OBJ_MAX) {
-                        OSReport("Error: DrawObjIdx Over\n");
-                        DrawObjIdx--;
+                    if (DrawObjIdx < DRAW_OBJ_MAX) {
+                        DrawObjIdx++;
                     }
-                } else {
+                    else {
+                        OSReport("Error: DrawObjIdx Over\n");
+                    }
+                }
+                else {
                     materialBak = PTR_INVALID;
                     ObjDraw(drawObj);
                 }
@@ -343,10 +474,12 @@ static void objMesh(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     }
 }
 
-BOOL ObjCullCheck(HSFDATA *hsf, HSFOBJECT *objPtr, Mtx mtx) {
-    HU3DCAMERA *cameraP;
-    HuVecF *max;
-    HuVecF *min;
+BOOL
+ObjCullCheck(HSFDATA* hsf, HSFOBJECT* objPtr, Mtx mtx)
+{
+    HU3DCAMERA* cameraP;
+    HuVecF* max;
+    HuVecF* min;
     Mtx cullMtx;
     float fovTan;
     float x;
@@ -412,8 +545,10 @@ BOOL ObjCullCheck(HSFDATA *hsf, HSFOBJECT *objPtr, Mtx mtx) {
     return 0;
 }
 
-inline void SetBlendMode(u32 flags) {
-    if (flags & (HSF_MATERIAL_ADDCOL|HSF_MATERIAL_INVCOL)) {
+static inline void
+SetBlendMode(u32 flags)
+{
+    if (flags & (HSF_MATERIAL_ADDCOL | HSF_MATERIAL_INVCOL)) {
         if (flags & HSF_MATERIAL_ADDCOL) {
             GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_NOOP);
         }
@@ -426,40 +561,89 @@ inline void SetBlendMode(u32 flags) {
     }
 }
 
-inline void SetupGX(const HSFMATERIAL* material, const HSFCONSTDATA* constData, const HU3DMODEL* modelData, u32 flags, s16 tevStage) {
-    if ((material->invAlpha != 0.0f || (material->pass & 0xF) || (constData->attr & HU3D_CONST_ALTBLEND)) && !((modelData->attr & HU3D_ATTR_ZWRITE_OFF) | (flags & (HSF_MATERIAL_DISABLE_ZWRITE|HSF_MATERIAL_NEAR)))) {
+static inline void
+SetupGX(const HSFMATERIAL* material, const HSFCONSTDATA* constData, const HU3DMODEL* modelData, u32 flags, s16 tevStage)
+{
+    if ((material->invAlpha != 0.0f || (material->pass & 0xF) || (constData->attr & HU3D_CONST_ALTBLEND)) && !((modelData->attr & HU3D_ATTR_ZWRITE_OFF) | (flags & (HSF_MATERIAL_DISABLE_ZWRITE | HSF_MATERIAL_NEAR)))) {
         GXSetZMode(tevStage, GX_LEQUAL, GX_FALSE);
-    } else {
+    }
+    else {
         GXSetZMode(tevStage, GX_LEQUAL, GX_TRUE);
     }
 
-    if (flags & (HSF_MATERIAL_DISABLE_ZWRITE|HSF_MATERIAL_NEAR)) {
+    if (flags & (HSF_MATERIAL_DISABLE_ZWRITE | HSF_MATERIAL_NEAR)) {
         GXSetAlphaCompare(GX_GEQUAL, 0x80, GX_AOP_OR, GX_GEQUAL, 0x80);
-    } else {
+    }
+    else {
         GXSetAlphaCompare(GX_GEQUAL, 1, GX_AOP_AND, GX_GEQUAL, 1);
     }
 
     if (modelData->attr & HU3D_ATTR_CULL_FRONT) {
-        GXSetCullMode(GX_CULL_FRONT);
-    } else if (flags & HSF_MATERIAL_NOCULL) {
+        DrawCullSet(GX_CULL_FRONT);
+    }
+    else if (flags & HSF_MATERIAL_NOCULL) {
         GXSetCullMode(GX_CULL_NONE);
-    } else {
-        GXSetCullMode(GX_CULL_BACK);
+    }
+    else {
+        DrawCullSet(GX_CULL_BACK);
     }
 }
 
-static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
+/* v17z237: MP7 models (Target Tag m711) can ask FaceDraw for a reflection/hilite/projection map
+ * MP4 does not have (material pass nibble past hiliteAnim[3], an index past reflectAnim[4]), so
+ * HuSprTexLoad got a garbage ANIMDATA pointer and crashed on the first frame. Skip bad maps. */
+extern BOOL
+Hu3DTexMapRepair(ANIMDATA* anim);
+extern BOOL PpcPtrValidAlign(const void *ptr, u32 align);
+static s32 faceTexBadLogs;
+static BOOL
+FaceTexPtrOk(const void* ptr)
+{
+#ifdef TARGET_PC
+    return PpcPtrValidAlign(ptr, 4);
+#else
+    return (u32)ptr >= 0x80000000 && (u32)ptr < 0x82000000 && !((u32)ptr & 3);
+#endif
+}
+static BOOL
+FaceTexStrOk(const void* ptr)
+{
+#ifdef TARGET_PC
+    return PpcPtrValidAlign(ptr, 1);
+#else
+    return (u32)ptr >= 0x80000000 && (u32)ptr < 0x82000000;
+#endif
+}
+static void
+FaceTexLoadSafe(ANIMDATA* anim, s16 slot, GXTexWrapMode wrap, GXTexFilter filter, const char* what, s32 idx, HSFOBJECT* object)
+{
+    if (FaceTexPtrOk(anim) && !FaceTexPtrOk(anim->bmp) && Hu3DTexMapRepair(anim)) {
+        /* v17z238: built-in map overwritten in Target Tag, put back from Hu3DInit's copy */
+    }
+    if (FaceTexPtrOk(anim) && FaceTexPtrOk(anim->bmp)) {
+        HuSprTexLoad(anim, 0, slot, wrap, wrap, filter);
+        return;
+    }
+    if (faceTexBadLogs < 16) {
+        faceTexBadLogs++;
+        OSReport("hsfdraw: bad %s map %d (%08X) on object %s, skipped\n", what, idx, (u32)(uintptr_t)anim, (object != NULL && FaceTexStrOk(object->name)) ? object->name : "?");
+    }
+}
+
+static void
+FaceDraw(HU3DDRAWOBJ* hsfDrawObject, HSFFACE* hsfFace)
+{
     GXColor tempColor;
-    void *displayListPtr;
-    HU3DTEXANIM *texAnimData;
+    void* displayListPtr;
+    HU3DTEXANIM* texAnimData;
     s16 tevStage;
-    HSFMATERIAL *faceMaterial;
-    HU3DMODEL *model;
-    HSFOBJECT *object;
-    HSFBITMAP *currentBitmap;
-    HSFATTRIBUTE *currentAttribute;
-    HU3DATTRANIM *currentDrawData;
-    HSFCONSTDATA *constData;
+    HSFMATERIAL* faceMaterial;
+    HU3DMODEL* model;
+    HSFOBJECT* object;
+    HSFBITMAP* currentBitmap;
+    HSFATTRIBUTE* currentAttribute;
+    HU3DATTRANIM* currentDrawData;
+    HSFCONSTDATA* constData;
     s16 var_r24;
     s16 vtxMode;
     s16 textureIdx; // var_r21
@@ -470,6 +654,10 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
     object = hsfDrawObject->object;
     model = hsfDrawObject->model;
     constData = object->constData;
+    if (object->mesh.material == NULL || constData == NULL) {
+        drawCnt++;
+        return;
+    }
     kColorIdx = 0;
     faceMaterial = &object->mesh.material[hsfFace->mat & 0xFFF];
     flags = object->flags | faceMaterial->flags;
@@ -491,7 +679,8 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
 
         if (model->attr & HU3D_ATTR_ZCMP_OFF) {
             tevStage = GX_FALSE;
-        } else {
+        }
+        else {
             tevStage = GX_TRUE;
         }
 
@@ -504,8 +693,26 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
             TL32F = 0;
         }
 
-        for (tevStage = GX_TEVSTAGE0; tevStage < GX_MAX_TEVSTAGE; tevStage++) {
-            GXSetTevKAlphaSel(tevStage, GX_TEV_KASEL_1);
+        if (matHookCallF) {
+            /* undo what an MP7 material hook may have set (MP5 hsfdraw.c) */
+            GXSetNumIndStages(0);
+            for (tevStage = GX_TEVSTAGE0; tevStage < GX_MAX_TEXCOORD; tevStage++) {
+                GXSetTevDirect(tevStage);
+                GXSetTexCoordScaleManually(tevStage, GX_FALSE, 0, 0);
+            }
+            for (; tevStage < GX_MAX_TEVSTAGE; tevStage++) {
+                GXSetTevDirect(tevStage);
+            }
+            kAlphaDirtyStages = GX_MAX_TEVSTAGE;
+            matHookCallF = FALSE;
+        }
+
+        if (kAlphaDirtyStages > 0) {
+            s16 kMax = (kAlphaDirtyStages > GX_MAX_TEVSTAGE) ? GX_MAX_TEVSTAGE : kAlphaDirtyStages;
+            for (tevStage = GX_TEVSTAGE0; tevStage < kMax; tevStage++) {
+                GXSetTevKAlphaSel(tevStage, GX_TEV_KASEL_1);
+            }
+            kAlphaDirtyStages = 0;
         }
 
         if (faceMaterial->attrNum == 0) {
@@ -537,10 +744,11 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                 BmpPtrBak[0] = PTR_INVALID;
                 if (model->reflectType != HU3D_REFLECT_TYPE_NONE) {
                     reflectAnimIdx = model->reflectType;
-                } else {
+                }
+                else {
                     reflectAnimIdx = reflectMapNo;
                 }
-                HuSprTexLoad(reflectAnim[reflectAnimIdx], 0, reflectionMapNo, GX_REPEAT, GX_REPEAT, GX_LINEAR);
+                FaceTexLoadSafe((reflectAnimIdx >= 0 && reflectAnimIdx < 5) ? reflectAnim[reflectAnimIdx] : NULL, reflectionMapNo, GX_REPEAT, GX_LINEAR, "reflect", reflectAnimIdx, object);
             }
             if (Hu3DShadowF != 0 && Hu3DShadowCamBit != 0 && (Hu3DObjInfoP->attr & HU3D_CONST_SHADOW_MAP)) {
                 shadowMapNo = 1;
@@ -549,7 +757,7 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
             }
             if (model->attr & HU3D_ATTR_TOON_MAP) {
                 toonMapNo = 2;
-                HuSprTexLoad(toonAnim, 0, toonMapNo, GX_CLAMP, GX_CLAMP, GX_LINEAR);
+                FaceTexLoadSafe(toonAnim, toonMapNo, GX_CLAMP, GX_LINEAR, "toon", 0, object);
                 BmpPtrBak[2] = PTR_INVALID;
             }
             if (model->projBit != 0) {
@@ -557,7 +765,7 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                 hiliteMapNo = projectionMapNo + 1;
                 for (tevStage = 0, var_r24 = 1; tevStage < HU3D_PROJ_MAX; tevStage++, var_r24 <<= 1) {
                     if (var_r24 & model->projBit) {
-                        HuSprTexLoad(Hu3DProjection[tevStage].anim, 0, projectionMapNo + tevStage, GX_CLAMP, GX_CLAMP, GX_LINEAR);
+                        FaceTexLoadSafe(Hu3DProjection[tevStage].anim, projectionMapNo + tevStage, GX_CLAMP, GX_LINEAR, "projection", tevStage, object);
                         BmpPtrBak[projectionMapNo + tevStage] = PTR_INVALID;
                         hiliteMapNo++;
                     }
@@ -570,17 +778,24 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                 if (!constData->hiliteMap) {
                     if (faceMaterial->flags) {
                         hiliteAnimIdx = (faceMaterial->pass >> 4) & 0xF;
-                    } else {
+                    }
+                    else {
                         hiliteAnimIdx = (object->mesh.matPass >> 4) & 0xF;
                     }
-                    HuSprTexLoad(hiliteAnim[hiliteAnimIdx], 0, hiliteMapNo, GX_CLAMP, GX_CLAMP, GX_LINEAR);
-                } else {
-                    HuSprTexLoad(constData->hiliteMap, 0, hiliteMapNo, GX_CLAMP, GX_CLAMP, GX_LINEAR);
+                    FaceTexLoadSafe((hiliteAnimIdx < 4) ? hiliteAnim[hiliteAnimIdx] : NULL, hiliteMapNo, GX_CLAMP, GX_LINEAR, "hilite", hiliteAnimIdx, object);
                 }
-                BmpPtrBak[hiliteMapNo] = PTR_INVALID;
+                else {
+                    FaceTexLoadSafe(constData->hiliteMap, hiliteMapNo, GX_CLAMP, GX_LINEAR, "const hilite", 0, object);
+                }
+                if (hiliteMapNo >= 0 && hiliteMapNo < 8) {
+                    BmpPtrBak[hiliteMapNo] = PTR_INVALID;
+                }
             }
-            SetTevStageNoTex(hsfDrawObject, faceMaterial);
-        } else {
+            if (!MatHookCall(hsfDrawObject, faceMaterial, flags)) {
+                SetTevStageNoTex(hsfDrawObject, faceMaterial);
+            }
+        }
+        else {
             vtxMode = (faceMaterial->vtxMode == 5) ? 5 : 1;
             if (DrawData[drawCnt].flags & 2) {
                 vtxMode |= 2;
@@ -609,7 +824,7 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                 GXSetVtxDesc(GX_VA_TEX0, GX_INDEX16);
                 GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
                 GXSETARRAY(GX_VA_TEX0, object->mesh.st->data, object->mesh.st->count * sizeof(Vec2f), sizeof(Vec2f), TRUE);
-                if (vtxMode & 4) {
+                if ((vtxMode & 4) && object->mesh.color != NULL) {
                     GXSetVtxDesc(GX_VA_CLR0, GX_INDEX16);
                     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
                     GXSETARRAY(GX_VA_CLR0, object->mesh.color->data, object->mesh.color->count * sizeof(GXColor), sizeof(GXColor), TRUE);
@@ -617,7 +832,7 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                 GXSetZCompLoc(0);
             }
             textureIdx = faceMaterial->attrNum;
-            for (tevStage = 0; tevStage < faceMaterial->attrNum; tevStage++) {
+            for (tevStage = 0; tevStage < faceMaterial->attrNum && object->mesh.attribute != NULL; tevStage++) {
                 currentAttribute = &object->mesh.attribute[faceMaterial->attr[tevStage]];
                 currentBitmap = currentAttribute->bitmap;
                 if (currentAttribute->animWorkP) {
@@ -625,19 +840,29 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                     currentDrawData = currentAttribute->animWorkP;
                     texAnimData = &Hu3DTexAnimData[currentDrawData->animId];
                     if ((currentDrawData->attr & HU3D_ATTRANIM_ATTR_ANIM2D) && !(texAnimData->attr & HU3D_ANIM_ATTR_NOUSE)) {
-                        if (Hu3DAnimSet(hsfDrawObject->model, currentAttribute, (s32) tevStage) != 0) {
-                            BmpPtrBak[tevStage] = PTR_INVALID;
+                        if (Hu3DAnimSet(hsfDrawObject->model, currentAttribute, (s32)tevStage) != 0) {
+                            if (tevStage < 8) {
+                                BmpPtrBak[tevStage] = PTR_INVALID;
+                            }
                             totalTexCnt++;
                             continue;
                         }
-                    } else if (currentDrawData->attr & HU3D_ATTRANIM_ATTR_BMPANIM) {
+                    }
+                    else if (currentDrawData->attr & HU3D_ATTRANIM_ATTR_BMPANIM) {
                         currentBitmap = currentDrawData->bitMapPtr;
+                        if (currentBitmap == NULL) {
+                            if (tevStage < 8) {
+                                BmpPtrBak[tevStage] = PTR_INVALID;
+                            }
+                            continue;
+                        }
                         if (currentBitmap->dataFmt != HSF_BMPFMT_CI_IA8) {
-                            LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, (s32) tevStage); // or: tevStage | 0x0000?
-                        } else {
-                            LoadTexture(hsfDrawObject->model, currentDrawData->bitMapPtr, currentAttribute, (s32) tevStage);
+                            LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, (s32)tevStage);
+                        }
+                        else {
+                            LoadTexture(hsfDrawObject->model, currentDrawData->bitMapPtr, currentAttribute, (s32)tevStage);
                             LoadTexture(hsfDrawObject->model, currentDrawData->bitMapPtr, currentAttribute, textureIdx | HSF_TEXID_TL32);
-                            texCol[tevStage].r = (s16) textureIdx;
+                            texCol[tevStage].r = (s16)textureIdx;
                             texCol[tevStage].a = 2;
                             textureIdx++;
                         }
@@ -645,35 +870,48 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                             for (var_r24 = 0; var_r24 < 8; var_r24++) {
                                 BmpPtrBak[var_r24] = PTR_INVALID;
                             }
-                        } else {
+                        }
+                        else if (tevStage < 8) {
                             BmpPtrBak[tevStage] = PTR_INVALID;
                         }
                         totalTexCnt++;
                         continue;
                     }
                 }
-                if (BmpPtrBak[tevStage] != currentAttribute) {
-                    if (BmpPtrBak[tevStage] != PTR_INVALID && BmpPtrBak[tevStage]->bitmap == currentBitmap && currentAttribute->wrapS == BmpPtrBak[tevStage]->wrapS && currentAttribute->wrapT == BmpPtrBak[tevStage]->wrapT) {
-                        if (currentBitmap->dataFmt == HSF_BMPFMT_CI_IA8) {
-                            TL32F = 1;
-                        }
+                if (currentBitmap == NULL) {
+                    if (tevStage < 8) {
+                        BmpPtrBak[tevStage] = PTR_INVALID;
+                    }
+                    continue;
+                }
+                if (currentBitmap->dataFmt == HSF_BMPFMT_CI_IA8) {
+                    texCol[tevStage].a = 2;
+                    LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, (s32)tevStage);
+                    LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, textureIdx | HSF_TEXID_TL32);
+                    texCol[tevStage].r = (s16)textureIdx;
+                    TL32F = 1;
+                    if (tevStage < 8) {
+                        BmpPtrBak[tevStage] = PTR_INVALID;
+                    }
+                    if (textureIdx < 8) {
+                        BmpPtrBak[textureIdx] = PTR_INVALID;
+                    }
+                    textureIdx++;
+                    totalTexCnt++;
+                }
+                else if (tevStage >= 8 || BmpPtrBak[tevStage] != currentAttribute) {
+                    if (tevStage < 8 && BmpPtrBak[tevStage] != PTR_INVALID && BmpPtrBak[tevStage]->bitmap == currentBitmap && currentAttribute->wrapS == BmpPtrBak[tevStage]->wrapS && currentAttribute->wrapT == BmpPtrBak[tevStage]->wrapT) {
                         totalTexCacheCnt++;
-                    } else {
+                    }
+                    else {
                         texCol[tevStage].a = 0;
-                        if (currentBitmap->dataFmt != HSF_BMPFMT_CI_IA8) {
-                            LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, (s32) tevStage);
-                        } else {
-                            LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, (s32) tevStage);
-                            LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, textureIdx | HSF_TEXID_TL32);
-                            texCol[tevStage].r = (s16) textureIdx;
-                            texCol[tevStage].a = 2;
-                            textureIdx++;
-                        }
+                        LoadTexture(hsfDrawObject->model, currentBitmap, currentAttribute, (s32)tevStage);
                         if (currentBitmap->sizeX * currentBitmap->sizeY * currentBitmap->pixSize > 0x40000) {
                             for (var_r24 = 0; var_r24 < 8; var_r24++) {
                                 BmpPtrBak[var_r24] = PTR_INVALID;
                             }
-                        } else {
+                        }
+                        else if (tevStage < 8) {
                             BmpPtrBak[tevStage] = currentAttribute;
                         }
                         totalTexCnt++;
@@ -684,28 +922,37 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                 }
             }
             if (faceMaterial->refAlpha != 0.0f) {
-                reflectionMapNo = (s16) textureIdx;
+                reflectionMapNo = (s16)textureIdx;
                 shadowMapNo = reflectionMapNo + 1;
                 if (model->reflectType != -1) {
                     reflectAnimIdx = model->reflectType;
-                } else {
+                }
+                else {
                     reflectAnimIdx = reflectMapNo;
                 }
-                HuSprTexLoad(reflectAnim[reflectAnimIdx], 0, reflectionMapNo, GX_REPEAT, GX_REPEAT, GX_LINEAR);
-                BmpPtrBak[reflectionMapNo] = PTR_INVALID;
-            } else {
-                shadowMapNo = (s16) textureIdx;
+                FaceTexLoadSafe((reflectAnimIdx >= 0 && reflectAnimIdx < 5) ? reflectAnim[reflectAnimIdx] : NULL, reflectionMapNo, GX_REPEAT, GX_LINEAR, "reflect", reflectAnimIdx, object);
+                if (reflectionMapNo >= 0 && reflectionMapNo < 8) {
+                    BmpPtrBak[reflectionMapNo] = PTR_INVALID;
+                }
+            }
+            else {
+                shadowMapNo = (s16)textureIdx;
             }
             if (Hu3DShadowF != 0 && Hu3DShadowCamBit != 0 && (Hu3DObjInfoP->attr & HU3D_CONST_SHADOW_MAP)) {
                 toonMapNo = shadowMapNo + 1;
                 SetShadowTex();
-                BmpPtrBak[shadowMapNo] = PTR_INVALID;
-            } else {
+                if (shadowMapNo >= 0 && shadowMapNo < 8) {
+                    BmpPtrBak[shadowMapNo] = PTR_INVALID;
+                }
+            }
+            else {
                 toonMapNo = shadowMapNo;
             }
             if (model->attr & HU3D_ATTR_TOON_MAP) {
-                HuSprTexLoad(toonAnim, 0, toonMapNo, GX_CLAMP, GX_CLAMP, GX_LINEAR);
-                BmpPtrBak[toonMapNo] = PTR_INVALID;
+                FaceTexLoadSafe(toonAnim, toonMapNo, GX_CLAMP, GX_LINEAR, "toon", 0, object);
+                if (toonMapNo >= 0 && toonMapNo < 8) {
+                    BmpPtrBak[toonMapNo] = PTR_INVALID;
+                }
                 projectionMapNo = toonMapNo + 1;
             }
             else {
@@ -714,8 +961,10 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
             if (model->projBit != 0) {
                 for (tevStage = 0, var_r24 = 1; tevStage < 4; tevStage++, var_r24 <<= 1) {
                     if (var_r24 & model->projBit) {
-                        HuSprTexLoad(Hu3DProjection[tevStage].anim, 0, projectionMapNo + tevStage, GX_CLAMP, GX_CLAMP, GX_LINEAR);
-                        BmpPtrBak[projectionMapNo + tevStage] = PTR_INVALID;
+                        FaceTexLoadSafe(Hu3DProjection[tevStage].anim, projectionMapNo + tevStage, GX_CLAMP, GX_LINEAR, "projection", tevStage, object);
+                        if (projectionMapNo + tevStage >= 0 && projectionMapNo + tevStage < 8) {
+                            BmpPtrBak[projectionMapNo + tevStage] = PTR_INVALID;
+                        }
                         hiliteMapNo = projectionMapNo + tevStage + 1;
                     }
                 }
@@ -727,30 +976,39 @@ static void FaceDraw(HU3DDRAWOBJ *hsfDrawObject, HSFFACE *hsfFace) {
                 if (constData->hiliteMap == 0) {
                     if (faceMaterial->flags != 0) {
                         hiliteAnimIdx = ((faceMaterial->pass >> 4) & 0xF);
-                    } else {
+                    }
+                    else {
                         hiliteAnimIdx = ((object->mesh.matPass >> 4) & 0xF);
                     }
-                    HuSprTexLoad(hiliteAnim[hiliteAnimIdx], 0, hiliteMapNo, GX_CLAMP, GX_CLAMP, GX_LINEAR);
-                } else {
-                    HuSprTexLoad(constData->hiliteMap, 0, hiliteMapNo, GX_CLAMP, GX_CLAMP, GX_LINEAR);
+                    FaceTexLoadSafe((hiliteAnimIdx < 4) ? hiliteAnim[hiliteAnimIdx] : NULL, hiliteMapNo, GX_CLAMP, GX_LINEAR, "hilite", hiliteAnimIdx, object);
                 }
-                BmpPtrBak[toonMapNo] = PTR_INVALID;
+                else {
+                    FaceTexLoadSafe(constData->hiliteMap, hiliteMapNo, GX_CLAMP, GX_LINEAR, "const hilite", 0, object);
+                }
+                if (toonMapNo >= 0 && toonMapNo < 8) {
+                    BmpPtrBak[toonMapNo] = PTR_INVALID;
+                }
             }
-            SetTevStageTex(hsfDrawObject, faceMaterial);
+            if (!MatHookCall(hsfDrawObject, faceMaterial, flags)) {
+                SetTevStageTex(hsfDrawObject, faceMaterial);
+            }
         }
-        displayListPtr = (u8*) DLBufStartP + DrawData[drawCnt].dlOfs;
+        displayListPtr = (u8*)DLBufStartP + DrawData[drawCnt].dlOfs;
         GXCallDisplayList(displayListPtr, DrawData[drawCnt].dlSize);
-    } else {
-        displayListPtr = (u8*) DLBufStartP + DrawData[drawCnt].dlOfs;
+    }
+    else {
+        displayListPtr = (u8*)DLBufStartP + DrawData[drawCnt].dlOfs;
         GXCallDisplayList(displayListPtr, DrawData[drawCnt].dlSize);
     }
     drawCnt++;
 }
 
-static void SetTevStageNoTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
+static void
+SetTevStageNoTex(HU3DDRAWOBJ* drawObj, HSFMATERIAL* matP)
+{
     GXColor color;
-    HU3DMODEL *modelP;
-    HSFOBJECT *objPtr;
+    HU3DMODEL* modelP;
+    HSFOBJECT* objPtr;
     float hiliteScale;
     s16 j;
     s16 matHiliteF;
@@ -844,7 +1102,8 @@ static void SetTevStageNoTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
             texMap++;
             lightOnF = TRUE;
             matHiliteF = FALSE;
-        } else {
+        }
+        else {
             GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR1A1);
             GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_ONE, GX_CC_RASC, GX_CC_ZERO);
             GXSetTevColorOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
@@ -873,6 +1132,8 @@ static void SetTevStageNoTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
     FlushKColor();
     GXSetNumTexGens(texMap);
     GXSetNumTevStages(tevStage);
+    Hu3DTexGenNum = texMap;
+    Hu3DTevStageNum = tevStage;
     shading = (matHiliteF != 0) ? 2 : matP->vtxMode;
     if (shading != shadingBak) {
         shadingBak = shading;
@@ -920,7 +1181,9 @@ static void SetTevStageNoTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
 
 static Mtx refMtx = { { 0.25f, 0.0f, 0.0f, -0.5f }, { 0.0f, -0.25f, 0.0f, -0.5f }, { 0.0f, 0.0f, 0.25f, -0.5f } };
 
-static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
+static void
+SetTevStageTex(HU3DDRAWOBJ* drawObj, HSFMATERIAL* matP)
+{
     GXColor color;
     GXTexMapID bumpTexMap;
     GXTevStageID bumpTevStage;
@@ -928,10 +1191,10 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
     u32 flags;
     GXChannelID colorChan;
     u32 alphaLightF;
-    HSFATTRIBUTE *attrP;
-    HSFOBJECT *objPtr;
-    HU3DMODEL *modelP;
-    HU3DATTRANIM *animWorkP;
+    HSFATTRIBUTE* attrP;
+    HSFOBJECT* objPtr;
+    HU3DMODEL* modelP;
+    HU3DATTRANIM* animWorkP;
     GXTevAlphaArg alphaSrc;
     float hiliteScale;
     u16 kColorId;
@@ -952,11 +1215,13 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
     flags = objPtr->flags | matP->flags;
     if (matP->vtxMode == 2 || matP->vtxMode == 3) {
         matHiliteF = TRUE;
-    } else {
+    }
+    else {
         matHiliteF = FALSE;
         if (matP->vtxMode == 0 || matP->vtxMode == 5) {
             lightOnF = GX_FALSE;
-        } else {
+        }
+        else {
             lightOnF = GX_TRUE;
         }
     }
@@ -964,7 +1229,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
         colorChan = GX_COLOR0A0;
         alphaSrc = GX_CA_RASA;
         alphaLightF = TRUE;
-    } else {
+    }
+    else {
         colorChan = GX_COLOR0;
         alphaSrc = GX_CA_KONST;
         alphaLightF = FALSE;
@@ -974,14 +1240,21 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
         attrP = &objPtr->mesh.attribute[matP->attr[0]];
         if (attrP->scale.x != 1.0f || attrP->scale.y != 1.0f) {
             MTXScale(mtx, 1.0f / attrP->scale.x, 1.0f / attrP->scale.y, 1.0f);
-            mtxTransCat(mtx, -attrP->trans.x, -attrP->trans.y, 0.0f);
+            if (omMp7OvlNow()) {
+                mtxTransCat(mtx, -attrP->trans.x / attrP->scale.x, -attrP->trans.y / attrP->scale.y, 0.0f);
+            }
+            else {
+                mtxTransCat(mtx, -attrP->trans.x, -attrP->trans.y, 0.0f);
+            }
             GXLoadTexMtxImm(mtx, texMtxTbl[texCoordId], GX_MTX2x4);
             GXSetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, texMtxTbl[texCoordId]);
-        } else if (attrP->trans.x != 0.0f || attrP->trans.y != 0.0f) {
+        }
+        else if (attrP->trans.x != 0.0f || attrP->trans.y != 0.0f) {
             MTXTrans(mtx, -attrP->trans.x, -attrP->trans.y, 0.0f);
             GXLoadTexMtxImm(mtx, texMtxTbl[texCoordId], GX_MTX2x4);
             GXSetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, texMtxTbl[texCoordId]);
-        } else {
+        }
+        else {
             GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
         }
         if (attrP->unk20 == 1.0f) {
@@ -990,13 +1263,22 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 if (animWorkP->attr & HU3D_ATTRANIM_ATTR_TEXMTX) {
                     GXLoadTexMtxImm(Hu3DTexScrData[animWorkP->texScrId].texMtx, GX_TEXMTX0, GX_MTX2x4);
                     GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_TEXMTX0, GX_FALSE, GX_PTIDENTITY);
-                } else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM3D) {
+                }
+                else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM3D) {
                     MTXScale(mtx, 1.0f / animWorkP->scale3D.x, 1.0f / animWorkP->scale3D.y, 1.0f / animWorkP->scale3D.z);
                     mtxRotCat(mtx, animWorkP->rot.x, animWorkP->rot.y, animWorkP->rot.z);
-                    mtxTransCat(mtx, -animWorkP->trans3D.x, -animWorkP->trans3D.y, -animWorkP->trans3D.z);
+                    if (omMp7OvlNow()) {
+                        Mtx transMtx;
+                        MTXTrans(transMtx, -animWorkP->trans3D.x, -animWorkP->trans3D.y, -animWorkP->trans3D.z);
+                        MTXConcat(mtx, transMtx, mtx);
+                    }
+                    else {
+                        mtxTransCat(mtx, -animWorkP->trans3D.x, -animWorkP->trans3D.y, -animWorkP->trans3D.z);
+                    }
                     GXLoadTexMtxImm(mtx, GX_TEXMTX0, GX_MTX2x4);
                     GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_TEXMTX0, GX_FALSE, GX_PTIDENTITY);
-                } else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM2D) {
+                }
+                else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM2D) {
                     MTXScale(mtx, animWorkP->scale.x, animWorkP->scale.y, 1.0f);
                     mtxTransCat(mtx, animWorkP->trans.x, animWorkP->trans.y, 0.0f);
                     GXLoadTexMtxImm(mtx, GX_TEXMTX0, GX_MTX2x4);
@@ -1011,7 +1293,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_KONST);
                 GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                 tevStage++;
-            } else {
+            }
+            else {
                 GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0);
                 if (!(modelP->attr & HU3D_ATTR_TOON_MAP)) {
                     if (texCol[0].a == 1) {
@@ -1028,7 +1311,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                         GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_APREV, alphaSrc, GX_CA_ZERO);
                         GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                         tevStage++;
-                    } else if (texCol[0].a == 2) {
+                    }
+                    else if (texCol[0].a == 2) {
                         GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_RED, GX_CH_ALPHA, GX_CH_ALPHA, GX_CH_ALPHA);
                         GXSetTevSwapModeTable(GX_TEV_SWAP2, GX_CH_BLUE, GX_CH_BLUE, GX_CH_BLUE, GX_CH_ALPHA);
                         GXSetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP1);
@@ -1044,7 +1328,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                         GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                         GXSetTevOrder(tevStage, GX_TEXCOORD0, texCol->r, GX_COLOR_NULL);
                         tevStage++;
-                    } else {
+                    }
+                    else {
                         GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO);
                         GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                         GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, alphaSrc, GX_CA_ZERO);
@@ -1075,12 +1360,12 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
         color.a = 255.0f * (1.0f - matP->invAlpha);
         GXSetTevColor(GX_TEVREG0, color);
         if (matP->refAlpha != 0.0f) {
-            SetReflect(drawObj, tevStage, (u16) texCoordId, 255.0f * matP->refAlpha);
+            SetReflect(drawObj, tevStage, (u16)texCoordId, 255.0f * matP->refAlpha);
             texCoordId++;
             tevStage++;
         }
         if (Hu3DShadowF != 0 && Hu3DShadowCamBit != 0 && (Hu3DObjInfoP->attr & 8)) {
-            SetShadow(drawObj, tevStage, (u16) texCoordId);
+            SetShadow(drawObj, tevStage, (u16)texCoordId);
             texCoordId++;
             tevStage++;
         }
@@ -1103,11 +1388,13 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 texCoordId++;
                 matHiliteF = 0;
                 lightOnF = 1;
-            } else {
+            }
+            else {
                 if (attrP->unk20 == 1.0f) {
                     GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR1A1);
                     GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_ONE, GX_CC_RASC, GX_CC_ZERO);
-                } else {
+                }
+                else {
                     GXSetTexCoordGen2(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
                     GXSetTevOrder(tevStage, texCoordId, GX_TEXMAP0, GX_COLOR1A1);
                     GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_CPREV);
@@ -1118,7 +1405,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                 tevStage++;
             }
-        } else if (matP->invAlpha != 0.0f) {
+        }
+        else if (matP->invAlpha != 0.0f) {
             GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
             GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_CPREV);
             GXSetTevColorOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
@@ -1129,13 +1417,14 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
         if (modelP->projBit != 0) {
             for (i = 0, j = 1; i < HU3D_PROJ_MAX; i++, j <<= 1) {
                 if (j & modelP->projBit) {
-                    SetProjection(drawObj, tevStage, i, (u16) texCoordId, projectionMapNo + i, texMtxTbl[i + 3]);
+                    SetProjection(drawObj, tevStage, i, (u16)texCoordId, projectionMapNo + i, texMtxTbl[i + 3]);
                     texCoordId++;
                     tevStage += 2;
                 }
             }
         }
-    } else {
+    }
+    else {
         texBlendF = FALSE;
         texCoordId = 0;
         bumpTexMap = -1;
@@ -1159,51 +1448,71 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
                 texCoordId++;
                 texBlendF = TRUE;
-            } else if (attrP->unk20 != 1.0f) {
+            }
+            else if (attrP->unk20 != 1.0f) {
                 texMapId = i;
                 continue;
-            } else {
+            }
+            else {
                 if (attrP->animWorkP) {
                     animWorkP = attrP->animWorkP;
                     if (animWorkP->attr & HU3D_ATTRANIM_ATTR_TEXMTX) {
                         GXLoadTexMtxImm(Hu3DTexScrData[animWorkP->texScrId].texMtx, texMtxTbl[texCoordId], GX_MTX2x4);
                         GXSetTexCoordGen(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, texMtxTbl[texCoordId]);
-                        tevTexCoordId = (u16) texCoordId;
+                        tevTexCoordId = (u16)texCoordId;
                         texCoordId++;
-                    } else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM3D) {
+                    }
+                    else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM3D) {
                         MTXScale(mtx, 1.0f / animWorkP->scale3D.x, 1.0f / animWorkP->scale3D.y, 1.0f / animWorkP->scale3D.z);
                         mtxRotCat(mtx, animWorkP->rot.x, animWorkP->rot.y, animWorkP->rot.z);
-                        mtxTransCat(mtx, -animWorkP->trans3D.x, -animWorkP->trans3D.y, -animWorkP->trans3D.z);
+                        if (omMp7OvlNow()) {
+                            Mtx transMtx;
+                            MTXTrans(transMtx, -animWorkP->trans3D.x, -animWorkP->trans3D.y, -animWorkP->trans3D.z);
+                            MTXConcat(mtx, transMtx, mtx);
+                        }
+                        else {
+                            mtxTransCat(mtx, -animWorkP->trans3D.x, -animWorkP->trans3D.y, -animWorkP->trans3D.z);
+                        }
                         GXLoadTexMtxImm(mtx, texMtxTbl[texCoordId], GX_MTX2x4);
                         GXSetTexCoordGen(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, texMtxTbl[texCoordId]);
-                        tevTexCoordId = (u16) texCoordId;
+                        tevTexCoordId = (u16)texCoordId;
                         texCoordId++;
-                    } else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM2D) {
+                    }
+                    else if (animWorkP->attr & HU3D_ATTRANIM_ATTR_ANIM2D) {
                         MTXScale(mtx, animWorkP->scale.x, animWorkP->scale.y, 1.0f);
                         mtxTransCat(mtx, animWorkP->trans.x, animWorkP->trans.y, 0.0f);
                         GXLoadTexMtxImm(mtx, texMtxTbl[texCoordId], GX_MTX2x4);
                         GXSetTexCoordGen(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, texMtxTbl[texCoordId]);
-                        tevTexCoordId = (u16) texCoordId;
-                        texCoordId++;
-                    } else {
-                        GXSetTexCoordGen2(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
-                        tevTexCoordId = (u16) texCoordId;
+                        tevTexCoordId = (u16)texCoordId;
                         texCoordId++;
                     }
-                } else {
+                    else {
+                        GXSetTexCoordGen2(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+                        tevTexCoordId = (u16)texCoordId;
+                        texCoordId++;
+                    }
+                }
+                else {
                     if (attrP->scale.x != 1.0f || attrP->scale.y != 1.0f) {
                         MTXScale(mtx, 1.0f / attrP->scale.x, 1.0f / attrP->scale.y, 1.0f);
-                        mtxTransCat(mtx, -attrP->trans.x, -attrP->trans.y, 0.0f);
+                        if (omMp7OvlNow()) {
+                            mtxTransCat(mtx, -attrP->trans.x / attrP->scale.x, -attrP->trans.y / attrP->scale.y, 0.0f);
+                        }
+                        else {
+                            mtxTransCat(mtx, -attrP->trans.x, -attrP->trans.y, 0.0f);
+                        }
                         GXLoadTexMtxImm(mtx, texMtxTbl[texCoordId], GX_MTX2x4);
                         GXSetTexCoordGen(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, texMtxTbl[texCoordId]);
-                    } else if (attrP->trans.x != 0.0f || attrP->trans.y != 0.0f) {
+                    }
+                    else if (attrP->trans.x != 0.0f || attrP->trans.y != 0.0f) {
                         MTXTrans(mtx, -attrP->trans.x, -attrP->trans.y, 0.0f);
                         GXLoadTexMtxImm(mtx, texMtxTbl[texCoordId], GX_MTX2x4);
                         GXSetTexCoordGen(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, texMtxTbl[texCoordId]);
-                    } else {
+                    }
+                    else {
                         GXSetTexCoordGen2(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
                     }
-                    tevTexCoordId = (u16) texCoordId;
+                    tevTexCoordId = (u16)texCoordId;
                     texCoordId++;
                 }
                 GXSetTevOrder(tevStage, tevTexCoordId, i, GX_COLOR0A0);
@@ -1221,7 +1530,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                         GXSetTevOrder(tevStage, tevTexCoordId, i, colorChan);
                         GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_CPREV, GX_CC_KONST, GX_CC_ZERO);
                         GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_TEXA, GX_CA_KONST, GX_CA_ZERO);
-                    } else if (texCol[i].a == 2) {
+                    }
+                    else if (texCol[i].a == 2) {
                         GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_RED, GX_CH_ALPHA, GX_CH_ALPHA, GX_CH_ALPHA);
                         GXSetTevSwapModeTable(GX_TEV_SWAP2, GX_CH_BLUE, GX_CH_BLUE, GX_CH_BLUE, GX_CH_ALPHA);
                         GXSetTevSwapMode(tevStage, GX_TEV_SWAP0, GX_TEV_SWAP1);
@@ -1234,16 +1544,19 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                         SetKColorRGB(tevStage, &secondTev);
                         GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_TEXC, GX_CC_KONST, GX_CC_C2);
                         GXSetTevAlphaIn(tevStage, GX_CA_APREV, GX_CA_KONST, GX_CA_TEXA, GX_CA_ZERO);
-                        GXSetTevOrder(tevStage, GX_TEXCOORD0, texCol->r, GX_COLOR_NULL);
-                    } else {
+                        GXSetTevOrder(tevStage, GX_TEXCOORD0, texCol[i].r, GX_COLOR_NULL);
+                    }
+                    else {
                         GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO);
                         GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_TEXA, alphaSrc, GX_CA_ZERO);
                     }
-                } else if (texBlendF) {
+                }
+                else if (texBlendF) {
                     GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_CPREV, GX_CC_TEXC, GX_CC_ZERO);
                     GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_TEXA);
                     texBlendF = 0;
-                } else if (attrP->unk8[2] == 0) {
+                }
+                else if (attrP->unk8[2] == 0) {
                     if (attrP->kColor != 1.0f) {
                         color.a = attrP->kColor * 255.0f;
                         SetKColorRGB(tevStage, &color);
@@ -1255,7 +1568,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                         GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
                         GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_C2, GX_CC_A2, GX_CC_ZERO);
                         GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
-                    } else {
+                    }
+                    else {
                         GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_ZERO);
                         GXSetTevColorOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG2);
                         GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO);
@@ -1265,7 +1579,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                         GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_C2, GX_CC_TEXA, GX_CC_ZERO);
                         GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
                     }
-                } else if (texCol[i].a == 1) {
+                }
+                else if (texCol[i].a == 1) {
                     color = texCol[i];
                     color.a = 0xFF;
                     SetKColorRGB(tevStage, &color);
@@ -1278,7 +1593,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                     SetKColor(tevStage, attrP->kColor * 255.0f);
                     GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_C2, GX_CC_KONST, GX_CC_ZERO);
                     GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_TEXA, GX_CA_APREV, GX_CA_ZERO);
-                } else if (texCol[i].a == 2) {
+                }
+                else if (texCol[i].a == 2) {
                     GXSetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_RED, GX_CH_ALPHA, GX_CH_ALPHA, GX_CH_ALPHA);
                     GXSetTevSwapModeTable(GX_TEV_SWAP2, GX_CH_BLUE, GX_CH_BLUE, GX_CH_BLUE, GX_CH_ALPHA);
                     GXSetTevSwapMode(tevStage, GX_TEV_SWAP0, GX_TEV_SWAP1);
@@ -1291,8 +1607,9 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                     SetKColorRGB(tevStage, &secondTev);
                     GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_TEXC, GX_CC_KONST, GX_CC_C2);
                     GXSetTevAlphaIn(tevStage, GX_CA_APREV, GX_CA_KONST, GX_CA_TEXA, GX_CA_ZERO);
-                    GXSetTevOrder(tevStage, GX_TEXCOORD0, texCol->r, GX_COLOR_NULL);
-                } else {
+                    GXSetTevOrder(tevStage, GX_TEXCOORD0, texCol[i].r, GX_COLOR_NULL);
+                }
+                else {
                     SetKColor(tevStage, attrP->kColor * 255.0f);
                     GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_TEXC, GX_CC_KONST, GX_CC_ZERO);
                     GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_TEXA, GX_CA_APREV, GX_CA_ZERO);
@@ -1329,7 +1646,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 GXSetTevColorOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                 GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
                 GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
-            } else {
+            }
+            else {
                 SetKColor(tevStage, matP->refAlpha * 255.0f);
                 GXSetTexCoordGen2(texCoordId, GX_TG_MTX2x4, GX_TG_NRM, GX_TEXMTX8, GX_FALSE, GX_PTIDENTITY);
                 GXSetTevOrder(tevStage, texCoordId, reflectionMapNo, GX_COLOR0A0);
@@ -1348,7 +1666,7 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
             texCoordId++;
         }
         if (Hu3DShadowF != 0 && Hu3DShadowCamBit != 0 && (Hu3DObjInfoP->attr & HU3D_CONST_SHADOW_MAP)) {
-            SetShadow(drawObj, tevStage, (u16) texCoordId);
+            SetShadow(drawObj, tevStage, (u16)texCoordId);
             texCoordId++;
             tevStage++;
         }
@@ -1370,7 +1688,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                     GXSetTevColorOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                     GXSetTevAlphaIn(tevStage, GX_CA_ZERO, GX_CA_APREV, GX_CA_A0, GX_CA_ZERO);
                     GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
-                } else {
+                }
+                else {
                     GXSetTexCoordGen2(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
                     GXSetTevOrder(tevStage, texCoordId, texMapId, GX_COLOR0A0);
                     GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_TEXC, GX_CC_ONE, GX_CC_ZERO);
@@ -1390,11 +1709,13 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 texCoordId++;
                 matHiliteF = FALSE;
                 lightOnF = GX_TRUE;
-            } else {
+            }
+            else {
                 if (texMapId == -1) {
                     GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR1A1);
                     GXSetTevColorIn(tevStage, GX_CC_CPREV, GX_CC_ONE, GX_CC_RASC, GX_CC_ZERO);
-                } else {
+                }
+                else {
                     GXSetTexCoordGen2(texCoordId, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
                     GXSetTevOrder(tevStage, texCoordId, texMapId, GX_COLOR1A1);
                     GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_TEXC, GX_CC_RASC, GX_CC_CPREV);
@@ -1405,7 +1726,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
                 GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                 tevStage++;
             }
-        } else if (matP->invAlpha != 0.0f) {
+        }
+        else if (matP->invAlpha != 0.0f) {
             GXSetTevOrder(tevStage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
             GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_CPREV);
             GXSetTevColorOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
@@ -1416,7 +1738,7 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
         if (modelP->projBit != 0) {
             for (i = 0, j = 1; i < HU3D_PROJ_MAX; i++, j <<= 1) {
                 if (j & modelP->projBit) {
-                    SetProjection(drawObj, tevStage, i, (u16) texCoordId, projectionMapNo + i, texMtxTbl[i + 3]);
+                    SetProjection(drawObj, tevStage, i, (u16)texCoordId, projectionMapNo + i, texMtxTbl[i + 3]);
                     texCoordId++;
                     tevStage += 2;
                 }
@@ -1431,6 +1753,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
     FlushKColor();
     GXSetNumTexGens(texCoordId);
     GXSetNumTevStages(tevStage);
+    Hu3DTexGenNum = texCoordId;
+    Hu3DTevStageNum = tevStage;
     if (matP->vtxMode != shadingBak) {
         shadingBak = matP->vtxMode;
         lightBit = Hu3DLightSet(drawObj->model, &Hu3DCameraMtx, &Hu3DCameraMtxXPose, (matHiliteF) ? matP->hiliteScale : 0.0f);
@@ -1466,7 +1790,8 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
             else {
                 GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
             }
-        } else {
+        }
+        else {
             GXSetChanCtrl(GX_COLOR0, lightOnF, GX_SRC_REG, GX_SRC_REG, lightBit, GX_DF_CLAMP, GX_AF_SPOT);
             GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
         }
@@ -1474,8 +1799,7 @@ static void SetTevStageTex(HU3DDRAWOBJ *drawObj, HSFMATERIAL *matP) {
     }
 }
 
-static s32 kColorSelTbl[] = { GX_TEV_KCSEL_K0_R, GX_TEV_KCSEL_K0_G, GX_TEV_KCSEL_K0_B, GX_TEV_KCSEL_K1_R, GX_TEV_KCSEL_K1_G, GX_TEV_KCSEL_K1_B,
-    GX_TEV_KCSEL_K2_R, GX_TEV_KCSEL_K2_G, GX_TEV_KCSEL_K2_B, GX_TEV_KCSEL_K3_R, GX_TEV_KCSEL_K3_G, GX_TEV_KCSEL_K3_B };
+static s32 kColorSelTbl[] = { GX_TEV_KCSEL_K0_R, GX_TEV_KCSEL_K0_G, GX_TEV_KCSEL_K0_B, GX_TEV_KCSEL_K1_R, GX_TEV_KCSEL_K1_G, GX_TEV_KCSEL_K1_B, GX_TEV_KCSEL_K2_R, GX_TEV_KCSEL_K2_G, GX_TEV_KCSEL_K2_B, GX_TEV_KCSEL_K3_R, GX_TEV_KCSEL_K3_G, GX_TEV_KCSEL_K3_B };
 
 static s32 kColorTbl[] = { GX_KCOLOR0, GX_KCOLOR1, GX_KCOLOR2, GX_KCOLOR3 };
 
@@ -1483,11 +1807,14 @@ static s32 kColorSelTbl2[] = { GX_TEV_KCSEL_K0, GX_TEV_KCSEL_K1, GX_TEV_KCSEL_K2
 
 static s32 kColorSelATbl[] = { GX_TEV_KASEL_K0_A, GX_TEV_KASEL_K1_A, GX_TEV_KASEL_K2_A, GX_TEV_KASEL_K3_A };
 
-static GXTevKColorSel SetKColor(GXTevStageID tevStage, u8 color)
+static GXTevKColorSel
+SetKColor(GXTevStageID tevStage, u8 color)
 {
     GXTevKColorSel kColorSel;
+    s32 idx;
 
-    switch (kColorIdx % 3) {
+    idx = (kColorIdx < 12) ? kColorIdx : 11;
+    switch (idx % 3) {
         case 0:
             kColor.r = color;
             break;
@@ -1497,51 +1824,64 @@ static GXTevKColorSel SetKColor(GXTevStageID tevStage, u8 color)
         case 2:
             kColor.b = color;
             kColor.a = 0xFF;
-            GXSetTevKColor(kColorTbl[kColorIdx / 3], kColor);
+            GXSetTevKColor(kColorTbl[idx / 3], kColor);
             break;
     }
-    kColorSel = kColorSelTbl[kColorIdx];
+    kColorSel = kColorSelTbl[idx];
     GXSetTevKColorSel(tevStage, kColorSel);
-    GXSetTevKAlphaSel(tevStage, kColorSelATbl[kColorIdx / 3]);
-    kColorIdx++;
-    if (kColorIdx > 12) {
-        kColorIdx = 11;
+    GXSetTevKAlphaSel(tevStage, kColorSelATbl[idx / 3]);
+    MARK_KALPHA_DIRTY(tevStage);
+    if (kColorIdx < 12) {
+        kColorIdx++;
     }
     return kColorSel;
 }
 
-static GXTevKColorSel SetKColorRGB(GXTevStageID tevStage, GXColor *color)
+static GXTevKColorSel
+SetKColorRGB(GXTevStageID tevStage, GXColor* color)
 {
     GXTevKColorSel kColorSel;
+    s32 slot;
 
-    GXSetTevKColor(kColorTbl[kColorIdx / 3], kColor);
-    kColorIdx = ((kColorIdx / 3) + 1) * 3;
-    GXSetTevKColor(kColorTbl[kColorIdx / 3], *color);
-    kColorSel = kColorSelTbl2[kColorIdx / 3];
+    if (kColorIdx / 3 < 4) {
+        GXSetTevKColor(kColorTbl[kColorIdx / 3], kColor);
+    }
+    slot = (kColorIdx / 3) + 1;
+    if (slot >= 4) {
+        slot = 3;
+    }
+    kColorIdx = slot * 3;
+    GXSetTevKColor(kColorTbl[slot], *color);
+    kColorSel = kColorSelTbl2[slot];
     GXSetTevKColorSel(tevStage, kColorSel);
-    GXSetTevKAlphaSel(tevStage, kColorSelATbl[kColorIdx / 3]);
+    GXSetTevKAlphaSel(tevStage, kColorSelATbl[slot]);
+    MARK_KALPHA_DIRTY(tevStage);
     kColorIdx += 3;
     if (kColorIdx > 12) {
-        kColorIdx = 11;
+        kColorIdx = 12;
     }
     return kColorSel;
 }
 
-static void FlushKColor(void)
+static void
+FlushKColor(void)
 {
     kColor.a = 0xFF;
-    if (kColorIdx % 3 != 0) {
+    if (kColorIdx % 3 != 0 && kColorIdx / 3 < 4) {
         GXSetTevKColor(kColorTbl[kColorIdx / 3], kColor);
     }
 }
 
-static void SetReflect(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 texCoord, u8 color)
+static void
+SetReflect(HU3DDRAWOBJ* drawObj, s16 tevStage, s16 texCoord, u8 color)
 {
     GXTevKColorSel kColorSel;
+    s32 idx;
     Mtx sp3C;
     Mtx spC;
 
-    switch (kColorIdx % 3) {
+    idx = (kColorIdx < 12) ? kColorIdx : 11;
+    switch (idx % 3) {
         case 0:
             kColor.r = color;
             break;
@@ -1551,15 +1891,15 @@ static void SetReflect(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 texCoord, u8 colo
         case 2:
             kColor.b = color;
             kColor.a = 0xFF;
-            GXSetTevKColor(kColorTbl[kColorIdx / 3], kColor);
+            GXSetTevKColor(kColorTbl[idx / 3], kColor);
             break;
     }
-    kColorSel = kColorSelTbl[kColorIdx];
+    kColorSel = kColorSelTbl[idx];
     GXSetTevKColorSel(tevStage, kColorSel);
-    GXSetTevKAlphaSel(tevStage, kColorSelATbl[kColorIdx / 3]);
-    kColorIdx++;
-    if (kColorIdx > 12) {
-        kColorIdx = 11;
+    GXSetTevKAlphaSel(tevStage, kColorSelATbl[idx / 3]);
+    MARK_KALPHA_DIRTY(tevStage);
+    if (kColorIdx < 12) {
+        kColorIdx++;
     }
     GXSetTexCoordGen2(texCoord, GX_TG_MTX2x4, GX_TG_NRM, GX_TEXMTX8, GX_FALSE, GX_PTIDENTITY);
     GXSetTevOrder(tevStage, texCoord, reflectionMapNo, GX_COLOR0A0);
@@ -1575,15 +1915,18 @@ static void SetReflect(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 texCoord, u8 colo
     GXLoadTexMtxImm(spC, GX_TEXMTX8, GX_MTX2x4);
 }
 
-static void SetProjection(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 projNo, s16 texCoord, GXTexMapID texMap, u32 texMtx)
+static void
+SetProjection(HU3DDRAWOBJ* drawObj, s16 tevStage, s16 projNo, s16 texCoord, GXTexMapID texMap, u32 texMtx)
 {
     GXTevKColorSel kColorSel;
+    s32 idx;
     u8 color;
 
     GXSetTexCoordGen2(texCoord, GX_TG_MTX3x4, GX_TG_POS, texMtx, GX_FALSE, GX_PTIDENTITY);
     GXSetTevOrder(tevStage, texCoord, texMap, GX_COLOR0A0);
     color = Hu3DProjection[projNo].alpha;
-    switch (kColorIdx % 3) {
+    idx = (kColorIdx < 12) ? kColorIdx : 11;
+    switch (idx % 3) {
         case 0:
             kColor.r = color;
             break;
@@ -1593,15 +1936,15 @@ static void SetProjection(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 projNo, s16 te
         case 2:
             kColor.b = color;
             kColor.a = 0xFF;
-            GXSetTevKColor(kColorTbl[kColorIdx / 3], kColor);
+            GXSetTevKColor(kColorTbl[idx / 3], kColor);
             break;
     }
-    kColorSel = kColorSelTbl[kColorIdx];
+    kColorSel = kColorSelTbl[idx];
     GXSetTevKColorSel(tevStage, kColorSel);
-    GXSetTevKAlphaSel(tevStage, kColorSelATbl[kColorIdx / 3]);
-    kColorIdx++;
-    if (kColorIdx > 12) {
-        kColorIdx = 11;
+    GXSetTevKAlphaSel(tevStage, kColorSelATbl[idx / 3]);
+    MARK_KALPHA_DIRTY(tevStage);
+    if (kColorIdx < 12) {
+        kColorIdx++;
     }
     GXSetTevColorIn(tevStage, GX_CC_ZERO, GX_CC_TEXA, GX_CC_KONST, GX_CC_ZERO);
     GXSetTevColorOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG2);
@@ -1615,7 +1958,9 @@ static void SetProjection(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 projNo, s16 te
     GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
 }
 
-static void SetShadowTex(void) {
+static void
+SetShadowTex(void)
+{
     GXTexObj texObj;
     // TODO cache, but remember that buf and maybe unk_02 too can be reassigned
     GXInitTexObj(&texObj, Hu3DShadowData.buf, Hu3DShadowData.size, Hu3DShadowData.size, GX_TF_I8, GX_CLAMP, GX_CLAMP, GX_FALSE);
@@ -1626,7 +1971,8 @@ static void SetShadowTex(void) {
 #endif
 }
 
-static void SetShadow(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 texCoord)
+static void
+SetShadow(HU3DDRAWOBJ* drawObj, s16 tevStage, s16 texCoord)
 {
     GXSetTexCoordGen2(texCoord, GX_TG_MTX3x4, GX_TG_POS, GX_TEXMTX9, GX_FALSE, GX_PTIDENTITY);
     GXSetTevOrder(tevStage, texCoord, shadowMapNo, GX_COLOR0A0);
@@ -1636,18 +1982,24 @@ static void SetShadow(HU3DDRAWOBJ *drawObj, s16 tevStage, s16 texCoord)
     GXSetTevAlphaOp(tevStage, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
 }
 
-static void FaceDrawShadow(HU3DDRAWOBJ *drawObj, HSFFACE *face) {
-    HSFOBJECT *objPtr;
-    HU3DMODEL *modelP;
-    HSFCONSTDATA *constDataP;
-    HSFMATERIAL *matP;
-    void *list;
+static void
+FaceDrawShadow(HU3DDRAWOBJ* drawObj, HSFFACE* face)
+{
+    HSFOBJECT* objPtr;
+    HU3DMODEL* modelP;
+    HSFCONSTDATA* constDataP;
+    HSFMATERIAL* matP;
+    void* list;
     GXColor color;
     s16 vtxMode;
 
     objPtr = drawObj->object;
     modelP = drawObj->model;
     constDataP = objPtr->constData;
+    if (objPtr->mesh.material == NULL || constDataP == NULL) {
+        drawCnt++;
+        return;
+    }
     matP = &objPtr->mesh.material[face->mat & 0xFFF];
     if (matP != materialBak) {
         if (!(constDataP->attr & HU3D_CONST_SHADOW)) {
@@ -1736,7 +2088,7 @@ static void FaceDrawShadow(HU3DDRAWOBJ *drawObj, HSFFACE *face) {
         }
         GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
         GXSetChanCtrl(GX_COLOR1A1, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
-        list = (u8 *)DLBufStartP + DrawData[drawCnt].dlOfs;
+        list = (u8*)DLBufStartP + DrawData[drawCnt].dlOfs;
         GXCallDisplayList(list, DrawData[drawCnt].dlSize);
     }
     else {
@@ -1744,19 +2096,20 @@ static void FaceDrawShadow(HU3DDRAWOBJ *drawObj, HSFFACE *face) {
             drawCnt++;
             return;
         }
-        list = (u8 *)DLBufStartP + DrawData[drawCnt].dlOfs;
+        list = (u8*)DLBufStartP + DrawData[drawCnt].dlOfs;
         GXCallDisplayList(list, DrawData[drawCnt].dlSize);
     }
     drawCnt++;
 }
 
-static void LoadTexture(HU3DMODEL *modelP, HSFBITMAP *bmpPtr, HSFATTRIBUTE *attrP, s16 texId)
+static void
+LoadTexture(HU3DMODEL* modelP, HSFBITMAP* bmpPtr, HSFATTRIBUTE* attrP, s16 texId)
 #ifdef OPTIMIZED_TEXTURE_LOADING
 {
     // Optimized PC version
     // The texture is saved onto the attribute on PC and destroyed later in KillHSF
-    GXTexObj *tex_obj = &attrP->tex_obj;
-    GXTlutObj *tlut_obj = &attrP->tlut_obj;
+    GXTexObj* tex_obj = &attrP->tex_obj;
+    GXTlutObj* tlut_obj = &attrP->tlut_obj;
     s16 var_r27;
     s16 var_r26;
     s16 var_r22;
@@ -1863,7 +2216,7 @@ static void LoadTexture(HU3DMODEL *modelP, HSFBITMAP *bmpPtr, HSFATTRIBUTE *attr
                 tlut_obj = &attrP->tlut8000_obj;
                 tex_obj = &attrP->tex8000_obj;
                 if (!attrP->tlut8000_initialized) {
-                    GXInitTlutObj(tlut_obj, &((s16 *)bmpPtr->palData)[(bmpPtr->palSize + 0xF) & 0xFFF0], GX_TL_IA8, bmpPtr->palSize);
+                    GXInitTlutObj(tlut_obj, &((s16*)bmpPtr->palData)[(bmpPtr->palSize + 0xF) & 0xFFF0], GX_TL_IA8, bmpPtr->palSize);
                     attrP->tlut8000_initialized = TRUE;
                 }
                 GXLoadTlut(tlut_obj, texId & 0x7FFF);
@@ -1901,8 +2254,7 @@ static void LoadTexture(HU3DMODEL *modelP, HSFBITMAP *bmpPtr, HSFATTRIBUTE *attr
     }
     // Animated HSF materials can reuse the same cached GXTexObj while swapping to another bitmap frame.
     // Refresh only the backing data pointer so dice faces animate without rebuilding the whole texture object.
-    if (((tex_obj == &attrP->tex_obj && attrP->tex_initialized) || (tex_obj == &attrP->tex8000_obj && attrP->tex8000_initialized))
-        && GXGetTexObjData(tex_obj) != bmpPtr->data) {
+    if (((tex_obj == &attrP->tex_obj && attrP->tex_initialized) || (tex_obj == &attrP->tex8000_obj && attrP->tex8000_initialized)) && GXGetTexObjData(tex_obj) != bmpPtr->data) {
         GXInitTexObjData(tex_obj, bmpPtr->data);
     }
     // The 0x8000 texture path tracks its own initialized flag in the switch above.
@@ -2006,7 +2358,7 @@ static void LoadTexture(HU3DMODEL *modelP, HSFBITMAP *bmpPtr, HSFATTRIBUTE *attr
             break;
         case HSF_BMPFMT_CI_IA8:
             if (texId & HSF_TEXID_TL32) {
-                GXInitTlutObj(&tlutObj, &((s16 *)bmpPtr->palData)[(bmpPtr->palSize + 0xF) & 0xFFF0], GX_TL_IA8, bmpPtr->palSize);
+                GXInitTlutObj(&tlutObj, &((s16*)bmpPtr->palData)[(bmpPtr->palSize + 0xF) & 0xFFF0], GX_TL_IA8, bmpPtr->palSize);
             }
             else {
                 GXInitTlutObj(&tlutObj, bmpPtr->palData, GX_TL_IA8, bmpPtr->palSize);
@@ -2025,9 +2377,11 @@ static void LoadTexture(HU3DMODEL *modelP, HSFBITMAP *bmpPtr, HSFATTRIBUTE *attr
     }
     if ((modelP->attr & HU3D_ATTR_TEX_NEAR) || (attrP->flag & HSF_FLAG_NEAR)) {
         GXInitTexObjLOD(&texObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
-    } else if (mipmap) {
+    }
+    else if (mipmap) {
         GXInitTexObjLOD(&texObj, GX_LIN_MIP_LIN, GX_LINEAR, 0.0f, attrP->maxLod, 0.0f, GX_FALSE, GX_TRUE, GX_ANISO_2);
-    } else if (bmpPtr->maxLod == 0) {
+    }
+    else if (bmpPtr->maxLod == 0) {
         GXInitTexObjLOD(&texObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
     }
     else {
@@ -2043,10 +2397,12 @@ static void LoadTexture(HU3DMODEL *modelP, HSFBITMAP *bmpPtr, HSFATTRIBUTE *attr
 }
 #endif
 
-static void objNull(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
-    HSFTRANSFORM *transformP;
-    HuVecF *prevScale;
-    HuVecF *scale;
+static void
+objNull(HU3DMODEL* modelP, HSFOBJECT* objPtr)
+{
+    HSFTRANSFORM* transformP;
+    HuVecF* prevScale;
+    HuVecF* scale;
     s16 applyF;
     s16 i;
     Mtx mtx;
@@ -2054,7 +2410,98 @@ static void objNull(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     if (CancelTRXF == FALSE) {
         if (attachMotionF == FALSE) {
             transformP = &objPtr->mesh.base;
-        } else {
+        }
+        else {
+            transformP = &objPtr->mesh.curr;
+        }
+        if (modelP->hsf->cenvNum == 0 || hookIdx != HU3D_MODELID_NONE) {
+            MTXScale(mtx, transformP->scale.x, transformP->scale.y, transformP->scale.z);
+            mtxRotCat(mtx, transformP->rot.x, transformP->rot.y, transformP->rot.z);
+            mtxTransCat(mtx, transformP->pos.x, transformP->pos.y, transformP->pos.z);
+            MTXConcat(MTXBuf[MTXIdx - 1], mtx, MTXBuf[MTXIdx]);
+        }
+        scale = &scaleBuf[MTXIdx];
+        prevScale = scale - 1;
+        scale->x = prevScale->x * transformP->scale.x;
+        scale->y = prevScale->y * transformP->scale.y;
+        scale->z = prevScale->z * transformP->scale.z;
+        MTXIdx++;
+        applyF = TRUE;
+    }
+    else {
+        CancelTRXF = FALSE;
+        applyF = FALSE;
+    }
+    /* v17z437: draw models hooked onto NULL nodes (MP1/MP2 host props & Sailor Koopa noko_head cap) */
+    {
+        HSFCONSTDATA* constData = (HSFCONSTDATA*)objPtr->constData;
+        if (constData != NULL && constData->hookMdlId >= 0 && constData->hookMdlId < HU3D_MODEL_MAX && MTXIdx < MTXBUF_MAX - 1) {
+            HU3DMODEL* hookMdlP = &Hu3DData[constData->hookMdlId];
+            if (!(hookMdlP->attr & (HU3D_ATTR_DISPOFF | HU3D_ATTR_HOOKFUNC | HU3D_ATTR_CAMERA)) && hookMdlP->hsf != NULL && hookMdlP->hsf != (HSFDATA*)-1 && hookMdlP->hsf->root != NULL) {
+                s16 oldAttach = attachMotionF;
+                s16 oldHook = hookIdx;
+                Mtx hookBase;
+                Mtx hookMtx;
+                if (modelP->hsf->cenvNum != 0 && hookIdx == HU3D_MODELID_NONE && modelP->hsf->matrix != NULL) {
+                    s16 objIdx = objPtr - modelP->hsf->object;
+                    MTXConcat(MTXBuf[0], modelP->hsf->matrix->data[objIdx + modelP->hsf->matrix->base_idx], hookBase);
+                }
+                else {
+                    MTXCopy(MTXBuf[MTXIdx - 1], hookBase);
+                }
+                attachMotionF = (hookMdlP->motId != HU3D_MOTID_NONE) ? 1 : 0;
+                hookIdx = constData->hookMdlId;
+                MTXScale(hookMtx, hookMdlP->scale.x, hookMdlP->scale.y, hookMdlP->scale.z);
+                mtxRotCat(hookMtx, hookMdlP->rot.x, hookMdlP->rot.y, hookMdlP->rot.z);
+                mtxTransCat(hookMtx, hookMdlP->pos.x, hookMdlP->pos.y, hookMdlP->pos.z);
+                MTXConcat(hookMtx, hookMdlP->mtx, hookMtx);
+                if (constData->attr & HU3D_CONST_MP7_UPRIGHT) {
+                    Mtx upMtx;
+                    MTXCopy(MTXBuf[0], upMtx);
+                    upMtx[0][3] = hookBase[0][3];
+                    upMtx[1][3] = hookBase[1][3];
+                    upMtx[2][3] = hookBase[2][3];
+                    MTXConcat(upMtx, hookMtx, MTXBuf[MTXIdx]);
+                }
+                else {
+                    MTXConcat(hookBase, hookMtx, MTXBuf[MTXIdx]);
+                }
+                scale = &scaleBuf[MTXIdx];
+                prevScale = scale - 1;
+                scale->x = prevScale->x * hookMdlP->scale.x;
+                scale->y = prevScale->y * hookMdlP->scale.y;
+                scale->z = prevScale->z * hookMdlP->scale.z;
+                MTXIdx++;
+                objCall(hookMdlP, hookMdlP->hsf->root);
+                MTXIdx--;
+                hookIdx = oldHook;
+                attachMotionF = oldAttach;
+            }
+        }
+    }
+    for (i = 0; i < objPtr->mesh.childrenCount; i++) {
+        objCall(modelP, objPtr->mesh.children[i]);
+    }
+    if (applyF != 0) {
+        MTXIdx--;
+    }
+}
+
+static void
+objRoot(HU3DMODEL* modelP, HSFOBJECT* objPtr)
+{
+    HSFTRANSFORM* transformP;
+    HuVecF* prevScale;
+    HuVecF* scale;
+    s16 applyF;
+    s16 i;
+    Mtx mtx;
+
+    if (CancelTRXF == FALSE) {
+        if (attachMotionF == FALSE) {
+            transformP = &objPtr->mesh.base;
+        }
+        else {
             transformP = &objPtr->mesh.curr;
         }
         if (modelP->hsf->cenvNum == 0 || hookIdx != HU3D_MODELID_NONE) {
@@ -2083,10 +2530,12 @@ static void objNull(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     }
 }
 
-static void objRoot(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
-    HSFTRANSFORM *transformP;
-    HuVecF *prevScale;
-    HuVecF *scale;
+static void
+objJoint(HU3DMODEL* modelP, HSFOBJECT* objPtr)
+{
+    HSFTRANSFORM* transformP;
+    HuVecF* prevScale;
+    HuVecF* scale;
     s16 applyF;
     s16 i;
     Mtx mtx;
@@ -2094,7 +2543,8 @@ static void objRoot(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     if (CancelTRXF == FALSE) {
         if (attachMotionF == FALSE) {
             transformP = &objPtr->mesh.base;
-        } else {
+        }
+        else {
             transformP = &objPtr->mesh.curr;
         }
         if (modelP->hsf->cenvNum == 0 || hookIdx != HU3D_MODELID_NONE) {
@@ -2115,45 +2565,58 @@ static void objRoot(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
         CancelTRXF = FALSE;
         applyF = FALSE;
     }
-    for (i = 0; i < objPtr->mesh.childrenCount; i++) {
-        objCall(modelP, objPtr->mesh.children[i]);
-    }
-    if (applyF != 0) {
-        MTXIdx--;
-    }
-}
+    /* Draw models hooked onto JOINT nodes without corrupting parent/child matrix stack */
+    {
+        HSFCONSTDATA* constData = (HSFCONSTDATA*)objPtr->constData;
+        if (constData != NULL && constData->hookMdlId >= 0 && constData->hookMdlId < HU3D_MODEL_MAX && MTXIdx < MTXBUF_MAX - 1) {
+            HU3DMODEL* hookMdlP = &Hu3DData[constData->hookMdlId];
+            if (!(hookMdlP->attr & (HU3D_ATTR_DISPOFF | HU3D_ATTR_HOOKFUNC | HU3D_ATTR_CAMERA)) && hookMdlP->hsf != NULL && hookMdlP->hsf != (HSFDATA*)-1 && hookMdlP->hsf->root != NULL) {
+                s16 oldAttach = attachMotionF;
+                s16 oldHook = hookIdx;
+                s16 oldCancel = CancelTRXF;
+                Mtx hookBase;
+                Mtx hookMtx;
+                Mtx upMtx;
+                s16 objIdx;
 
-static void objJoint(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
-    HSFTRANSFORM *transformP;
-    HuVecF *prevScale;
-    HuVecF *scale;
-    s16 applyF;
-    s16 i;
-    Mtx mtx;
-
-    if (CancelTRXF == FALSE) {
-        if (attachMotionF == FALSE) {
-            transformP = &objPtr->mesh.base;
-        } else {
-            transformP = &objPtr->mesh.curr;
+                if (modelP->hsf->cenvNum != 0 && hookIdx == HU3D_MODELID_NONE && modelP->hsf->matrix != NULL) {
+                    objIdx = (s16)(objPtr - modelP->hsf->object);
+                    MTXConcat(MTXBuf[0], modelP->hsf->matrix->data[objIdx + modelP->hsf->matrix->base_idx], hookBase);
+                }
+                else {
+                    MTXCopy(MTXBuf[MTXIdx - 1], hookBase);
+                }
+                MTXCopy(hookBase, constData->matrix);
+                CancelTRXF = FALSE;
+                attachMotionF = (hookMdlP->motId != HU3D_MOTID_NONE) ? 1 : 0;
+                hookIdx = constData->hookMdlId;
+                MTXScale(hookMtx, hookMdlP->scale.x, hookMdlP->scale.y, hookMdlP->scale.z);
+                mtxRotCat(hookMtx, hookMdlP->rot.x, hookMdlP->rot.y, hookMdlP->rot.z);
+                mtxTransCat(hookMtx, hookMdlP->pos.x, hookMdlP->pos.y, hookMdlP->pos.z);
+                MTXConcat(hookMtx, hookMdlP->mtx, hookMtx);
+                if (constData->attr & HU3D_CONST_MP7_UPRIGHT) {
+                    MTXCopy(MTXBuf[0], upMtx);
+                    upMtx[0][3] = hookBase[0][3];
+                    upMtx[1][3] = hookBase[1][3];
+                    upMtx[2][3] = hookBase[2][3];
+                    MTXConcat(upMtx, hookMtx, MTXBuf[MTXIdx]);
+                }
+                else {
+                    MTXConcat(hookBase, hookMtx, MTXBuf[MTXIdx]);
+                }
+                scale = &scaleBuf[MTXIdx];
+                prevScale = scale - 1;
+                scale->x = prevScale->x * hookMdlP->scale.x;
+                scale->y = prevScale->y * hookMdlP->scale.y;
+                scale->z = prevScale->z * hookMdlP->scale.z;
+                MTXIdx++;
+                objCall(hookMdlP, hookMdlP->hsf->root);
+                MTXIdx--;
+                hookIdx = oldHook;
+                attachMotionF = oldAttach;
+                CancelTRXF = oldCancel;
+            }
         }
-        if (modelP->hsf->cenvNum == 0 || hookIdx != HU3D_MODELID_NONE) {
-            MTXScale(mtx, transformP->scale.x, transformP->scale.y, transformP->scale.z);
-            mtxRotCat(mtx, transformP->rot.x, transformP->rot.y, transformP->rot.z);
-            mtxTransCat(mtx, transformP->pos.x, transformP->pos.y, transformP->pos.z);
-            MTXConcat(MTXBuf[MTXIdx - 1], mtx, MTXBuf[MTXIdx]);
-        }
-        scale = &scaleBuf[MTXIdx];
-        prevScale = scale - 1;
-        scale->x = prevScale->x * transformP->scale.x;
-        scale->y = prevScale->y * transformP->scale.y;
-        scale->z = prevScale->z * transformP->scale.z;
-        MTXIdx++;
-        applyF = TRUE;
-    }
-    else {
-        CancelTRXF = FALSE;
-        applyF = FALSE;
     }
     for (i = 0; i < objPtr->mesh.childrenCount; i++) {
         objCall(modelP, objPtr->mesh.children[i]);
@@ -2163,10 +2626,12 @@ static void objJoint(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     }
 }
 
-static void objMap(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
-    HSFTRANSFORM *transformP;
-    HuVecF *prevScale;
-    HuVecF *scale;
+static void
+objMap(HU3DMODEL* modelP, HSFOBJECT* objPtr)
+{
+    HSFTRANSFORM* transformP;
+    HuVecF* prevScale;
+    HuVecF* scale;
     s16 applyF;
     s16 i;
     Mtx mtx;
@@ -2174,7 +2639,8 @@ static void objMap(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     if (CancelTRXF == 0) {
         if (attachMotionF == 0) {
             transformP = &objPtr->mesh.base;
-        } else {
+        }
+        else {
             transformP = &objPtr->mesh.curr;
         }
         MTXScale(mtx, transformP->scale.x, transformP->scale.y, transformP->scale.z);
@@ -2201,14 +2667,17 @@ static void objMap(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     }
 }
 
-static void objReplica(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
-    HSFTRANSFORM *transformP;
+static void
+objReplica(HU3DMODEL* modelP, HSFOBJECT* objPtr)
+{
+    HSFTRANSFORM* transformP;
     Mtx mtx;
     Mtx rot;
 
     if (attachMotionF == 0) {
         transformP = &objPtr->mesh.base;
-    } else {
+    }
+    else {
         transformP = &objPtr->mesh.curr;
     }
     mtxRot(rot, transformP->rot.x, transformP->rot.y, transformP->rot.z);
@@ -2226,7 +2695,9 @@ static void objReplica(HU3DMODEL *modelP, HSFOBJECT *objPtr) {
     MTXIdx--;
 }
 
-void Hu3DDrawPost(void) {
+void
+Hu3DDrawPost(void)
+{
     Vec axis;
     Vec cross;
     Vec halfAngle;
@@ -2235,8 +2706,8 @@ void Hu3DDrawPost(void) {
     HU3DMODELHOOK hookFunc;
     s16 spA;
     s16 similar;
-    HSFBUFFER *faceBuf;
-    HU3DDRAWOBJ *drawObj;
+    HSFBUFFER* faceBuf;
+    HU3DDRAWOBJ* drawObj;
     s16 projBit;
     s16 temp;
     s16 invF;
@@ -2247,8 +2718,8 @@ void Hu3DDrawPost(void) {
     float z;
     float dot;
     float cosDot;
-    HU3DLIGHT *lightP;
-    HSFFACE *facePtr;
+    HU3DLIGHT* lightP;
+    HSFFACE* facePtr;
     Mtx shadowCam;
     Mtx mtx;
     Mtx invCamera;
@@ -2302,18 +2773,20 @@ void Hu3DDrawPost(void) {
         for (i = 0; i < 8; i++) {
             BmpPtrBak[i] = PTR_INVALID;
         }
-        GXSetCullMode(GX_CULL_BACK);
+        DrawCullSet(GX_CULL_BACK);
         for (drawObjNo = 0; drawObjNo < DrawObjIdx; drawObjNo++) {
             drawObj = &DrawObjData[DrawObjNum[drawObjNo]];
             if (drawObj->model->attr & HU3D_ATTR_HOOKFUNC) {
-                hookFunc = (void *)drawObj->model->hsf;
+                hookFunc = (void*)drawObj->model->hsf;
                 hookFunc(drawObj->model, drawObj->matrix);
                 for (i = 0; i < 8; i++) {
                     BmpPtrBak[i] = PTR_INVALID;
                 }
                 materialBak = PTR_INVALID;
+                kAlphaDirtyStages = GX_MAX_TEVSTAGE;
                 Hu3DCameraSet(Hu3DCameraNo, Hu3DCameraMtx);
-            } else {
+            }
+            else {
                 Hu3DObjInfoP = drawObj->object->constData;
                 DLBufStartP = Hu3DObjInfoP->dlBuf;
                 DrawData = Hu3DObjInfoP->drawData;
@@ -2327,7 +2800,8 @@ void Hu3DDrawPost(void) {
                     MTXConcat(shadowCam, mtx, mtx);
                     GXLoadTexMtxImm(mtx, GX_TEXMTX9, GX_MTX3x4);
                     invF = TRUE;
-                } else {
+                }
+                else {
                     invF = FALSE;
                 }
                 if (drawObj->model->projBit != 0) {
@@ -2356,7 +2830,8 @@ void Hu3DDrawPost(void) {
                     OSf32tos16(&dot, &similar);
                     if (similar == -10000) {
                         MTXScale(hiliteMtx, 0.0f, 0.0f, 0.0f);
-                    } else {
+                    }
+                    else {
                         C_VECHalfAngle(&dir, &axis, &halfAngle);
                         halfAngle.x = -halfAngle.x;
                         halfAngle.y = -halfAngle.y;
@@ -2367,7 +2842,8 @@ void Hu3DDrawPost(void) {
                         PSMTXInvXpose(mtx2, sp90);
                         if (similar == 10000) {
                             PSMTXIdentity(mtx2);
-                        } else {
+                        }
+                        else {
                             VECCrossProduct(&halfAngle, &axis, &cross);
                             cosDot = acosf(VECDotProduct(&axis, &halfAngle));
                             PSMTXRotAxisRad(mtx2, &cross, cosDot);
@@ -2429,23 +2905,24 @@ void Hu3DDrawPost(void) {
     (void)invF; // required to match
 }
 
-static void ObjDraw(HU3DDRAWOBJ *arg0)
+static void
+ObjDraw(HU3DDRAWOBJ* arg0)
 {
     Vec axis;
     Vec sp38;
     Vec halfAngle;
     Vec dir;
     GXColor color;
-    HSFBUFFER *faceBuf;
+    HSFBUFFER* faceBuf;
     s16 invF;
     s16 similar;
     s16 projBit;
     s16 i;
     float dot;
     float cosDot;
-    HU3DLIGHT *lightP;
-    HSFDRAWDATA *draw;
-    HSFFACE *facePtr;
+    HU3DLIGHT* lightP;
+    HSFDRAWDATA* draw;
+    HSFFACE* facePtr;
     Mtx shadowCam;
     Mtx mtx;
     Mtx invCamera;
@@ -2459,7 +2936,9 @@ static void ObjDraw(HU3DDRAWOBJ *arg0)
     GXLoadPosMtxImm(arg0->matrix, GX_PNMTX0);
     MTXInvXpose(arg0->matrix, mtx);
     GXLoadNrmMtxImm(mtx, 0);
-    GXInvalidateVtxCache();
+    if (arg0->model->hsf->cenvNum != 0 || arg0->model->hsf->shapeNum != 0 || (arg0->model->attr & HU3D_ATTR_CLUSTER_ON) != 0) {
+        GXInvalidateVtxCache();
+    }
     if (Hu3DShadowF != FALSE && Hu3DShadowCamBit != 0 && (Hu3DObjInfoP->attr & HU3D_CONST_SHADOW_MAP)) {
         MTXInverse(Hu3DCameraMtx, invCamera);
         MTXConcat(invCamera, arg0->matrix, mtx);
@@ -2467,7 +2946,8 @@ static void ObjDraw(HU3DDRAWOBJ *arg0)
         MTXConcat(shadowCam, mtx, mtx);
         GXLoadTexMtxImm(mtx, GX_TEXMTX9, GX_MTX3x4);
         invF = TRUE;
-    } else {
+    }
+    else {
         invF = FALSE;
     }
     if (arg0->model->projBit != 0) {
@@ -2496,7 +2976,8 @@ static void ObjDraw(HU3DDRAWOBJ *arg0)
         OSf32tos16(&dot, &similar);
         if (similar == -10000) {
             MTXScale(hiliteMtx, 0.0f, 0.0f, 0.0f);
-        } else {
+        }
+        else {
             C_VECHalfAngle(&dir, &axis, &halfAngle);
             halfAngle.x = -halfAngle.x;
             halfAngle.y = -halfAngle.y;
@@ -2507,7 +2988,8 @@ static void ObjDraw(HU3DDRAWOBJ *arg0)
             MTXInvXpose(mtx2, invXPose);
             if (similar == 10000) {
                 MTXIdentity(mtx2);
-            } else {
+            }
+            else {
                 VECCrossProduct(&halfAngle, &axis, &sp38);
                 cosDot = acosf(VECDotProduct(&axis, &halfAngle));
                 MTXRotAxisRad(mtx2, &sp38, cosDot);
@@ -2530,7 +3012,8 @@ static void ObjDraw(HU3DDRAWOBJ *arg0)
                 totalPolyCnt += DrawData[drawCnt - 1].polyCnt;
                 i++;
                 facePtr++;
-            } else {
+            }
+            else {
                 draw = &DrawData[drawCnt - 1];
                 totalPolyCnt += draw->polyCnt * ((facePtr->type & 7) == 3 ? 2 : 1);
                 i += draw->polyCnt;
@@ -2565,16 +3048,36 @@ static void ObjDraw(HU3DDRAWOBJ *arg0)
     }
 }
 
-void MakeDisplayList(HU3DMODELID modelId, uintptr_t no)
+void
+MakeDisplayList(HU3DMODELID modelId, uintptr_t no)
 {
-    HSFDATA *hsf;
-    HU3DMODEL *modelP;
+    HSFDATA* hsf;
+    HU3DMODEL* modelP;
+    u32 maxFaceBufCnt;
+    s16 i;
 
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX) {
+        return;
+    }
     hsf = Hu3DData[modelId].hsf;
     modelP = &Hu3DData[modelId];
+    if (hsf == NULL || hsf->root == NULL) {
+        return;
+    }
     curModelID = modelId;
     mallocNo = no;
-    faceNumBuf = HuMemDirectMallocNum(HEAP_DATA, 0x800 * sizeof(u16), mallocNo);
+    maxFaceBufCnt = 0x800;
+    if (hsf->object != NULL) {
+        for (i = 0; i < hsf->objectNum; i++) {
+            if (hsf->object[i].type == HSF_OBJ_MESH && hsf->object[i].mesh.face != NULL && (u32)hsf->object[i].mesh.face->count + 1 > maxFaceBufCnt) {
+                maxFaceBufCnt = (u32)hsf->object[i].mesh.face->count + 1;
+            }
+        }
+    }
+    faceNumBuf = HuMemDirectMallocNum(HEAP_MODEL, maxFaceBufCnt * sizeof(u16), mallocNo);
+    if (faceNumBuf == NULL) {
+        return;
+    }
     MDObjCall(hsf, hsf->root);
     HuMemDirectFree(faceNumBuf);
     if (modelP->attr & HU3D_ATTR_SHADOW) {
@@ -2582,9 +3085,14 @@ void MakeDisplayList(HU3DMODELID modelId, uintptr_t no)
     }
 }
 
-static void MDObjCall(HSFDATA *hsf, HSFOBJECT *objPtr) {
+static void
+MDObjCall(HSFDATA* hsf, HSFOBJECT* objPtr)
+{
     s16 i;
 
+    if (objPtr == NULL) {
+        return;
+    }
     switch (objPtr->type) {
         case 0:
         case 1:
@@ -2603,12 +3111,17 @@ static void MDObjCall(HSFDATA *hsf, HSFOBJECT *objPtr) {
     }
 }
 
-static void MDObjMesh(HSFDATA *hsf, HSFOBJECT *objPtr) {
-    HSFBUFFER *faceBuf;
-    HSFFACE *facePtr;
+static void
+MDObjMesh(HSFDATA* hsf, HSFOBJECT* objPtr)
+{
+    HSFBUFFER* faceBuf;
+    HSFFACE* facePtr;
     s16 i;
 
     faceBuf = objPtr->mesh.face;
+    if (faceBuf == NULL) {
+        return;
+    }
     DLFirstF = 0;
     drawCnt = matChgCnt = triCnt = quadCnt = 0;
     faceNumBuf[0] = 0;
@@ -2621,13 +3134,17 @@ static void MDObjMesh(HSFDATA *hsf, HSFOBJECT *objPtr) {
     }
     DLTotalNum = (DLTotalNum + 0x40) & ~0x1F;
     Hu3DObjInfoP = ObjConstantMake(objPtr, mallocNo);
-    Hu3DObjInfoP->drawData = DrawData = HuMemDirectMallocNum(HEAP_DATA, matChgCnt * sizeof(HSFDRAWDATA), mallocNo);
-    memset(DrawData, 0, matChgCnt * sizeof(HSFDRAWDATA));
-    DLBufP = DLBufStartP = HuMemDirectMallocNum(HEAP_DATA, DLTotalNum, mallocNo);
+    Hu3DObjInfoP->drawData = DrawData = (matChgCnt > 0) ? HuMemDirectMallocNum(HEAP_MODEL, matChgCnt * sizeof(HSFDRAWDATA), mallocNo) : NULL;
+    if (DrawData != NULL) {
+        memset(DrawData, 0, matChgCnt * sizeof(HSFDRAWDATA));
+    }
+    DLBufP = DLBufStartP = HuMemDirectMallocNum(HEAP_MODEL, DLTotalNum, mallocNo);
+    if (DLBufStartP != NULL) {
 #ifdef TARGET_PC
-    memset(DLBufP, 0, DLTotalNum);
+        memset(DLBufStartP, 0, DLTotalNum);
 #endif
-    DCInvalidateRange(DLBufStartP, DLTotalNum);
+        DCInvalidateRange(DLBufStartP, DLTotalNum);
+    }
     DLFirstF = 0;
     materialBak = PTR_INVALID;
     polyTypeBak = 0xFF;
@@ -2640,7 +3157,7 @@ static void MDObjMesh(HSFDATA *hsf, HSFOBJECT *objPtr) {
     if (objPtr->flags & HSF_MATERIAL_SHADOWMAP) {
         Hu3DObjInfoP->attr |= HU3D_CONST_SHADOW_MAP;
     }
-    if (objPtr->flags & (HSF_MATERIAL_ADDCOL|HSF_MATERIAL_INVCOL)) {
+    if (objPtr->flags & (HSF_MATERIAL_ADDCOL | HSF_MATERIAL_INVCOL)) {
         Hu3DObjInfoP->attr |= HU3D_CONST_ALTBLEND;
     }
     if (objPtr->flags & HSF_MATERIAL_HILITE) {
@@ -2659,8 +3176,10 @@ static void MDObjMesh(HSFDATA *hsf, HSFOBJECT *objPtr) {
     }
 }
 
-HSFCONSTDATA *ObjConstantMake(HSFOBJECT *object, uintptr_t no) {
-    HSFCONSTDATA *constDataP = HuMemDirectMallocNum(HEAP_DATA, sizeof(HSFCONSTDATA), no);
+HSFCONSTDATA*
+ObjConstantMake(HSFOBJECT* object, uintptr_t no)
+{
+    HSFCONSTDATA* constDataP = HuMemDirectMallocNum(HEAP_MODEL, sizeof(HSFCONSTDATA), no);
     object->constData = constDataP;
     constDataP->attr = HU3D_CONST_NONE;
     constDataP->hookMdlId = HU3D_MODELID_NONE;
@@ -2668,10 +3187,12 @@ HSFCONSTDATA *ObjConstantMake(HSFOBJECT *object, uintptr_t no) {
     return constDataP;
 }
 
-#define VTX_COLOR(obj, idx) (&((GXColor *) obj->mesh.color->data)[idx])
-static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
-    HSFMATERIAL *matP;
-    s16 *stripPtr;
+#define VTX_COLOR(obj, idx) (&((GXColor*)obj->mesh.color->data)[idx])
+static void
+MDFaceDraw(HSFOBJECT* objPtr, HSFFACE* face)
+{
+    HSFMATERIAL* matP;
+    s16* stripPtr;
     s16 nbtAttrIdx;
     s16 i;
     s16 nbtAttr;
@@ -2712,7 +3233,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
         if (matP->invAlpha != 0.0 || (matP->pass & 0xF)) {
             Hu3DObjInfoP->attr |= HU3D_CONST_XLU;
         }
-        if (matP->flags & (HSF_MATERIAL_ADDCOL|HSF_MATERIAL_INVCOL)) {
+        if (matP->flags & (HSF_MATERIAL_ADDCOL | HSF_MATERIAL_INVCOL)) {
             Hu3DObjInfoP->attr |= HU3D_CONST_ALTBLEND;
         }
         if (matP->refAlpha != 0.0) {
@@ -2743,7 +3264,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = face->indices[0][2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2760,7 +3281,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = face->indices[2][2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2777,7 +3298,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = face->indices[1][2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2801,7 +3322,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = face->indices[0][2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2818,7 +3339,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = face->indices[2][2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2835,7 +3356,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = face->indices[3][2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2852,7 +3373,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = face->indices[1][2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2875,7 +3396,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                     colorIdx = face->indices[0][2];
                     GXColor1x16(colorIdx);
                     if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                        Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                        Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                     }
                 }
                 if (stF != 0) {
@@ -2892,7 +3413,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                     colorIdx = face->indices[2][2];
                     GXColor1x16(colorIdx);
                     if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                        Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                        Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                     }
                 }
                 if (stF != 0) {
@@ -2909,7 +3430,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                     colorIdx = face->indices[1][2];
                     GXColor1x16(colorIdx);
                     if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                        Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                        Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                     }
                 }
                 if (stF != 0) {
@@ -2928,7 +3449,7 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
                         colorIdx = stripPtr[2];
                         GXColor1x16(colorIdx);
                         if (VTX_COLOR(objPtr, colorIdx)->a != 0xFF) {
-                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX|HU3D_CONST_XLU;
+                            Hu3DObjInfoP->attr |= HU3D_CONST_XLUVERTEX | HU3D_CONST_XLU;
                         }
                     }
                     if (stF != 0) {
@@ -2944,16 +3465,18 @@ static void MDFaceDraw(HSFOBJECT *objPtr, HSFFACE *face) {
         DrawData[drawCnt].polyCnt = faceCnt;
         totalSize += dlSize;
         drawCnt++;
-        DLBufP = (u8 *)DLBufP + dlSize;
+        DLBufP = (u8*)DLBufP + dlSize;
     }
 }
 
 #undef VTX_COLOR
 
-static s32 MakeCalcNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVtx) {
+static s32
+MakeCalcNBT(HSFOBJECT* objPtr, HSFFACE* face, s16 endVtx, s16 startVtx)
+{
     HuVecF NBT;
-    HuVecF *normal;
-    HuVecF *vertex;
+    HuVecF* normal;
+    HuVecF* vertex;
     s8(*s8Normal)[3];
     s16 endVtxIdx;
     s16 startVtxIdx;
@@ -2968,7 +3491,8 @@ static s32 MakeCalcNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVt
         NBT.x = normal[normalIdx].x;
         NBT.y = normal[normalIdx].y;
         NBT.z = normal[normalIdx].z;
-    } else {
+    }
+    else {
         s8Normal = objPtr->mesh.normal->data;
         NBT.x = s8Normal[normalIdx][0];
         NBT.y = s8Normal[normalIdx][1];
@@ -2988,11 +3512,13 @@ static s32 MakeCalcNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVt
 #endif
 }
 
-static s32 MakeNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVtx) {
+static s32
+MakeNBT(HSFOBJECT* objPtr, HSFFACE* face, s16 endVtx, s16 startVtx)
+{
     Vec NBT;
-    Vec *normal;
-    Vec *vertex;
-    HSFS8VEC *s8Normal;
+    Vec* normal;
+    Vec* vertex;
+    HSFS8VEC* s8Normal;
     s16 normalIdx;
 
     vertex = objPtr->mesh.vertex->data;
@@ -3002,7 +3528,8 @@ static s32 MakeNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVtx) {
         NBT.x = normal[normalIdx].x;
         NBT.y = normal[normalIdx].y;
         NBT.z = normal[normalIdx].z;
-    } else {
+    }
+    else {
         s8Normal = objPtr->mesh.normal->data;
         NBT.x = s8Normal[normalIdx].x;
         NBT.y = s8Normal[normalIdx].y;
@@ -3017,13 +3544,14 @@ static s32 MakeNBT(HSFOBJECT *objPtr, HSFFACE *face, s16 endVtx, s16 startVtx) {
 #endif
 }
 
-static void MDFaceCnt(HSFOBJECT *objPtr, HSFFACE *face) {
-    HSFMATERIAL *matP;
+static void
+MDFaceCnt(HSFOBJECT* objPtr, HSFFACE* face)
+{
+    HSFMATERIAL* matP;
     s16 i;
 
     matP = &objPtr->mesh.material[face->mat & 0xFFF];
-    // Bug? Likely to be polyTypeBak != (arg1->unk00 & 7)
-    if (matP != materialBak || ((polyTypeBak != face->type) & 7) || (face->type & 7) == 4) {
+    if (matP != materialBak || polyTypeBak != (face->type & 7) || (face->type & 7) == 4) {
         polySize = 4;
         polyTypeBak = face->type & 7;
         materialBak = matP;
@@ -3077,7 +3605,8 @@ static void MDFaceCnt(HSFOBJECT *objPtr, HSFFACE *face) {
     }
 }
 
-void mtxTransCat(Mtx mtx, float x, float y, float z)
+void
+mtxTransCat(Mtx mtx, float x, float y, float z)
 {
     if (x != 0.0f || y != 0.0f || z != 0.0f) {
         mtx[0][3] += x;
@@ -3086,7 +3615,8 @@ void mtxTransCat(Mtx mtx, float x, float y, float z)
     }
 }
 
-void mtxRotCat(Mtx mtx, float x, float y, float z)
+void
+mtxRotCat(Mtx mtx, float x, float y, float z)
 {
     Mtx temp;
 
@@ -3104,14 +3634,16 @@ void mtxRotCat(Mtx mtx, float x, float y, float z)
     }
 }
 
-void mtxRot(Mtx mtx, float x, float y, float z)
+void
+mtxRot(Mtx mtx, float x, float y, float z)
 {
     Mtx rotY;
     Mtx rotZ;
 
     if (x != 0.0f) {
         MTXRotRad(mtx, 'X', MTXDegToRad(x));
-    } else {
+    }
+    else {
         MTXIdentity(mtx);
     }
     if (y != 0.0f) {
@@ -3124,7 +3656,8 @@ void mtxRot(Mtx mtx, float x, float y, float z)
     }
 }
 
-void mtxScaleCat(Mtx mtx, float x, float y, float z)
+void
+mtxScaleCat(Mtx mtx, float x, float y, float z)
 {
     mtx[0][0] *= x;
     mtx[1][0] *= x;
@@ -3137,7 +3670,8 @@ void mtxScaleCat(Mtx mtx, float x, float y, float z)
     mtx[2][2] *= z;
 }
 
-s16 HmfInverseMtxF3X3(Mtx src, Mtx dst)
+s16
+HmfInverseMtxF3X3(Mtx src, Mtx dst)
 {
     float detA;
     float detB;
@@ -3165,7 +3699,8 @@ s16 HmfInverseMtxF3X3(Mtx src, Mtx dst)
     return 1;
 }
 
-static void SetDefLightInlineFunc(GXLightObj *lightObj, u8 colorR, u8 colorG, u8 colorB, u8 ambR, u8 ambG, u8 ambB, u8 matR, u8 matG, u8 matB)
+static void
+SetDefLightInlineFunc(GXLightObj* lightObj, u8 colorR, u8 colorG, u8 colorB, u8 ambR, u8 ambG, u8 ambB, u8 matR, u8 matG, u8 matB)
 {
     GXColor color;
 
@@ -3185,7 +3720,8 @@ static void SetDefLightInlineFunc(GXLightObj *lightObj, u8 colorR, u8 colorG, u8
     GXSetChanMatColor(GX_COLOR0A0, color);
 }
 
-void SetDefLight(Vec *pos, Vec *dir, u8 colorR, u8 colorG, u8 colorB, u8 ambR, u8 ambG, u8 ambB, u8 matR, u8 matG, u8 matB)
+void
+SetDefLight(Vec* pos, Vec* dir, u8 colorR, u8 colorG, u8 colorB, u8 ambR, u8 ambG, u8 ambB, u8 matR, u8 matG, u8 matB)
 {
     GXLightObj lightObj;
 
@@ -3196,7 +3732,8 @@ void SetDefLight(Vec *pos, Vec *dir, u8 colorR, u8 colorG, u8 colorB, u8 ambR, u
     SetDefLightInlineFunc(&lightObj, colorR, colorG, colorB, ambR, ambG, ambB, matR, matG, matB);
 }
 
-void Hu3DModelObjPosGet(HU3DMODELID modelId, char *objName, Vec *pos)
+void
+Hu3DModelObjPosGet(HU3DMODELID modelId, char* objName, Vec* pos)
 {
     Mtx mtx;
 
@@ -3210,27 +3747,51 @@ void Hu3DModelObjPosGet(HU3DMODELID modelId, char *objName, Vec *pos)
     }
 }
 
-void Hu3DModelObjMtxGet(HU3DMODELID modelId, char *objName, Mtx mtx)
+void
+Hu3DModelObjMtxGet(HU3DMODELID modelId, char* objName, Mtx mtx)
 {
-    HU3DMODEL *modelP;
-    HSFDATA *hsf;
+    HU3DMODEL* modelP;
+    HSFDATA* hsf;
     Mtx scale;
     Mtx rot;
+    char* alias;
 
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX || objName == NULL) {
+        MTXIdentity(mtx);
+        PGFinishF = FALSE;
+        return;
+    }
     modelP = &Hu3DData[modelId];
     hsf = modelP->hsf;
+    if (hsf == NULL || hsf == (HSFDATA*)-1 || hsf->root == NULL) {
+        MTXIdentity(mtx);
+        PGFinishF = FALSE;
+        return;
+    }
+    /* v17z223: MP7 item hooks MP4's minigame character models lack (hsfman.c) */
+    alias = Hu3DMp7HookAlias(modelId, objName, FALSE);
+    if (alias != NULL) {
+        objName = alias;
+    }
     mtxRot(rot, modelP->rot.x, modelP->rot.y, modelP->rot.z);
     MTXScale(scale, modelP->scale.x, modelP->scale.y, modelP->scale.z);
     MTXConcat(rot, scale, MTXBuf[0]);
     mtxTransCat(MTXBuf[0], modelP->pos.x, modelP->pos.y, modelP->pos.z);
+    if (omMp7OvlNow()) {
+        MTXConcat(MTXBuf[0], modelP->mtx, MTXBuf[0]); /* batch-1214: MP6/MP7 include the model matrix (Hu3DModelMtxSet) */
+    }
     PGMaxPos.x = PGMaxPos.y = PGMaxPos.z = -1000000.0f;
     PGMinPos.x = PGMinPos.y = PGMinPos.z = 1000000.0f;
     MTXIdx = 1;
     CancelTRXF = FALSE;
     PGFinishF = FALSE;
     hookIdx = HU3D_MODELID_NONE;
-    PGName = HuMemDirectMallocNum(HEAP_SYSTEM, 0x200, MEMORY_DEFAULT_NUM);
-    strcpy((char *)PGName, MakeObjectName(objName));
+    PGName = HuMemDirectMallocNum(HEAP_HEAP, 0x200, HU_MEMNUM_OVL);
+    if (PGName == NULL) {
+        MTXCopy(MTXBuf[0], mtx);
+        return;
+    }
+    strcpy((char*)PGName, MakeObjectName(objName));
     if (modelP->motId != -1) {
         attachMotionF = 1;
     }
@@ -3246,7 +3807,12 @@ void Hu3DModelObjMtxGet(HU3DMODELID modelId, char *objName, Mtx mtx)
     HuMemDirectFree(PGName);
 }
 
-void PGObjCall(HU3DMODEL *model, HSFOBJECT *object) {
+void
+PGObjCall(HU3DMODEL* model, HSFOBJECT* object)
+{
+    if (object == NULL) {
+        return;
+    }
     switch (object->type) {
         case 0:
         case 2:
@@ -3263,22 +3829,25 @@ void PGObjCall(HU3DMODEL *model, HSFOBJECT *object) {
     }
 }
 
-void PGObjCalc(HU3DMODEL *model, HSFOBJECT *object) {
+void
+PGObjCalc(HU3DMODEL* model, HSFOBJECT* object)
+{
     Vec pos;
     s16 hookIdxOld;
     s16 applyF;
     s16 i;
-    HSFOBJECT *obj;
-    HSFCONSTDATA *constDataP;
-    HSFTRANSFORM *transformP;
-    HU3DMODEL *hookMdlP;
+    HSFOBJECT* obj;
+    HSFCONSTDATA* constDataP;
+    HSFTRANSFORM* transformP;
+    HU3DMODEL* hookMdlP;
     Mtx mtx;
     Mtx rot;
 
     if (CancelTRXF == 0) {
         if (attachMotionF == 0) {
             transformP = &object->mesh.base;
-        } else {
+        }
+        else {
             transformP = &object->mesh.curr;
         }
         mtxRot(rot, transformP->rot.x, transformP->rot.y, transformP->rot.z);
@@ -3293,14 +3862,14 @@ void PGObjCalc(HU3DMODEL *model, HSFOBJECT *object) {
         CancelTRXF = 0;
         applyF = 0;
     }
-    if (strcmp((char *)PGName, object->name) == 0) {
+    if (object->name != NULL && strcmp((char*)PGName, object->name) == 0) {
         PGFinishF = 1;
         return;
     }
     constDataP = object->constData;
-    if (constDataP && constDataP->hookMdlId != HU3D_MODELID_NONE) {
+    if (constDataP && constDataP->hookMdlId >= 0 && constDataP->hookMdlId < HU3D_MODEL_MAX && MTXIdx < MTXBUF_MAX - 1) {
         hookMdlP = &Hu3DData[constDataP->hookMdlId];
-        if (!(hookMdlP->attr & HU3D_ATTR_DISPOFF)) {
+        if (!(hookMdlP->attr & (HU3D_ATTR_DISPOFF | HU3D_ATTR_HOOKFUNC | HU3D_ATTR_CAMERA)) && hookMdlP->hsf != NULL && hookMdlP->hsf != (HSFDATA*)-1 && hookMdlP->hsf->root != NULL) {
             i = attachMotionF;
             if (hookMdlP->motId != HU3D_MOTID_NONE) {
                 attachMotionF = TRUE;
@@ -3314,9 +3883,24 @@ void PGObjCalc(HU3DMODEL *model, HSFOBJECT *object) {
             mtxRotCat(mtx, hookMdlP->rot.x, hookMdlP->rot.y, hookMdlP->rot.z);
             mtxTransCat(mtx, hookMdlP->pos.x, hookMdlP->pos.y, hookMdlP->pos.z);
             MTXConcat(mtx, hookMdlP->mtx, mtx);
-            MTXConcat(MTXBuf[MTXIdx - 1], mtx, MTXBuf[MTXIdx]);
+            if (constDataP->attr & HU3D_CONST_MP7_UPRIGHT) { /* v17z233 */
+                Mtx upMtx;
+                MTXCopy(MTXBuf[0], upMtx);
+                upMtx[0][3] = MTXBuf[MTXIdx - 1][0][3];
+                upMtx[1][3] = MTXBuf[MTXIdx - 1][1][3];
+                upMtx[2][3] = MTXBuf[MTXIdx - 1][2][3];
+                MTXConcat(upMtx, mtx, MTXBuf[MTXIdx]);
+            }
+            else {
+                MTXConcat(MTXBuf[MTXIdx - 1], mtx, MTXBuf[MTXIdx]);
+            }
             MTXIdx++;
             PGObjCall(hookMdlP, hookMdlP->hsf->root);
+            if (PGFinishF) {
+                hookIdx = hookIdxOld;
+                attachMotionF = i;
+                return;
+            }
             MTXIdx--;
             hookIdx = hookIdxOld;
             attachMotionF = i;
@@ -3324,7 +3908,7 @@ void PGObjCalc(HU3DMODEL *model, HSFOBJECT *object) {
     }
     if (*PGName == 0 && object->type == 2) {
         obj = object;
-        MTXMultVec(MTXBuf[MTXIdx - 1], (Vec*) &obj->mesh.mesh.min, &pos);
+        MTXMultVec(MTXBuf[MTXIdx - 1], (Vec*)&obj->mesh.mesh.min, &pos);
         if (pos.x < PGMinPos.x) {
             PGMinPos.x = pos.x;
         }
@@ -3343,7 +3927,7 @@ void PGObjCalc(HU3DMODEL *model, HSFOBJECT *object) {
         if (pos.z > PGMaxPos.z) {
             PGMaxPos.z = pos.z;
         }
-        MTXMultVec(MTXBuf[MTXIdx - 1], (Vec*) &obj->mesh.mesh.max, &pos);
+        MTXMultVec(MTXBuf[MTXIdx - 1], (Vec*)&obj->mesh.mesh.max, &pos);
         if (pos.x < PGMinPos.x) {
             PGMinPos.x = pos.x;
         }
@@ -3374,14 +3958,17 @@ void PGObjCalc(HU3DMODEL *model, HSFOBJECT *object) {
     }
 }
 
-void PGObjReplica(HU3DMODEL *model, HSFOBJECT *object) {
-    HSFTRANSFORM *transformP;
+void
+PGObjReplica(HU3DMODEL* model, HSFOBJECT* object)
+{
+    HSFTRANSFORM* transformP;
     Mtx mtx;
     Mtx rot;
 
     if (attachMotionF == FALSE) {
         transformP = &object->mesh.base;
-    } else {
+    }
+    else {
         transformP = &object->mesh.curr;
     }
     mtxRot(rot, transformP->rot.x, transformP->rot.y, transformP->rot.z);
@@ -3398,40 +3985,46 @@ void PGObjReplica(HU3DMODEL *model, HSFOBJECT *object) {
     }
 }
 
-HSFOBJECT *Hu3DObjDuplicate(HSFDATA *hsf, uintptr_t mallocNo) {
-    HSFOBJECT *objBuf;
-    HSFOBJECT *srcObj;
-    HSFOBJECT *objPtr;
+HSFOBJECT*
+Hu3DObjDuplicate(HSFDATA* hsf, uintptr_t mallocNo)
+{
+    HSFOBJECT* objBuf;
+    HSFOBJECT* srcObj;
+    HSFOBJECT* objPtr;
     s16 i;
     s16 j;
 
-    objPtr = HuMemDirectMallocNum(HEAP_DATA, hsf->objectNum * sizeof(HSFOBJECT), mallocNo);
+    objPtr = HuMemDirectMallocNum(HEAP_MODEL, hsf->objectNum * sizeof(HSFOBJECT), mallocNo);
+    if (objPtr == NULL) {
+        return NULL;
+    }
     objBuf = objPtr;
     srcObj = hsf->object;
     memcpy(objBuf, srcObj, hsf->objectNum * sizeof(HSFOBJECT));
     for (i = 0; i < hsf->objectNum; i++, objPtr++, srcObj++) {
         if (objPtr->type != HSF_OBJ_LIGHT && objPtr->type != HSF_OBJ_CAMERA) {
             if (objPtr->mesh.parent) {
-                objPtr->mesh.parent = (HSFOBJECT*) ((u8*) objBuf + ((uintptr_t) srcObj->mesh.parent - (uintptr_t) hsf->object));
+                objPtr->mesh.parent = (HSFOBJECT*)((u8*)objBuf + ((uintptr_t)srcObj->mesh.parent - (uintptr_t)hsf->object));
             }
-            objPtr->mesh.children = HuMemDirectMallocNum(HEAP_DATA, srcObj->mesh.childrenCount * sizeof(HSFOBJECT *), mallocNo);
+            objPtr->mesh.children = HuMemDirectMallocNum(HEAP_MODEL, srcObj->mesh.childrenCount * sizeof(HSFOBJECT*), mallocNo);
             if (srcObj->constData) {
-                objPtr->constData = HuMemDirectMallocNum(HEAP_DATA, sizeof(HSFCONSTDATA), mallocNo);
+                objPtr->constData = HuMemDirectMallocNum(HEAP_MODEL, sizeof(HSFCONSTDATA), mallocNo);
                 memcpy(objPtr->constData, srcObj->constData, sizeof(HSFCONSTDATA));
             }
             for (j = 0; j < srcObj->mesh.childrenCount; j++) {
-                objPtr->mesh.children[j] = (HSFOBJECT*) ((u8*) objBuf + ((uintptr_t) srcObj->mesh.children[j] - (uintptr_t) hsf->object));
+                objPtr->mesh.children[j] = (HSFOBJECT*)((u8*)objBuf + ((uintptr_t)srcObj->mesh.children[j] - (uintptr_t)hsf->object));
             }
         }
     }
     return objBuf;
 }
 
-void Hu3DModelObjDrawInit(void)
+void
+Hu3DModelObjDrawInit(void)
 {
     s16 i;
 
-    GXSetCullMode(GX_CULL_BACK);
+    DrawCullSet(GX_CULL_BACK);
     for (i = 0; i < 8; i++) {
         BmpPtrBak[i] = PTR_INVALID;
     }
@@ -3440,19 +4033,76 @@ void Hu3DModelObjDrawInit(void)
     shadingBak = -1;
     vtxModeBak = -1;
     materialBak = PTR_INVALID;
+    kAlphaDirtyStages = GX_MAX_TEVSTAGE;
     attachMotionF = 0;
 }
 
-void Hu3DModelObjDraw(HU3DMODELID modelId, char *objName, Mtx mtx)
+void
+Hu3DModelObjDraw(HU3DMODELID modelId, char* objName, Mtx mtx)
 {
     HU3DDRAWOBJ drawObj;
-    HSFCONSTDATA *constData;
-    HSFOBJECT *objPTR;
+    HSFCONSTDATA* constData;
+    HSFOBJECT* objPTR;
 
+    if (modelId < 0 || modelId >= HU3D_MODEL_MAX || objName == NULL) {
+        return;
+    }
     drawObj.model = &Hu3DData[modelId];
     drawObj.object = objPTR = Hu3DModelObjPtrGet(modelId, objName);
+    if (objPTR == NULL || objPTR->constData == NULL) {
+        return;
+    }
     constData = objPTR->constData;
     MTXCopy(mtx, drawObj.matrix);
     drawObj.scale.x = drawObj.scale.y = drawObj.scale.z = 1.0f;
     ObjDraw(&drawObj);
+}
+
+/* MP7 Hu3DMatLightSet (MP5 hsfdraw.c): lighting channels for a material hook. */
+void
+Hu3DMatLightSet(HU3DMODEL* modelP, u32 flags, f32 hilitePower)
+{
+    GXBool enableF = (flags & 0x2) ? GX_FALSE : GX_TRUE;
+    u16 lightBit;
+
+    shadingBak = 0;
+    lightBit = Hu3DLightSet(modelP, &Hu3DCameraMtx, &Hu3DCameraMtxXPose, hilitePower);
+    if (0.0f != hilitePower) {
+        GXSetNumChans(2);
+        if (flags & 0x1) {
+            GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+            GXSetChanCtrl(GX_COLOR1, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_NONE, GX_AF_SPEC);
+            if (flags & 0x81) {
+                GXSetChanCtrl(GX_ALPHA0, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+                GXSetChanCtrl(GX_ALPHA1, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_SPEC);
+            }
+            else {
+                GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+                GXSetChanCtrl(GX_ALPHA1, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+            }
+        }
+        else {
+            GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, GX_SRC_REG, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+            GXSetChanCtrl(GX_COLOR1, GX_TRUE, GX_SRC_REG, GX_SRC_REG, lightBit, GX_DF_NONE, GX_AF_SPEC);
+            GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+            GXSetChanCtrl(GX_ALPHA1, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+        }
+    }
+    else {
+        GXSetNumChans(1);
+        if (flags & 0x1) {
+            GXSetChanCtrl(GX_COLOR0, enableF, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_SPOT);
+            if (flags & 0x81) {
+                GXSetChanCtrl(GX_ALPHA0, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_SPOT);
+            }
+            else {
+                GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+            }
+        }
+        else {
+            GXSetChanCtrl(GX_COLOR0, enableF, GX_SRC_REG, GX_SRC_REG, lightBit, GX_DF_CLAMP, GX_AF_SPOT);
+            GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, lightBit, GX_DF_CLAMP, GX_AF_NONE);
+        }
+        GXSetChanCtrl(GX_COLOR1A1, GX_FALSE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+    }
 }

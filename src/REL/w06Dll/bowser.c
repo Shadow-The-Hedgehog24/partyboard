@@ -24,6 +24,27 @@
 
 #include "dolphin.h"
 #include "ext_math.h"
+#include "game/bowser_mode.h"
+
+/* Bowser Mode (v17d): the real Bowser is the 5th player walking the board,
+ * so the board's own big Bowser on his throne is played by a big Koopa Kid.
+ * The Bowser model stays (the board's events still move it and read its
+ * joints) but is drawn on no camera; the Kid copies its place, turn, size
+ * and visibility every frame. */
+#define W06_KID_SCALE 1.75f /* Kid size = the board Bowser's size times this */
+static s16 w06Kid = -1;
+static OMOBJ *w06KidObj;
+static const s32 w06KidMotTbl[] = {
+    DATA_MAKE_NUM(DATADIR_BKOOPA, 15),
+    DATA_MAKE_NUM(DATADIR_BKOOPA, 16),
+    DATA_MAKE_NUM(DATADIR_BKOOPA, 17),
+    DATA_MAKE_NUM(DATADIR_BKOOPA, 18),
+    DATA_MAKE_NUM(DATADIR_BKOOPA, 19),
+    DATA_MAKE_NUM(DATADIR_BKOOPA, 20),
+    DATA_NUM_LISTEND
+};
+static void W06KidFollow(OMOBJ *obj);
+static void W06StarMoved(s32 slot);
 
 typedef struct {
     struct {
@@ -137,6 +158,15 @@ void fn_1_8F20(void) {
     lbl_1_data_498 = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BKOOPA, 7), lbl_1_data_4EC, 0);
     BoardModelMotionStart(lbl_1_data_498, 1, 0x40000001);
     BoardModelScaleSet(lbl_1_data_498, 2.0f, 2.0f, 2.0f);
+    if (BowserModeBoardWanted()) {
+        w06Kid = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BKOOPA, 14), (s32 *)w06KidMotTbl, 0);
+        if (w06Kid != -1) {
+            BoardModelMotionStart(w06Kid, 1, 0x40000001); /* idle, looping */
+            BoardModelScaleSet(w06Kid, 2.0f * W06_KID_SCALE, 2.0f * W06_KID_SCALE, 2.0f * W06_KID_SCALE);
+            w06KidObj = omAddObjEx(boardObjMan, 0x102, 0, 0, -1, W06KidFollow);
+        }
+        BowserModeStarMovedHookSet(W06StarMoved);
+    }
     lbl_1_data_49A = BoardModelCreate(DATA_MAKE_NUM(DATADIR_W06, 11), NULL, 0);
     BoardModelMotionStart(lbl_1_data_49A, 0, 0x40000001);
     if (_CheckFlag(FLAG_ID_MAKE(1, 1))) {
@@ -164,8 +194,42 @@ void fn_1_8F20(void) {
     }
 }
 
+/* QA7: the third bridge always leads to the side of the board the Star is on. The game turns it when a hero gets
+ * a Star (fn_1_CD0C); after Bowser's Star Shuffle it has to turn too, or no hero can walk to the Star. */
+static void W06StarMoved(s32 slot) {
+    fn_1_7FA4();
+}
+
+static void W06KidFollow(OMOBJ *obj) {
+    Vec vec;
+    s16 bowserId;
+
+    if (w06Kid == -1 || lbl_1_data_498 == -1 || BoardIsKill()) {
+        w06KidObj = NULL;
+        omDelObjEx(HuPrcCurrentGet(), obj);
+        return;
+    }
+    bowserId = BoardModelIDGet(lbl_1_data_498);
+    /* every frame: the Boo event puts every board model back on camera 1 */
+    Hu3DModelCameraSet(bowserId, 0);
+    Hu3DModelAttrReset(bowserId, HU3D_ATTR_SHADOW);
+    BoardModelPosGet(lbl_1_data_498, &vec);
+    BoardModelPosSetV(w06Kid, &vec);
+    BoardModelRotGet(lbl_1_data_498, &vec);
+    BoardModelRotSetV(w06Kid, &vec);
+    BoardModelScaleGet(lbl_1_data_498, &vec);
+    BoardModelScaleSet(w06Kid, vec.x * W06_KID_SCALE, vec.y * W06_KID_SCALE, vec.z * W06_KID_SCALE);
+    BoardModelVisibilitySet(w06Kid, BoardModelVisibilityGet(lbl_1_data_498));
+}
+
 void fn_1_91D8(void) {
+    BowserModeStarMovedHookSet(NULL);
     fn_1_BD44();
+    w06KidObj = NULL; /* W06KidFollow removes itself once w06Kid is -1 */
+    if (w06Kid != -1) {
+        BoardModelKill(w06Kid);
+        w06Kid = -1;
+    }
     if (lbl_1_data_498 != -1) {
         BoardModelKill(lbl_1_data_498);
         lbl_1_data_498 = -1;
@@ -211,7 +275,7 @@ static void fn_1_93C8(void) {
     fn_1_BD8C(temp_r31);
     if (_CheckFlag(FLAG_ID_MAKE(1, 6))) {
         fn_1_AB4C(temp_r31, temp_r30);
-    } else if (GWPlayer[temp_r31].bowser_suit) {
+    } else if (GWPlayer[temp_r31].bowser_suit || BowserModeSuitWorn(temp_r31)) { /* QA7: Bowser Mode's own suit */
         fn_1_B27C(temp_r31);
     } else {
         switch (BoardPlayerSizeGet(temp_r31)) {
@@ -610,7 +674,10 @@ static void fn_1_A408(s32 arg0) {
             GWPlayerCfg[i].group = 1;
         }
     }
-    if (GWPlayer[arg0].com && !GWMGShowComGet()) {
+    /* v17i Bowser Mode: with Bowser's player on a controller the match is
+     * played even for a COM hero (he plays Bowser in m457/m458) */
+    if (GWPlayer[arg0].com && !GWMGShowComGet()
+        && !(BowserModeIsActive() && (BowserModePadPort() >= 0 || BowserModePadFresh()))) {
         if (BoardRandMod(100) > 60) {
             _SetFlag(FLAG_ID_MAKE(1, 7));
         }

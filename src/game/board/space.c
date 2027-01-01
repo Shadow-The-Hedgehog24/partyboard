@@ -1,4 +1,13 @@
+#include "game/bowser_mode.h"
+#include "game/board/era_rules.h"
+#include "game/board/ally.h"
 #include "game/board/space.h"
+#include "game/board/item2.h"
+#include "game/board/orb.h"
+#include "game/board/item3.h"
+#include "game/board/itemdx.h"
+#include "game/board/mp3board.h"
+#include "game/board/mpsboard.h" /* Mario Party Superstars boards */
 #include "game/board/battle.h"
 #include "game/board/lottery.h"
 #include "game/board/main.h"
@@ -22,6 +31,7 @@
 #include "game/board/bowser.h"
 #include "game/board/fortune.h"
 #include "game/board/warp.h"
+#include "game/bowser_mode.h"
 
 #if TARGET_PC
 #include <port/byteswap.h>
@@ -29,6 +39,10 @@
 
 s32 BoardBlockExec(s32 player, s32 space); // wrong
 extern void BoardMushroomExec(s32 player, s32 space); // wrong
+extern s32 Mp7SpaceIconMask(void); /* MP7 port (board/battle.c): Duel and DK space icons */
+extern GXTexObj *Mp7SpaceIconTex(void);
+extern s32 Mp7BowserSpace(s32 player); /* MP7 port (board/battle.c): Bowser Space under MP7 rules */
+extern s32 Mp7MicSpaceIconCheck(s32 space); /* MP7 port (board/battle.c): Blue Space drawn as a Mic Space */
 extern void BoardBooHouseExec(s32 player, s32 space); // wrong
 extern void BoardBlockHouseExec(s32 player, s32 space); // wrong
 
@@ -226,7 +240,7 @@ s32 BoardSpaceLinkFlagSearch(s32 layer, s32 index, u32 flag)
     }
     for (i = 0; i < space->link_cnt; i++) {
         link_space = BoardSpaceGet(layer, space->link[i]);
-        if (link_space->flag & flag) {
+        if (link_space && (link_space->flag & flag)) {
             return link_space - &spaceData[layer][0] + 1;
         }
     }
@@ -243,7 +257,7 @@ s32 BoardSpaceLinkTypeListGet(s32 layer, s32 index, s32 type, s16 *list)
     }
     for (count = i = 0; i < space->link_cnt; i++) {
         BoardSpace *link_space = BoardSpaceGet(layer, space->link[i]);
-        if (link_space->type == type && count < BOARD_SPACE_LINKMAX) {
+        if (link_space && link_space->type == type && count < BOARD_SPACE_LINKMAX) {
             list[count] = link_space - &spaceData[layer][0] + 1;
             count++;
         }
@@ -277,7 +291,7 @@ s32 BoardSpaceLinkTypeSearch(s32 layer, s32 target, u16 type)
     }
     for (i = 0; i < space->link_cnt; i++) {
         BoardSpace *link_space = BoardSpaceGet(layer, space->link[i]);
-        if (link_space->type == type) {
+        if (link_space && link_space->type == type) {
             return space->link[i];
         }
     }
@@ -290,13 +304,21 @@ s32 BoardSpaceLinkTransformGet(s32 flag, Vec *pos, Vec *rot, Vec *scale)
     s32 space_flag = BoardSpaceFlagSearch(0, flag);
     BoardSpace *space = BoardSpaceGet(0, space_flag);
 
+    /* all-in-one v17z378: Mario Party 3 boards have no Lottery / shop / Boo house spaces (crash in
+     * BoardLotteryInit reading NULL->link_cnt): no space with the flag = nothing found */
+    if (space == NULL) {
+        return -1;
+    }
     for (i = 0; i < space->link_cnt; i++) {
         BoardSpace *link_space = BoardSpaceGet(0, space->link[i]);
         BoardSpace *src_space;
-        if (!(link_space->flag & 0x2000000)) {
+        if (!link_space || !(link_space->flag & 0x2000000)) {
             continue;
         }
         src_space = BoardSpaceGet(0, link_space->link[0]);
+        if (!src_space) {
+            continue;
+        }
         if (pos) {
             *pos = src_space->pos;
         }
@@ -326,6 +348,23 @@ static inline s16 StarPlatGetMdl(void)
     return starPlatMdl;
 }
 
+/* Grand Canal (v17z93): the star platform is a block of 300 x 300 that the host stands on. Mario
+   Party 7's board has no room for it on its walkways (six of the eight hung over an edge or cut
+   into a wall), so there it is drawn at the size written in the host's node: its x and z scale,
+   0.5 on most. The other boards keep the full size. */
+static void StarPlatScaleSet(s32 hostSpace)
+{
+    BoardSpace *host;
+
+    if (!GWBoardCustomIsPort()) {
+        return;
+    }
+    host = BoardSpaceGet(0, hostSpace);
+    if (host && host->scale.x > 0.0f && host->scale.z > 0.0f) {
+        BoardModelScaleSet(starPlatMdl, host->scale.x, 1.0f, host->scale.z);
+    }
+}
+
 static inline s32 BoardStarSpaceTypeGet(s16 index)
 {
     return BoardSpaceTypeGet(0, BoardSpaceStarGet(index));
@@ -346,16 +385,45 @@ void BoardSpaceStarSetIndex(s32 index)
     BoardModelPosSetV(StarPlatGetMdl(), &pos);
     BoardSpaceRotGet(0, space, &rot);
     BoardModelRotYSet(StarPlatGetMdl(), rot.y);
-    BoardModelVisibilitySet(StarPlatGetMdl(), 1);
+    StarPlatScaleSet(space);
+    BoardModelVisibilitySet(StarPlatGetMdl(), (GWBoardStarHiddenCheck() || GWBoardCustomIsSMP() /* a tile of its own (smpboards.c) */) ? 0 : 1); /* v17z126 */
 }
+
+/* MP5 boards thread 12-21: a board with fewer than 8 star spots (MP5's have 6) says how many; 8 again at board end */
+static s32 boardStarSlotNum = 8;
+
+void BoardSpaceStarSlotNumSet(s32 num)
+{
+    boardStarSlotNum = (num < 1 || num > 8) ? 8 : num;
+}
+
+static inline u8 BoardStarFlagFull(void)
+{
+    return (u8)(GWSystem.star_flag | (u8)~((1 << boardStarSlotNum) - 1));
+}
+
+s32 (*boardStarNextHook)(void) = NULL; /* game/board/mp6hook.h (Super Mario Party boards) */
 
 s32 BoardSpaceStarGetNext(void)
 {
     s16 random_pos;
     s16 star_total;
     s16 star_pos;
+    s32 tries = 0;
     star_total = GWSystem.star_total;
     star_pos = GWSystem.star_pos;
+    {
+        s32 mp3Next = Mp3StarNextGet(); /* a Mario Party 3 board: its own star order (mp3board.c); ask once, each call moves on */
+        if (mp3Next >= 0) {
+            return mp3Next;
+        }
+    }
+    if (boardStarNextHook != NULL) {
+        return boardStarNextHook();
+    }
+    if (boardStarSlotNum <= 1) {
+        return 0;
+    }
     if (GWBoardGet() == BOARD_ID_MAIN6) {
         s16 i;
         s32 count;
@@ -376,7 +444,13 @@ s32 BoardSpaceStarGetNext(void)
         }
     }
 begin:
-    random_pos = BoardRandMod(8);
+    if (++tries > 512) {
+        return (star_pos + 1) % boardStarSlotNum;
+    }
+    if (tries == 256) {
+        GWSystem.star_flag = 0;
+    }
+    random_pos = BoardRandMod(boardStarSlotNum);
     if (star_pos == random_pos || BoardStarSpaceTypeGet(random_pos) == 10) {
         goto begin;
     }
@@ -455,6 +529,9 @@ begin:
             }
     }
     if ((1 << random_pos) & GWSystem.star_flag) {
+        if (boardStarSlotNum < 8 && BoardStarFlagFull() == 0xFF) {
+            GWSystem.star_flag = 0;
+        }
         goto begin;
     }
     return random_pos;
@@ -465,7 +542,7 @@ s32 BoardSpaceStarGetRandom(s32 excl_pos)
     s8 new_pos;
     int i;
     for (i = 0; i < 1024; i++) {
-        new_pos = BoardRandMod(8);
+        new_pos = BoardRandMod(boardStarSlotNum);
         if (new_pos == GWSystem.star_pos) {
             continue;
         }
@@ -487,7 +564,7 @@ void BoardSpaceStarMove(void)
     if (_CheckFlag(FLAG_ID_MAKE(1, 1))) {
         star_pos = GWSystem.star_pos;
         GWSystem.star_flag |= (u8)(1 << star_pos);
-        if (GWSystem.star_flag == 0xFF) {
+        if (BoardStarFlagFull() == 0xFF) {
             GWSystem.star_flag = 0;
         }
         if (GWSystem.star_total >= 99) {
@@ -545,6 +622,15 @@ void BoardSpaceLandExec(s32 player, s32 space)
 #define WARP_SPACE 9
 
     BoardSpace *space_ptr = BoardSpaceGet(0, space);
+    /* MP7 orbs (orbuse.c): a character space or an Orb Space replaces the space's own event. Kept
+       short and first: Bowser Mode finds the BoardBowserExec call below within 0x474 bytes */
+    if (OrbLandExec(player, space)) {
+        return;
+    }
+    if (BoardEraItemOrGameGuyExec(player)) {
+        GWPlayer[player].color = 3;
+        return;
+    }
     switch (space_ptr->type) {
         case BLUE_SPACE:
             GWPlayer[player].blue_count++;
@@ -567,7 +653,17 @@ void BoardSpaceLandExec(s32 player, s32 space)
             if (GWPlayer[player].bowser_count > 99) {
                 GWPlayer[player].bowser_count = 99;
             }
+            /* MP7 rules: an MP7 Bowser Space (board/battle.c). Never in Bowser Mode, whose hook
+               replaces the BoardBowserExec call below (BowserPatchAll looks for it by target). */
+            if (Mp7BowserSpace(player)) {
+                GWPlayer[player].color = 2;
+                break;
+            }
+#ifdef TARGET_PC
+            BowserHook_BowserSpace(player, space);
+#else
             BoardBowserExec(player, space);
+#endif
             break;
 
         case MUSHROOM_SPACE:
@@ -628,8 +724,14 @@ void BoardSpaceLandExec(s32 player, s32 space)
             break;
 
         case STAR_SPACE:
+        {
+            s32 prevStars = GWStarsGet(player);
             BoardStarExec(player, space);
+            if (GWStarsGet(player) > prevStars) {
+                BoardJamboreeBuddySecondStar(player, space);
+            }
             break;
+        }
     }
 }
 
@@ -640,20 +742,27 @@ s32 BoardSpaceWalkExec(s32 player, s32 space)
     BoardSpace *star_space;
     if (_CheckFlag(FLAG_ID_MAKE(1, 11))) {
         space_ptr = BoardSpaceGet(0, space);
-        if (space_ptr->flag & 0x180000) {
+        if (space_ptr && (space_ptr->flag & 0x180000)) {
             BoardTutorialHookExec(25, 0);
         }
     }
     if (BoardPlayerSizeGet(player) == 2 || GWPlayer[player].bowser_suit) {
         return 0;
     }
+    OrbWalkExec(player, space); /* MP7 orbs: roadblocks and Orb Spaces on the way (orbuse.c) */
+    Item2BabyBowserWalkExec(player, space); /* MP2 items: Baby Bowser takes 5 coins (item2bb.c) */
     space_ptr = BoardSpaceGet(0, space);
+    if (!space_ptr) {
+        return 0;
+    }
     if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
         is_star = 0;
     }
     else {
         star_space = BoardSpaceGet(0, boardSpaceStarTbl[GWSystem.star_pos]);
-        if (space_ptr == star_space) {
+        if (space_ptr == star_space && !GWBoardStarHiddenCheck()) {
+            /* v17z325: no Star on the board (Pyramid Park MP7 style): passing its old space must not
+               start the star scene (star.c hid the HUD and BoardStarShowNext never showed it again) */
             is_star = 1;
         }
         else {
@@ -661,27 +770,41 @@ s32 BoardSpaceWalkExec(s32 player, s32 space)
         }
     }
     if (is_star) {
+        s32 prevStars = GWStarsGet(player);
         BoardStarExec(player, space);
+        if (GWStarsGet(player) > prevStars) {
+            BoardJamboreeBuddySecondStar(player, space);
+        }
+        return 1;
+    }
+    if (Item3GateWalkExec(player, space)) {
+        ExecPipeSpace(player, space); /* MP3 items: an open Skeleton Key gate where MP4 has a pipe (item3gate.c) */
         return 1;
     }
     if (space_ptr->flag & 0x600000) {
         s32 mg_param = GWSystem.unk_38;
-        if (BoardPlayerSizeGet(player) == 1) {
+        if (BoardPlayerSizeGet(player) == 1 || ItemDxMgSpaceKey(player, space)) { /* or Deluxe's Skeleton Key */
             BoardPlayerIdleSet(player);
             BoardMGCreate(mg_param);
         }
         return 1;
     }
     if (space_ptr->flag & 0x180000) {
+        /* v17z119 (Kyle: the suit must stay on in shops): the suit follows the hero in. Only the
+         * lottery and Boo's house still take it off (v17z27, the lottery crashed with it on) */
         BoardShopExec(player, space);
         return 1;
     }
     if (space_ptr->flag & 0x08000000) {
+        BowserModeSuitHide(1); /* v17z27: the Bowser Mode suit models off for the event */
         BoardBooHouseExec(player, space);
+        BowserModeSuitHide(0);
         return 1;
     }
     if (space_ptr->flag & 0x10000000) {
+        BowserModeSuitHide(1); /* v17z27: the Bowser Mode suit models off for the event */
         BoardLotteryExec();
+        BowserModeSuitHide(0);
         return 1;
     }
     if (space_ptr->flag & 0x20000000) {
@@ -715,7 +838,11 @@ s32 BoardSpaceBlockExec(s32 player, s32 space)
         if (_CheckFlag(FLAG_ID_MAKE(1, 11))) {
             BoardBlockExec(player, space);
         }
+#ifdef TARGET_PC
+        BowserHook_BlockFound();
+#else
         BoardSpaceBlockPosSet();
+#endif
     }
     return 0;
 }
@@ -729,7 +856,7 @@ static s32 ExecPipeSpace(s32 player, s32 space)
     s32 mot_disable;
     BoardSpace *space_ptr;
     mot_disable = 0;
-    if (BoardPlayerSizeGet(player) != 1) {
+    if (BoardPlayerSizeGet(player) != 1 && !Item3GateOpenIs(space) && !ItemDxPipeOpen(player)) {
         return 0;
     }
     BoardPlayerPosGet(player, &pos);
@@ -827,6 +954,9 @@ static void DrawSpaces(HU3DMODEL *model, Mtx matrix)
     if (!spaceDrawF) {
         return;
     }
+    if (Mp3SpaceDraw()) {
+        return; /* a Mario Party 3 board: its own space icons on its picture (mp3board.c) */
+    }
     spaceDrawCnt = 0;
     camera = &boardCamera;
     BoardCameraPosGet(&pos);
@@ -845,11 +975,26 @@ static void DrawSpaces(HU3DMODEL *model, Mtx matrix)
         s32 space_img;
         u16 space_type;
         float uv_x, uv_y, uv_size;
+        float uv_h; /* MP7 port: the MP7 icon texture is 128 x 64, so its cells are taller in v */
+        s32 mp7_mask;
+        s32 mp7_icon;
+        s32 mp7_tex;
+        s32 orb_img; /* MP7 orbs: 1 owner's space, 2 roadblock (crest + glow), orbuse.c OrbMasuImageGet */
+        s32 orb_row;
         InitGXSpace();
+        mp7_mask = Mp7SpaceIconMask();
+        mp7_tex = 0;
 
-        player = BoardPlayerGet(GWSystem.player_curr);
-        BoardPlayerPosGet(GWSystem.player_curr, &player_pos);
-        player_mdl = BoardModelIDGet(BoardPlayerModelGet(GWSystem.player_curr));
+        if (GWSystem.player_curr >= 0 && GWSystem.player_curr < 4) {
+            player = BoardPlayerGet(GWSystem.player_curr);
+            BoardPlayerPosGet(GWSystem.player_curr, &player_pos);
+            player_mdl = BoardModelIDGet(BoardPlayerModelGet(GWSystem.player_curr));
+        }
+        else {
+            player = NULL;
+            player_pos.x = player_pos.y = player_pos.z = 0.0f;
+            player_mdl = -1;
+        }
         space_curr = &spaceData[0][0];
         space_hilite = NULL;
         GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
@@ -860,7 +1005,7 @@ static void DrawSpaces(HU3DMODEL *model, Mtx matrix)
             if (!BoardCameraCullCheck(&space_curr->pos, 200.0f) || (space_curr->flag & spaceAttr[0])) {
                 continue;
             }
-            if (!space_hilite) {
+            if (!space_hilite && player != NULL) {
                 if (player_pos.x > space_curr->pos.x - 100.0f && player_pos.z > space_curr->pos.z - 100.0f
                     && player_pos.x < space_curr->pos.x + 100.0f && player_pos.z < space_curr->pos.z + 100.0f) {
                     if (player_pos.y - space_curr->pos.y < 0.0f) {
@@ -875,10 +1020,38 @@ static void DrawSpaces(HU3DMODEL *model, Mtx matrix)
                 }
             }
             space_type = space_curr->type;
-            space_img = spaceImgIdx[space_type] - 1;
+            space_img = (space_type >= 11 && GWBoardCustomIsMPS()) ? MpsSpaceCellGet(space_type) : spaceImgIdx[space_type] - 1;
             uv_x = (float)(space_img % 4) / 4.0f;
             uv_y = (float)(space_img / 4) / 4.0f;
             uv_size = 63.0f / 256.0f;
+            uv_h = uv_size + (1.5f / 256.0f);
+            /* MP7 rules: Battle Space -> MP7 Duel Space icon, Mushroom Space -> MP7 DK Space icon */
+            mp7_icon = -1;
+            if ((space_type == BLUE_SPACE || space_type == MUSHROOM_SPACE) && (mp7_mask & 4) && Mp7MicSpaceIconCheck(i + 1)) {
+                mp7_icon = 2; /* Mic Space (MP7 mic minigames, played with buttons) */
+            }
+            else if (space_type == BATTLE_SPACE && (mp7_mask & 1)) {
+                mp7_icon = 0;
+            }
+            else if (space_type == MUSHROOM_SPACE && (mp7_mask & 2) && OrbMp4DkSpaceIs(i + 1)) {
+                mp7_icon = 1;
+            }
+            if (mp7_icon >= 0) {
+                uv_x = (float)mp7_icon / 3.0f;
+                uv_y = 0.0f;
+                uv_size = 63.0f / 192.0f;
+                uv_h = 63.0f / 64.0f;
+            }
+            orb_img = OrbMasuImageGet(i + 1, &orb_row);
+            if (orb_img == 1) {
+                OrbMasuSpaceTexSet();
+                mp7_tex = 2; /* load the right picture again for the next space */
+                OrbMasuUvGet(orb_row, &uv_x, &uv_size, &uv_y, &uv_h);
+            }
+            else if ((mp7_icon >= 0) != mp7_tex) {
+                mp7_tex = (mp7_icon >= 0);
+                GXLoadTexObj(mp7_tex ? Mp7SpaceIconTex() : &spaceTex, GX_TEXMAP0);
+            }
             MTXRotRad(rot_z, 'z', MTXDegToRad(space_curr->rot.y));
             MTXRotRad(rot_y, 'y', MTXDegToRad(space_curr->rot.z));
             MTXRotRad(rot_x, 'x', MTXDegToRad(space_curr->rot.x + 90.0f));
@@ -894,16 +1067,24 @@ static void DrawSpaces(HU3DMODEL *model, Mtx matrix)
             GXPosition3f32(100, -100, 0);
             GXTexCoord2f32(uv_x + uv_size, uv_y);
             GXPosition3f32(100, 100, 0);
-            GXTexCoord2f32(uv_x + uv_size, uv_y + uv_size + (1.5f / 256.0f));
+            GXTexCoord2f32(uv_x + uv_size, uv_y + uv_h);
             GXPosition3f32(-100, 100, 0);
-            GXTexCoord2f32(uv_x, uv_y + uv_size + (1.5f / 256.0f));
+            GXTexCoord2f32(uv_x, uv_y + uv_h);
             GXEnd();
             spaceDrawCnt++;
+            if (orb_img == 2) {
+                OrbMasuCrestDraw(orb_row, final, &space_curr->pos);
+                mp7_tex = 2;
+            }
         }
-        if (space_hilite) {
+        OrbMasuTrapDraw(&player_pos);
+        if (mp7_tex) {
+            GXLoadTexObj(&spaceTex, GX_TEXMAP0);
+        }
+        if (space_hilite && player != NULL) {
             space_curr = space_hilite;
             space_type = space_curr->type;
-            if (player->show_next && space_type != 0 && (space_img = spaceHiliteImgIdx[space_type]) >= 0) {
+            if (player->show_next && space_type != 0 && space_type < 12 && (space_img = spaceHiliteImgIdx[space_type]) >= 0) {
                 GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
                 GXLoadTexObj(&spaceHiliteTex, GX_TEXMAP0);
                 GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE, GX_LO_NOOP);
@@ -949,11 +1130,22 @@ s32 BoardSpaceRead(s32 layer, s32 data_num)
     u8 *data;
     s32 star_idx;
     u8 *data_base;
-    data_base = data = HuDataSelHeapReadNum(data_num, MEMORY_DEFAULT_NUM, HEAP_DATA);
+    u16 raw_link_cnt;
+    data_base = data = HuDataSelHeapReadNum(data_num, HU_MEMNUM_OVL, HEAP_MODEL);
+    if (!data_base) {
+        spaceCnt[layer] = 0;
+        return -1;
+    }
 #if TARGET_PC
     byteswap_u32((u32 *)data);
 #endif
     spaceCnt[layer] = *(u32 *)data;
+    if (spaceCnt[layer] < 0) {
+        spaceCnt[layer] = 0;
+    }
+    else if (spaceCnt[layer] > 256) {
+        spaceCnt[layer] = 256;
+    }
     data += sizeof(u32);
     space = &spaceData[layer][0];
     for (i = 0; i < spaceCnt[layer]; i++, space++) {
@@ -985,13 +1177,16 @@ s32 BoardSpaceRead(s32 layer, s32 data_num)
 #if TARGET_PC
         byteswap_u16((u16 *)data);
 #endif
-        space->link_cnt = *(u16 *)data;
+        raw_link_cnt = *(u16 *)data;
         data += sizeof(u16);
-        for (j = 0; j < space->link_cnt; j++) {
+        space->link_cnt = (raw_link_cnt <= BOARD_SPACE_LINKMAX) ? raw_link_cnt : BOARD_SPACE_LINKMAX;
+        for (j = 0; j < raw_link_cnt; j++) {
 #if TARGET_PC
             byteswap_u16((u16 *)data);
 #endif
-            space->link[j] = (*(u16 *)data) + 1;
+            if (j < BOARD_SPACE_LINKMAX) {
+                space->link[j] = (*(u16 *)data) + 1;
+            }
             data += sizeof(u16);
         }
         if (space->type == 8) {
@@ -1013,9 +1208,16 @@ void BoardSpaceBlockPosSet(void)
 {
     BoardSpace *space;
     s32 block_pos;
+    s32 tries = 0;
 begin:
     if (boardTutorialBlockF) {
         GWSystem.block_pos = boardTutorialBlockPos;
+        return;
+    }
+    if (spaceCnt[0] <= 0) {
+        return;
+    }
+    if (++tries > 512) {
         return;
     }
     block_pos = BoardRandMod(spaceCnt[0]) + 1;
@@ -1023,7 +1225,7 @@ begin:
         goto begin;
     }
     space = BoardSpaceGet(0, block_pos);
-    if (space->type != 1) {
+    if (!space || space->type != 1) {
         goto begin;
     }
     GWSystem.block_pos = block_pos;
@@ -1036,6 +1238,8 @@ void BoardSpaceInit(s32 data_num)
     memset(spaceData, 0, sizeof(spaceData));
     memset(spaceAttr, 0, sizeof(spaceAttr));
     lbl_801D3FC4[0] = lbl_801D3FC4[1] = lbl_801D3FC4[2] = lbl_801D3FC4[3] = -1;
+    boardStarSlotNum = 8;
+    starPlatMdl = -1;
     spaceDrawF = 0;
     board = GWBoardGet();
     {
@@ -1094,13 +1298,12 @@ void BoardSpaceInit(s32 data_num)
         ANIMDATA anim;
         ANIMBMP bmp_pc;
 #endif
-        data = data_base = HuDataSelHeapReadNum(DATA_MAKE_NUM(DATADIR_BOARD, 28), MEMORY_DEFAULT_NUM, HEAP_DATA);
+        data = data_base = HuDataSelHeapReadNum((GWBoardCustomIsMPS() || GWBoardCustomIsSMJ()) ? WS_FILE(WS_ICONS) : DATA_MAKE_NUM(DATADIR_BOARD, 28), HU_MEMNUM_OVL, HEAP_MODEL);
 #ifdef BYTESWAPPING
         byteswap_animdata(data_base, &anim);
         data = &anim;
 #endif
         data->bmp = (void *)((uintptr_t)data_base + (uintptr_t)data->bmp);
-        // ignored
         data->pat = (void *)((uintptr_t)data_base + (uintptr_t)data->pat);
         data->bank = (void *)((uintptr_t)data_base + (uintptr_t)data->bank);
 #ifdef BYTESWAPPING
@@ -1146,7 +1349,8 @@ void BoardSpaceInit(s32 data_num)
         if (_CheckFlag(FLAG_ID_MAKE(1, 1))) {
             Vec pos;
             Vec rot;
-            BoardModelVisibilitySet(starPlatMdl, 1);
+            s16 space;
+            BoardModelVisibilitySet(starPlatMdl, (GWBoardStarHiddenCheck() || GWBoardCustomIsSMP() || GWBoardCustomIsSMJ()) ? 0 : 1);
             GWSystem.star_flag |= (u8)(1 << GWSystem.star_pos);
             BoardSpaceTypeSet(0, boardSpaceStarTbl[GWSystem.star_pos], 8);
             {
@@ -1155,6 +1359,7 @@ void BoardSpaceInit(s32 data_num)
                 BoardModelPosSetV(StarPlatGetMdl(), &pos);
                 BoardSpaceRotGet(0, space, &rot);
                 BoardModelRotYSet(StarPlatGetMdl(), rot.y);
+                StarPlatScaleSet(space);
             }
         }
     }
@@ -1163,6 +1368,8 @@ void BoardSpaceInit(s32 data_num)
 
 void BoardSpaceDestroy(void)
 {
+    boardStarSlotNum = 8;
+    starPlatMdl = -1;
     if (spaceDrawMdl >= 0) {
         Hu3DModelKill(spaceDrawMdl);
         spaceDrawMdl = -1;

@@ -7,6 +7,7 @@
 #include "game/wipe.h"
 
 #include "REL/m420dll.h"
+#include "game/bowser_mode.h"
 #include "version.h"
 
 #ifndef __MWERKS__
@@ -25,8 +26,9 @@ void fn_1_10EC(float arg8, s32 arg0);
 void fn_1_118(void);
 
 s32 lbl_1_bss_2C;
-Process *lbl_1_bss_28;
-M420DllPlayerStruct *lbl_1_bss_18[4];
+HUPROCESS *lbl_1_bss_28;
+M420DllPlayerStruct *lbl_1_bss_18[5];
+s32 m420Bowser;
 s16 lbl_1_bss_14;
 s16 lbl_1_bss_12;
 s16 lbl_1_bss_10;
@@ -43,6 +45,10 @@ static const M420DllUnkStruct lbl_1_rodata_10[3] = {
 
 void ObjectSetup(void)
 {
+    m420Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 420;
+    if (m420Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     lbl_1_bss_4 = omInitObjMan(1, 0x2000);
     omGameSysInit(lbl_1_bss_4);
     lbl_1_bss_0 = HuPrcChildCreate(fn_1_118, 0x3E8, 0x4000, 0, lbl_1_bss_4);
@@ -84,6 +90,19 @@ s32 fn_1_198(void)
     for (var_r31 = 0; var_r31 < 3; var_r31++) {
         sp8[var_r31] = 0;
     }
+    if (m420Bowser) {
+        /* v17z29: Bowser alone, the 4 heroes in one line */
+        lbl_1_bss_18[0] = fn_1_1B8C(M420_BOWSER_PLAYER, 0);
+        for (var_r31 = 0; var_r31 < 4; var_r31++) {
+            lbl_1_bss_18[var_r31 + 1] = fn_1_1B8C(var_r31, var_r31 + 1);
+        }
+        lbl_1_bss_18[1]->unk_E8 = NULL;
+        lbl_1_bss_18[2]->unk_E8 = lbl_1_bss_18[1];
+        lbl_1_bss_18[3]->unk_E8 = lbl_1_bss_18[2];
+        lbl_1_bss_18[4]->unk_E8 = lbl_1_bss_18[3];
+        lbl_1_bss_28 = HuPrcChildCreate(fn_1_43C, 0x3E9, 0x4000, 0, lbl_1_bss_4);
+        return 1;
+    }
     for (var_r31 = 0; var_r31 < 4; var_r31++) {
         switch (GWPlayerCfg[var_r31].group) {
             case 0:
@@ -110,7 +129,7 @@ void fn_1_3D4(void)
 {
     s32 var_r31;
 
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < M420_SLOTS; var_r31++) {
         fn_1_1E14(lbl_1_bss_18[var_r31]);
     }
     fn_1_596C();
@@ -135,7 +154,7 @@ void fn_1_43C(void)
     fn_1_D14(2, 0x3C);
     HuPrcSleep(0xB4);
     fn_1_59F4(2);
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < M420_SLOTS; var_r31++) {
         lbl_1_bss_18[var_r31]->unk_48 = 9;
     }
     lbl_1_bss_8 = HuAudSeqPlay(0x48);
@@ -160,10 +179,14 @@ void fn_1_43C(void)
         }
         if (lbl_1_bss_18[var_r30]->unk_48 == 6) {
             var_r30++;
-            if (var_r30 > 3) {
+            if (var_r30 > M420_LAST) {
                 var_r30 = 1;
-                lbl_1_bss_18[3]->unk_48 = 0;
+                lbl_1_bss_18[M420_LAST]->unk_48 = 0;
             }
+        }
+        if (m420Bowser) {
+            BowserModeLiveInfo(0, lbl_1_bss_12 / REFRESH_RATE);
+            BowserModeLiveInfo(1, lbl_1_bss_18[0]->unk_50);
         }
         if (lbl_1_bss_12 >= 0) {
             if (((--lbl_1_bss_12) % REFRESH_RATE) == 0) {
@@ -189,7 +212,7 @@ void fn_1_43C(void)
     else {
         lbl_1_bss_C = 3;
     }
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < M420_SLOTS; var_r31++) {
         lbl_1_bss_18[var_r31]->unk_48 = 0xB;
     }
     HuPrcVSleep();
@@ -203,24 +226,51 @@ void fn_1_43C(void)
     MGSeqKill(lbl_1_bss_10);
     fn_1_6728();
     HuPrcSleep(0x3C);
-    for (var_r31 = 0; var_r31 < 4; var_r31++) {
+    for (var_r31 = 0; var_r31 < M420_SLOTS; var_r31++) {
         lbl_1_bss_18[var_r31]->unk_48 = 0xA;
     }
     HuPrcSleep(0x3C);
     if (lbl_1_bss_C == 3) {
-        lbl_1_bss_10 = MGSeqCreate(3, 2);
-        HuAudSStreamPlay(4);
+        if (m420Bowser) {
+            lbl_1_bss_10 = MGSeqCreate(5, 3, 8, -1, -1, -1); /* v17z29: a draw is Bowser's win */
+            HuAudSStreamPlay(1);
+        }
+        else {
+            lbl_1_bss_10 = MGSeqCreate(3, 2);
+            HuAudSStreamPlay(4);
+        }
         lbl_1_bss_18[0]->unk_48 = 8;
         lbl_1_bss_18[1]->unk_48 = 8;
         lbl_1_bss_18[2]->unk_48 = 8;
         lbl_1_bss_18[3]->unk_48 = 8;
+        if (m420Bowser) {
+            lbl_1_bss_18[0]->unk_48 = 7; /* v17z42: a draw is Bowser's win, so he cheers */
+            lbl_1_bss_18[4]->unk_48 = 8; /* a draw: the heroes didn't soak Bowser, he wins */
+        }
     }
     else {
         fn_1_59F4(1);
         while (fn_1_6810() == 0) {
             HuPrcVSleep();
         }
-        if (lbl_1_bss_C == 1) {
+        if (m420Bowser) {
+            HuAudSStreamPlay(1);
+            lbl_1_bss_18[0]->unk_48 = (lbl_1_bss_C == 1) ? 7 : 8;
+            for (var_r31 = 1; var_r31 <= 4; var_r31++) {
+                lbl_1_bss_18[var_r31]->unk_48 = (lbl_1_bss_C == 2) ? 7 : 8;
+                if (lbl_1_bss_C == 2) {
+                    GWPlayerCoinWinAdd(lbl_1_bss_18[var_r31]->unk_04, 10);
+                }
+            }
+            if (lbl_1_bss_C == 2) {
+                lbl_1_bss_10 = MGSeqCreate(5, 3, lbl_1_bss_18[1]->unk_0A, lbl_1_bss_18[2]->unk_0A, lbl_1_bss_18[3]->unk_0A,
+                    lbl_1_bss_18[4]->unk_0A);
+            }
+            else {
+                lbl_1_bss_10 = MGSeqCreate(5, 3, 8, -1, -1, -1); /* v17z29: Bowser wins */
+            }
+        }
+        else if (lbl_1_bss_C == 1) {
             lbl_1_bss_10 = MGSeqCreate(5, 3, lbl_1_bss_18[0]->unk_0A, -1, -1, -1);
             HuAudSStreamPlay(1);
             lbl_1_bss_18[0]->unk_48 = 7;

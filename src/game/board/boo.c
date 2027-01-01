@@ -21,6 +21,14 @@
 #include "ext_math.h"
 #include <string.h>
 
+#include "game/bowser_mode.h"
+/* Bowser Mode v17z90 (Kyle): Boo's "steal a star" takes a star back out of
+ * Bowser's vault while he holds any. No hero is picked and nobody in the
+ * crystal ball fights Boo off: the ball shows Bowser, and the star comes
+ * back with Boo. The callers (Boo's house and the Boo Crystal Ball item)
+ * then hand the star to the hero as for any stolen star. */
+static s8 booBowserVault;
+
 typedef struct {
     struct {
         u8 unk00_field0 : 1;
@@ -110,32 +118,32 @@ static void CreateBallView(void);
 static void SetBallView(s32 arg0);
 static void SetBallActive(s32 arg0);
 static s32 CheckBallKill(void);
-static void BallMain(omObjData *arg0);
+static void BallMain(OMOBJ *arg0);
 static void BallRenderHook(void);
-static void ExecBoo(omObjData *arg0);
-static void UpdateBallCamera(omObjData *arg0);
+static void ExecBoo(OMOBJ *arg0);
+static void UpdateBallCamera(OMOBJ *arg0);
 static void CreateBallPlayer(void);
 static s32 GetBallPlayerState(void);
 static void SetBallPlayerState(s32 arg0);
-static void ExecBallPlayer(omObjData *arg0);
-static void BallPlayerZoomOut(omObjData *arg0, BallPlayerWork *arg1);
-static void BallPlayerScare(omObjData *arg0, BallPlayerWork *arg1);
-static void BallPlayerTurn(omObjData *arg0, BallPlayerWork *arg1);
-static void BallPlayerPunch(omObjData *arg0, BallPlayerWork *arg1);
-static void BallPlayerUseLight(omObjData *arg0, BallPlayerWork *arg1);
-static void BallPlayerCatch(omObjData *arg0, BallPlayerWork *arg1);
+static void ExecBallPlayer(OMOBJ *arg0);
+static void BallPlayerZoomOut(OMOBJ *arg0, BallPlayerWork *arg1);
+static void BallPlayerScare(OMOBJ *arg0, BallPlayerWork *arg1);
+static void BallPlayerTurn(OMOBJ *arg0, BallPlayerWork *arg1);
+static void BallPlayerPunch(OMOBJ *arg0, BallPlayerWork *arg1);
+static void BallPlayerUseLight(OMOBJ *arg0, BallPlayerWork *arg1);
+static void BallPlayerCatch(OMOBJ *arg0, BallPlayerWork *arg1);
 static void BallBooCreate(void);
 static void SetBallBooState(s32 arg0);
 static s32 GetBallBooState(void);
-static void ExecBallBoo(omObjData *arg0);
-static void BallBooSpawn(omObjData *arg0, BallBooWork *arg1);
-static void BallBooChase(omObjData *arg0, BallBooWork *arg1);
-static void BallBooBattle(omObjData *arg0, BallBooWork *arg1);
-static void BallBooAttack(omObjData *arg0, BallBooWork *arg1);
-static void BallBooFlash(omObjData *arg0, BallBooWork *arg1);
+static void ExecBallBoo(OMOBJ *arg0);
+static void BallBooSpawn(OMOBJ *arg0, BallBooWork *arg1);
+static void BallBooChase(OMOBJ *arg0, BallBooWork *arg1);
+static void BallBooBattle(OMOBJ *arg0, BallBooWork *arg1);
+static void BallBooAttack(OMOBJ *arg0, BallBooWork *arg1);
+static void BallBooFlash(OMOBJ *arg0, BallBooWork *arg1);
 static void TakeBallCoin(void);
-static void ExecTakeBallCoin(omObjData *arg0);
-static void ExecTakeBallStar(omObjData *arg0);
+static void ExecTakeBallCoin(OMOBJ *arg0);
+static void ExecTakeBallStar(OMOBJ *arg0);
 static void TakeBallCoinPosSet(BallTakeCoinData *arg0, Vec *arg1);
 static void UpdatePlayerCoins(void);
 static BOOL CheckTakeBallStarDone(void);
@@ -151,12 +159,12 @@ static s8 stealAvail[3];
 static s8 starChoiceEnable[3];
 static s32 battleTimer;
 static s32 attackTimer;
-static omObjData *ballTakeCoinObj;
-static omObjData *ballPlayerObj;
-static omObjData *ballBooObj;
-static omObjData *ballCameraObj;
-static omObjData *ballObj;
-static omObjData *booEventObj;
+static OMOBJ *ballTakeCoinObj;
+static OMOBJ *ballPlayerObj;
+static OMOBJ *ballBooObj;
+static OMOBJ *ballCameraObj;
+static OMOBJ *ballObj;
+static OMOBJ *booEventObj;
 
 static s32 booPlayerMotTbl[8][6] = {
     { DATA_MAKE_NUM(DATADIR_BYOKODORI, 11), DATA_MAKE_NUM(DATADIR_BYOKODORI, 19), DATA_MAKE_NUM(DATADIR_BYOKODORI, 27), DATA_MAKE_NUM(DATADIR_BYOKODORI, 35), DATA_MAKE_NUM(DATADIR_BYOKODORI, 43), DATA_MAKE_NUM(DATADIR_BYOKODORI, 51) },
@@ -212,7 +220,7 @@ s16 BoardBooCreate(s32 arg0, Vec *arg1) {
         spC.x = spC.y = spC.z = 0.0f;
     }
     booEventObj = omAddObjEx(boardObjMan, 0x1000, 0, 0, -1, ExecBoo);
-    temp_r31 = OM_GET_WORK_PTR(booEventObj, BooEventWork);
+    temp_r31 = omObjGetWork(booEventObj, BooEventWork);
     temp_r31->unk00_field0 = 0;
     temp_r31->unk01 = 0;
     temp_r31->unk02 = arg0;
@@ -232,12 +240,12 @@ s16 BoardBooCreate(s32 arg0, Vec *arg1) {
 void BoardBooKill(void) {
     booKillF = 1;
     if (booEventObj) {
-        OM_GET_WORK_PTR(booEventObj, BooEventWork)->unk00_field0 = 1;
+        omObjGetWork(booEventObj, BooEventWork)->unk00_field0 = 1;
     }
 }
 
 s32 BoardBooStealTypeSet(s32 arg0) {
-    BooEventWork *temp_r29 = OM_GET_WORK_PTR(booEventObj, BooEventWork);
+    BooEventWork *temp_r29 = omObjGetWork(booEventObj, BooEventWork);
     s32 var_r25;
     s32 var_r27;
     s32 var_r26;
@@ -246,6 +254,14 @@ s32 BoardBooStealTypeSet(s32 arg0) {
     s32 i;
 
     stealType = arg0;
+    booBowserVault = 0;
+    if (arg0 == 1 && BowserModeBooVault() > 0) {
+        booBowserVault = 1;
+        stealTarget = temp_r29->unk02; /* a real player for anything that still reads it */
+        CreateBallView();
+        SetBallView(1);
+        return 1;
+    }
     for (var_r26 = var_r30 = i = 0; i < 4; i++) {
         if (i != temp_r29->unk02) {
             var_r27 = i;
@@ -264,8 +280,9 @@ s32 BoardBooStealTypeSet(s32 arg0) {
         return 0;
     }
     if (_CheckFlag(FLAG_ID_MAKE(1, 24))) {
+        s32 board = GWBoardGet();
         var_r25 = BoardWinPortraitGet();
-        var_r28 = hostMess[GWBoardGet()];
+        var_r28 = hostMess[(board >= 0 && board < 6) ? board : 0];
     } else {
         var_r25 = 3;
         var_r28 = MAKE_MESSID(18, 25);
@@ -303,10 +320,7 @@ s32 BoardBooStealTypeSet(s32 arg0) {
     BoardWinKill();
     CreateBallView();
     SetBallView(1);
-#ifdef NON_MATCHING
-    // TODO PC does 1 make sense?
     return 1;
-#endif
 }
 
 static void ComSetupStealPlayer(s32 arg0) {
@@ -401,7 +415,35 @@ s32 BoardBooStealMain(void) {
     s32 var_r30;
 
     stealType == -1;
-    sp8 = OM_GET_WORK_PTR(booEventObj, BooEventWork);
+    sp8 = omObjGetWork(booEventObj, BooEventWork);
+    if (booBowserVault) {
+        Vec at;
+
+        booBowserVault = 0;
+        SetBooMode(1);
+        BoardCameraMotionWait();
+        if (BowserModeBooVaultView(&at) && ballCameraObj) {
+            ballCameraObj->trans.x = at.x;
+            ballCameraObj->trans.y = at.y;
+            ballCameraObj->trans.z = at.z;
+            ballCameraObj->rot.x = -8.0f;
+            ballCameraObj->rot.y = 140.0f; /* he is about twice a hero's height */
+            ballCameraObj->rot.z = 560.0f;
+        }
+        SetBallActive(1);
+        while (!CheckBallKill()) {
+            HuPrcVSleep();
+        }
+        BowserModeBooVaultTake();
+        SetBallActive(-1);
+        while (!CheckBallKill()) {
+            HuPrcVSleep();
+        }
+        booKillF = 1;
+        SetBallView(0);
+        HuPrcSleep(2);
+        return 1;
+    }
     if (stealType == 0) {
         SetBooMode(2);
     } else {
@@ -536,7 +578,7 @@ static void ExecLightSteal(void) {
 }
 
 static void SetBooMode(s32 arg0) {
-    OM_GET_WORK_PTR(booEventObj, BooEventWork)->unk01 = arg0;
+    omObjGetWork(booEventObj, BooEventWork)->unk01 = arg0;
 }
 
 static void CreateBallMdl(s16 *arg0, Vec *arg1) {
@@ -558,13 +600,13 @@ static void CreateBallView(void) {
     BallWork *temp_r31;
     BallCameraWork *temp_r30;
 
-    temp_r28 = OM_GET_WORK_PTR(booEventObj, BooEventWork);
+    temp_r28 = omObjGetWork(booEventObj, BooEventWork);
     ballObj = omAddObjEx(boardObjMan, 0x1001, 0, 0, -1, BallMain);
-    temp_r31 = OM_GET_WORK_PTR(ballObj, BallWork);
+    temp_r31 = omObjGetWork(ballObj, BallWork);
     temp_r31->unk00_field0 = 0;
     temp_r31->unk08 = HuSprAnimMake(80, 80, 2);
     temp_r29 = temp_r31->unk08->bmp;
-    temp_r29->data = HuMemDirectMallocNum(HEAP_SYSTEM, 0x3200, MEMORY_DEFAULT_NUM);
+    temp_r29->data = HuMemDirectMallocNum(HEAP_HEAP, 0x3200, HU_MEMNUM_OVL);
     memset(temp_r29->data, 0, 0x3200);
     temp_r31->unk04 = Hu3DHookFuncCreate((void*) BallRenderHook);
     Hu3DModelLayerSet(temp_r31->unk04, 3);
@@ -573,7 +615,7 @@ static void CreateBallView(void) {
     Hu3DModelProjectionSet(BoardModelIDGet(temp_r28->unk04[1]), temp_r31->unk06);
     Hu3DProjectionTPLvlSet(temp_r31->unk06, 0.0f);
     ballCameraObj = omAddObjEx(boardObjMan, 0x7E03, 0, 0, -1, UpdateBallCamera);
-    temp_r30 = OM_GET_WORK_PTR(ballCameraObj, BallCameraWork);
+    temp_r30 = omObjGetWork(ballCameraObj, BallCameraWork);
     temp_r30->unk00_field0 = 0;
     temp_r30->unk02 = 1;
     ballCameraObj->rot.x = -8.0f;
@@ -604,7 +646,7 @@ static void SetBallView(s32 arg0) {
 }
 
 static void SetBallActive(s32 arg0) {
-    BallWork *temp_r31 = OM_GET_WORK_PTR(ballObj, BallWork);
+    BallWork *temp_r31 = omObjGetWork(ballObj, BallWork);
 
     temp_r31->unk01 = arg0 * 8;
 }
@@ -615,7 +657,7 @@ static s32 CheckBallKill(void) {
     if (!ballObj) {
         return 1;
     }
-    temp_r31 = OM_GET_WORK_PTR(ballObj, BallWork);
+    temp_r31 = omObjGetWork(ballObj, BallWork);
     if (temp_r31->unk01 != 0) {
         return 0;
     } else {
@@ -623,8 +665,8 @@ static s32 CheckBallKill(void) {
     }
 }
 
-static void BallMain(omObjData *arg0) {
-    BallWork *temp_r30 = OM_GET_WORK_PTR(arg0, BallWork);
+static void BallMain(OMOBJ *arg0) {
+    BallWork *temp_r30 = omObjGetWork(arg0, BallWork);
     Vec sp2C;
     Vec sp20;
     Vec sp14;
@@ -634,8 +676,10 @@ static void BallMain(omObjData *arg0) {
     s16 *temp_r29;
 
     if (booKillF != 0 || BoardIsKill() != 0) {
-        temp_r29 = OM_GET_WORK_PTR(booEventObj, BooEventWork)->unk04;
-        Hu3DModelProjectionReset(BoardModelIDGet(temp_r29[1]), temp_r30->unk06);
+        if (booEventObj != NULL) {
+            temp_r29 = omObjGetWork(booEventObj, BooEventWork)->unk04;
+            Hu3DModelProjectionReset(BoardModelIDGet(temp_r29[1]), temp_r30->unk06);
+        }
         Hu3DProjectionKill(temp_r30->unk06);
         Hu3DModelKill(temp_r30->unk04);
         ballObj = NULL;
@@ -679,7 +723,7 @@ static void BallRenderHook(void) {
     if (!ballObj) {
         return;
     }
-    temp_r31 = OM_GET_WORK_PTR(ballObj, BallWork);
+    temp_r31 = omObjGetWork(ballObj, BallWork);
     sp10.a = sp10.r = sp10.g = sp10.b = 0;
     GXSetCopyClear(sp10, -1);
     GXSetTexCopySrc(0, 0, 160, 160);
@@ -735,8 +779,8 @@ static void BallRenderHook(void) {
     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
 }
 
-static void ExecBoo(omObjData *arg0) {
-    BooEventWork *temp_r30 = OM_GET_WORK_PTR(arg0, BooEventWork);
+static void ExecBoo(OMOBJ *arg0) {
+    BooEventWork *temp_r30 = omObjGetWork(arg0, BooEventWork);
     s32 i;
 
     if (temp_r30->unk00_field0 != 0 || BoardIsKill()) {
@@ -750,8 +794,8 @@ static void ExecBoo(omObjData *arg0) {
     }
 }
 
-static void UpdateBallCamera(omObjData *arg0) {
-    BallCameraWork *var_r30 = OM_GET_WORK_PTR(arg0, BallCameraWork);
+static void UpdateBallCamera(OMOBJ *arg0) {
+    BallCameraWork *var_r30 = omObjGetWork(arg0, BallCameraWork);
     Vec sp20;
     Vec sp14;
     Vec sp8;
@@ -787,13 +831,13 @@ static void CreateBallPlayer(void) {
     s32 temp_r28;
     s32 var_r26;
     s32 i;
-    omObjData *temp_r31;
+    OMOBJ *temp_r31;
     BallPlayerData *temp_r30;
     BallPlayerWork *temp_r25;
 
     ballPlayerObj = temp_r31 = omAddObjEx(boardObjMan, 0x1005, 0, 0, -1, ExecBallPlayer);
-    temp_r31->data = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(BallPlayerData), MEMORY_DEFAULT_NUM);
-    temp_r25 = OM_GET_WORK_PTR(temp_r31, BallPlayerWork);
+    temp_r31->data = HuMemDirectMallocNum(HEAP_HEAP, sizeof(BallPlayerData), HU_MEMNUM_OVL);
+    temp_r25 = omObjGetWork(temp_r31, BallPlayerWork);
     temp_r25->unk00_field0 = 0;
     SetBallPlayerState(1);
     temp_r31->trans.x = 0.0f;
@@ -843,20 +887,20 @@ static void CreateBallPlayer(void) {
 }
 
 static s32 GetBallPlayerState(void) {
-    BallPlayerWork *temp_r31 = OM_GET_WORK_PTR(ballPlayerObj, BallPlayerWork);
+    BallPlayerWork *temp_r31 = omObjGetWork(ballPlayerObj, BallPlayerWork);
 
     return temp_r31->unk01;
 }
 
 static void SetBallPlayerState(s32 arg0) {
-    BallPlayerWork *temp_r31 = OM_GET_WORK_PTR(ballPlayerObj, BallPlayerWork);
+    BallPlayerWork *temp_r31 = omObjGetWork(ballPlayerObj, BallPlayerWork);
 
     temp_r31->unk01 = arg0;
     temp_r31->unk02 = 0;
 }
 
-static void ExecBallPlayer(omObjData *arg0) {
-    BallPlayerWork *temp_r30 = OM_GET_WORK_PTR(arg0, BallPlayerWork);
+static void ExecBallPlayer(OMOBJ *arg0) {
+    BallPlayerWork *temp_r30 = omObjGetWork(arg0, BallPlayerWork);
     BallPlayerData *temp_r29 = arg0->data;
     BallWork *temp_r27;
     s32 i;
@@ -882,7 +926,10 @@ static void ExecBallPlayer(omObjData *arg0) {
         omDelObjEx(HuPrcCurrentGet(), arg0);
         return;
     }
-    temp_r27 = OM_GET_WORK_PTR(ballObj, BallWork);
+    if (ballObj == NULL) {
+        return;
+    }
+    temp_r27 = omObjGetWork(ballObj, BallWork);
     if (temp_r27->unk01 == 0) {
         switch (temp_r30->unk01) {
             case 1:
@@ -907,7 +954,7 @@ static void ExecBallPlayer(omObjData *arg0) {
     }
 }
 
-static void BallPlayerZoomOut(omObjData *arg0, BallPlayerWork *arg1) {
+static void BallPlayerZoomOut(OMOBJ *arg0, BallPlayerWork *arg1) {
     Vec sp14;
     Vec sp8;
     float temp_f31;
@@ -933,7 +980,7 @@ static void BallPlayerZoomOut(omObjData *arg0, BallPlayerWork *arg1) {
     }
 }
 
-static void BallPlayerScare(omObjData *arg0, BallPlayerWork *arg1) {
+static void BallPlayerScare(OMOBJ *arg0, BallPlayerWork *arg1) {
     BallPlayerData *temp_r29;
     float temp_f31;
 
@@ -950,14 +997,14 @@ static void BallPlayerScare(omObjData *arg0, BallPlayerWork *arg1) {
     }
 }
 
-static void BallPlayerTurn(omObjData *arg0, BallPlayerWork *arg1) {
+static void BallPlayerTurn(OMOBJ *arg0, BallPlayerWork *arg1) {
     if (BoardPlayerMotBlendCheck(stealTarget)) {
         SetBallPlayerState(0);
         arg1->unk00_field1 = 0;
     }
 }
 
-static void BallPlayerPunch(omObjData *arg0, BallPlayerWork *arg1) {
+static void BallPlayerPunch(OMOBJ *arg0, BallPlayerWork *arg1) {
     BallPlayerData *temp_r29;
     s32 temp_r30;
     u32 var_r31;
@@ -1007,7 +1054,7 @@ static void BallPlayerPunch(omObjData *arg0, BallPlayerWork *arg1) {
     }
 }
 
-static void BallPlayerUseLight(omObjData *arg0, BallPlayerWork *arg1) {
+static void BallPlayerUseLight(OMOBJ *arg0, BallPlayerWork *arg1) {
     BallPlayerData *temp_r31 = arg0->data;
 
     switch (arg1->unk02) {
@@ -1031,7 +1078,7 @@ static void BallPlayerUseLight(omObjData *arg0, BallPlayerWork *arg1) {
     }
 }
 
-static void BallPlayerCatch(omObjData *arg0, BallPlayerWork *arg1) {
+static void BallPlayerCatch(OMOBJ *arg0, BallPlayerWork *arg1) {
     s32 temp_r28;
     BallPlayerData *temp_r27 = arg0->data;
 
@@ -1081,7 +1128,7 @@ static void BallBooCreate(void) {
     float var_f29;
 
     ballBooObj = omAddObjEx(boardObjMan, 0x1004, 0, 0, -1, ExecBallBoo);
-    temp_r31 = OM_GET_WORK_PTR(ballBooObj, BallBooWork);
+    temp_r31 = omObjGetWork(ballBooObj, BallBooWork);
     temp_r31->unk00_field0 = 0;
     temp_r31->unk00_field2 = 0;
     temp_r31->unk01 = 0;
@@ -1120,7 +1167,7 @@ static void BallBooCreate(void) {
 }
 
 static void SetBallBooState(s32 arg0) {
-    BallBooWork *temp_r31 = OM_GET_WORK_PTR(ballBooObj, BallBooWork);
+    BallBooWork *temp_r31 = omObjGetWork(ballBooObj, BallBooWork);
     Vec sp8;
 
     temp_r31->unk00_field1 = arg0;
@@ -1152,16 +1199,17 @@ static void SetBallBooState(s32 arg0) {
 }
 
 static s32 GetBallBooState(void) {
-    BallBooWork *temp_r31 = OM_GET_WORK_PTR(ballBooObj, BallBooWork);
+    BallBooWork *temp_r31 = omObjGetWork(ballBooObj, BallBooWork);
 
     return temp_r31->unk00_field1;
 }
 
-static void ExecBallBoo(omObjData *arg0) {
-    BallBooWork *temp_r30 = OM_GET_WORK_PTR(arg0, BallBooWork);
+static void ExecBallBoo(OMOBJ *arg0) {
+    BallBooWork *temp_r30 = omObjGetWork(arg0, BallBooWork);
 
     if (booKillF != 0 || BoardIsKill()) {
         BoardModelKill(temp_r30->unk04);
+        ballBooObj = NULL;
         omDelObjEx(HuPrcCurrentGet(), arg0);
         return;
     }
@@ -1193,12 +1241,12 @@ static void ExecBallBoo(omObjData *arg0) {
     BoardModelScaleSet(temp_r30->unk04, arg0->scale.z, arg0->scale.z, arg0->scale.z);
 }
 
-static void BallBooSpawn(omObjData *arg0, BallBooWork *arg1) {
+static void BallBooSpawn(OMOBJ *arg0, BallBooWork *arg1) {
     BoardModelAlphaSet(arg1->unk04, 0xFF);
     SetBallBooState(0);
 }
 
-static void BallBooChase(omObjData *arg0, BallBooWork *arg1) {
+static void BallBooChase(OMOBJ *arg0, BallBooWork *arg1) {
     if (arg1->unk02 != 0) {
         arg1->unk02--;
         arg0->trans.x += arg0->rot.x;
@@ -1214,7 +1262,7 @@ static void BallBooChase(omObjData *arg0, BallBooWork *arg1) {
     }
 }
 
-static void BallBooBattle(omObjData *arg0, BallBooWork *arg1) {
+static void BallBooBattle(OMOBJ *arg0, BallBooWork *arg1) {
     s32 temp_r29;
 
     battleTimer++;
@@ -1244,7 +1292,7 @@ static void BallBooBattle(omObjData *arg0, BallBooWork *arg1) {
     }
 }
 
-static void BallBooAttack(omObjData *arg0, BallBooWork *arg1) {
+static void BallBooAttack(OMOBJ *arg0, BallBooWork *arg1) {
     float var_f29;
 
     if (arg1->unk02 < 90) {
@@ -1259,7 +1307,7 @@ static void BallBooAttack(omObjData *arg0, BallBooWork *arg1) {
     arg0->scale.z = 1.0 + sind(var_f29);
 }
 
-static void BallBooFlash(omObjData *arg0, BallBooWork *arg1) {
+static void BallBooFlash(OMOBJ *arg0, BallBooWork *arg1) {
     Vec sp8;
     float temp_f31;
 
@@ -1284,7 +1332,7 @@ static void TakeBallCoin(void) {
     s32 i;
 
     ballTakeCoinObj = omAddObjEx(boardObjMan, 0x1002, 0, 0, -1, ExecTakeBallCoin);
-    ballTakeCoinObj->data = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(BallTakeCoinData) * 10, MEMORY_DEFAULT_NUM);
+    ballTakeCoinObj->data = HuMemDirectMallocNum(HEAP_HEAP, sizeof(BallTakeCoinData) * 10, HU_MEMNUM_OVL);
     memset(ballTakeCoinObj->data, 0, sizeof(BallTakeCoinData) * 10);
     BoardPlayerPosGet(stealTarget, &sp8);
     ballTakeCoinObj->trans.x = sp8.x;
@@ -1308,13 +1356,20 @@ static void TakeBallCoin(void) {
     }
 }
 
-static void ExecTakeBallCoin(omObjData *arg0) {
+static void ExecTakeBallCoin(OMOBJ *arg0) {
     BallTakeCoinData *var_r30;
     Vec sp8;
     s32 i;
 
     if (CheckBallCoinDone() || booKillF != 0 || BoardIsKill()) {
         if (arg0->data) {
+            var_r30 = arg0->data;
+            for (i = 0; i < 10; i++, var_r30++) {
+                if (var_r30->unk00 != -1) {
+                    BoardModelKill(var_r30->unk00);
+                    var_r30->unk00 = -1;
+                }
+            }
             HuMemDirectFree(arg0->data);
             arg0->data = NULL;
         }
@@ -1366,7 +1421,7 @@ static void TakeBallStar(void) {
     Vec sp8;
 
     ballTakeCoinObj = omAddObjEx(boardObjMan, 0x1003, 0, 0, -1, ExecTakeBallStar);
-    temp_r31 = OM_GET_WORK_PTR(ballTakeCoinObj, BallTakeCoinWork);
+    temp_r31 = omObjGetWork(ballTakeCoinObj, BallTakeCoinWork);
     temp_r31->unk00_field0 = 0;
     temp_r31->unk01 = 0;
     temp_r31->unk02 = BoardModelCreate(DATA_MAKE_NUM(DATADIR_BOARD, 11), 0, 0);
@@ -1386,12 +1441,12 @@ static void TakeBallStar(void) {
     HuAudFXPlay(0x361);
 }
 
-static void ExecTakeBallStar(omObjData *arg0) {
-    BallTakeCoinWork *temp_r29 = OM_GET_WORK_PTR(arg0, BallTakeCoinWork);
+static void ExecTakeBallStar(OMOBJ *arg0) {
+    BallTakeCoinWork *temp_r29 = omObjGetWork(arg0, BallTakeCoinWork);
     Vec sp8;
     float var_f30;
 
-    if (temp_r29->unk00_field0 != 0) {
+    if (temp_r29->unk00_field0 != 0 || booKillF != 0 || BoardIsKill()) {
         if (arg0->data) {
             HuMemDirectFree(arg0->data);
             arg0->data = NULL;

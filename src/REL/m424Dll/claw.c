@@ -9,6 +9,8 @@
 #include "game/memory.h"
 #include "game/pad.h"
 #include "version.h"
+#include "game/data.h"
+#include "game/bowser_mode.h"
 
 #include "math.h"
 #include <string.h>
@@ -132,7 +134,76 @@ void fn_1_CF00(Process *);
 void fn_1_CF80(omObjData *);
 s32 fn_1_D010(s32, s32);
 
-omObjData *fn_1_93F0(Process *arg0)
+/* ---- Bowser Mode: Bowser at the crane's controls -------------------------
+ * The operator object keeps its own (hidden) character body, so all of the
+ * game's motion calls still work; Bowser's model (DATADIR_BKOOPA 7, as
+ * m418 loads him) stands in its place. Motions: idle, laugh. */
+#define M424_BOWSER_SCALE 0.55f
+static s32 m424BowserPlays;
+static s32 m424BowserIdle; /* QA3: frames since the last A */
+#define M424_BOWSER_GONE (12 * 60)
+static s16 m424BowserMdl = -1;
+static s16 m424BowserMot[2] = { -1, -1 };
+static s32 m424BowserMotCur = -1;
+
+static s32 M424BowserSpareChar(void)
+{
+    s32 used = 0, i;
+
+    for (i = 0; i < 4; i++) {
+        used |= 1 << GWPlayerCfg[i].character;
+    }
+    for (i = 7; i > 0; i--) {
+        if (!(used & (1 << i))) {
+            break;
+        }
+    }
+    return i;
+}
+
+static void M424BowserCreate(OMOBJ *arg0)
+{
+    m424BowserPlays = 0;
+    m424BowserIdle = 0;
+    m424BowserMotCur = -1;
+    m424BowserMdl = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_BKOOPA, 7));
+    if (m424BowserMdl == -1) {
+        return; /* no Bowser: the spare character stays visible */
+    }
+    m424BowserMot[0] = Hu3DJointMotionFile(m424BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 8));
+    m424BowserMot[1] = Hu3DJointMotionFile(m424BowserMdl, DATA_MAKE_NUM(DATADIR_BKOOPA, 11));
+    Hu3DMotionSet(m424BowserMdl, m424BowserMot[0]);
+    Hu3DModelAttrSet(m424BowserMdl, HU3D_MOTATTR_LOOP);
+    m424BowserMotCur = 0;
+    Hu3DModelShadowSet(m424BowserMdl);
+    Hu3DModelAttrSet(arg0->mdlId[0], HU3D_ATTR_DISPOFF);
+}
+
+static void M424BowserLaugh(void)
+{
+    if (m424BowserMdl == -1 || m424BowserMot[1] == -1) {
+        return;
+    }
+    Hu3DMotionShiftSet(m424BowserMdl, m424BowserMot[1], 0.0f, 8.0f, 0);
+    m424BowserMotCur = 1;
+}
+
+static void M424BowserUpdate(OMOBJ *arg0)
+{
+    if (m424BowserMdl == -1) {
+        return;
+    }
+    Hu3DModelAttrSet(arg0->mdlId[0], HU3D_ATTR_DISPOFF);
+    Hu3DModelPosSet(m424BowserMdl, arg0->trans.x, arg0->trans.y, arg0->trans.z);
+    Hu3DModelRotSet(m424BowserMdl, 0.0f, arg0->rot.y, 0.0f);
+    Hu3DModelScaleSet(m424BowserMdl, M424_BOWSER_SCALE, M424_BOWSER_SCALE, M424_BOWSER_SCALE);
+    if (m424BowserMotCur == 1 && Hu3DMotionEndCheck(m424BowserMdl)) {
+        Hu3DMotionShiftSet(m424BowserMdl, m424BowserMot[0], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+        m424BowserMotCur = 0;
+    }
+}
+
+OMOBJ *fn_1_93F0(HUPROCESS *arg0)
 {
     lbl_1_bss_6DC = arg0;
     lbl_1_bss_6D8 = omAddObjEx(arg0, 0x40, 5, 9, -1, fn_1_94D0);
@@ -161,6 +232,15 @@ void fn_1_94D0(omObjData *arg0)
     var_r31->unk4 = GWPlayerCfg[var_r31->unk0].pad_idx;
     var_r31->unk6 = GWPlayerCfg[var_r31->unk0].iscom;
     var_r31->unk8 = GWPlayerCfg[var_r31->unk0].diff;
+    if (m424Bowser) {
+        /* Bowser Mode: no hero runs the crane. Bowser does, from the app;
+         * the game plays him (expert) until his first press of A. The
+         * operator's body is a spare character, hidden under Bowser. */
+        var_r31->unk2 = M424BowserSpareChar();
+        var_r31->unk4 = 0;
+        var_r31->unk6 = 1;
+        var_r31->unk8 = 3;
+    }
     var_r31->unkA = var_r31->unkC = 0;
     var_r31->unk10 = 0;
     var_r31->unk12 = 0;
@@ -231,7 +311,10 @@ void fn_1_94D0(omObjData *arg0)
     var_r31->unk10 = 3;
     var_r31->unk24 = 0.45f;
     var_r31->unk12 = 0;
-    arg0->func = fn_1_9A64;
+    if (m424Bowser) {
+        M424BowserCreate(arg0);
+    }
+    arg0->objFunc = fn_1_9A64;
 }
 
 void fn_1_9A64(omObjData *arg0)
@@ -253,7 +336,28 @@ void fn_1_9A64(omObjData *arg0)
     s32 var_r25;
 
     temp_r31 = arg0->data;
-    if (fn_1_FE0() == 4) {
+    if (fn_1_FE0() == 4 && m424Bowser) {
+        /* Bowser's controller: hold A to swing the claw, let go to drop it.
+         * v17z48 (audit, Kyle's v17z40 rule): with a controller synced to the
+         * companion the computer never runs the crane. With none synced it
+         * does, until the app's HOLD button (or any A) takes over. */
+        BowserModePadUpdate();
+        if (bowserPadBtn & PAD_BUTTON_A) {
+            m424BowserPlays = 1;
+            m424BowserIdle = 0;
+        }
+        else if (m424BowserPlays && ++m424BowserIdle > M424_BOWSER_GONE) {
+            m424BowserPlays = 0; /* QA3: he left: the computer runs the crane again */
+        }
+        if (m424BowserPlays || BowserModePadSynced()) {
+            temp_r31->unkC = bowserPadBtn;
+            temp_r31->unkA = bowserPadBtnDown;
+        }
+        else {
+            fn_1_AE64(arg0);
+        }
+    }
+    else if (fn_1_FE0() == 4) {
         temp_r31->unkC = HuPadBtn[temp_r31->unk4];
         temp_r31->unkA = HuPadBtnDown[temp_r31->unk4];
         if (temp_r31->unk6 != 0) {
@@ -471,6 +575,16 @@ void fn_1_9A64(omObjData *arg0)
                 if (temp_r31->unk16C != -1) {
                     if (fn_1_897C(temp_r31->unk16C) != 0) {
                         lbl_1_bss_6CC++;
+                        if (m424Bowser) {
+                            s32 who = M424BallPlayer(temp_r31->unk16C);
+                            if (who >= 0) {
+                                m424CaughtMask |= 1 << who;
+                                BowserModeHeroOut(who); /* v17z10: first out pays Loser's Penalty */
+                            }
+                            BowserModeLiveInfo(1, lbl_1_bss_6CC);
+                            BowserModeLiveInfo(3, 4 - lbl_1_bss_6CC);
+                            M424BowserLaugh();
+                        }
                     }
                 }
                 temp_r31->unk10 = 9;
@@ -503,7 +617,14 @@ void fn_1_9A64(omObjData *arg0)
             }
             break;
         case 10:
-            if (fn_1_B888() != 0) {
+            if (m424Bowser) {
+                if (fn_1_B888() != 0) {
+                    M424BowserLaugh();
+                }
+                temp_r31->unk10 = 13;
+                temp_r31->unk12 = 0;
+            }
+            else if (fn_1_B888() != 0) {
                 temp_r31->unkE = 5;
                 CharMotionSet(temp_r31->unk2, arg0->motion[temp_r31->unkE]);
                 temp_r31->unkE = 3;
@@ -644,6 +765,9 @@ void fn_1_9A64(omObjData *arg0)
         fn_1_88E8(temp_r31->unk168, sp38.x, sp38.y, sp38.z);
     }
     temp_r31->unk164 = 1;
+    if (m424Bowser) {
+        M424BowserUpdate(arg0);
+    }
 }
 
 void fn_1_AE58(omObjData *arg0)
@@ -846,7 +970,9 @@ s32 fn_1_B804(void)
 
 s32 fn_1_B888(void)
 {
-    if (lbl_1_bss_6CC >= 3) {
+    /* Bowser Mode (Kyle): the game goes on until time is up or all 4
+     * heroes are caught, not 3 */
+    if (lbl_1_bss_6CC >= (m424Bowser ? 4 : 3)) {
         return 1;
     }
     else {

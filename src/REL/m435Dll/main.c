@@ -1,4 +1,5 @@
 #include "REL/m435Dll.h"
+#include "game/bowser_mode.h"
 #include "game/chrman.h"
 #include "game/data.h"
 #include "game/disp.h"
@@ -1082,7 +1083,21 @@ void fn_1_3EA4(omObjData* arg0) {
     switch (var_r31->unk08) {
         case 0:
             var_r31->unk10 = 0;
-            var_r31->unk78 = 7.5f;
+            /* Bowser Mode v17s: Bowser's speed pick sets how fast the wheel
+             * spins (degrees per frame, vanilla 7.5). v16-v17r only changed
+             * how long the knocked-off pieces take to fall, so the pick
+             * looked like it did nothing (Kyle). */
+            switch (BowserModeMGPlan(1, 1)) {
+                case 0:
+                    var_r31->unk78 = 4.5f; /* slow */
+                    break;
+                case 2:
+                    var_r31->unk78 = 11.0f; /* fast */
+                    break;
+                default:
+                    var_r31->unk78 = 7.5f;
+                    break;
+            }
             var_r31->unk74 = var_r31->unk74;
             break;
         case 1:

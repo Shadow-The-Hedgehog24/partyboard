@@ -2,6 +2,7 @@
 #include "dolphin/gx/GXVert.h"
 #include "dolphin/mtx/GeoTypes.h"
 #include "ext_math.h"
+#include "game/charhook.h"
 #include "game/chrman.h"
 #include "game/gamework_data.h"
 #include "game/hsfload.h"
@@ -869,6 +870,7 @@ void fn_1_B43C(omObjData *object)
     M428DllPlayerWork *var_r26;
     u32 var_r25;
     u32 var_r24;
+    const char *bodyHook;
 
     var_r27 = object->work[0];
     var_r25 = object->work[1];
@@ -922,7 +924,11 @@ void fn_1_B43C(omObjData *object)
     var_r31->unk_1B8.y = 0.5f * (100.0f * ((0.007874016f * (frand() & 0x7F)) - 0.5f));
     var_r31->unk_1B8.z = 0.5f * (100.0f * ((0.007874016f * (frand() & 0x7F)) - 0.5f));
     var_r29 = CharModelCreate(var_r31->unk_06, 4);
-    object->model[0] = var_r29;
+    object->mdlId[0] = var_r29;
+    bodyHook = CharHookNameGet(var_r31->unk_06, CHAR_HOOK_BODY);
+    if (bodyHook != NULL) {
+        strcpy(var_r31->unk_9C, MakeObjectName((char *)bodyHook));
+    }
     if (var_r31->unk_02 == 0) {
         Hu3DModelCameraSet(var_r29, 1);
         fn_1_4170(var_r29, 1);
@@ -1599,7 +1605,7 @@ void fn_1_BBD0(omObjData *object)
             var_r31->unk_90.z = sp104[2][3];
         }
         else {
-            OSReport("NO OBJECT %d %s \n", var_r31->unk_06, CharModelItemHookGet(var_r31->unk_06, 4, 4));
+            OSReport("NO OBJECT %d %s \n", var_r31->unk_06, var_r31->unk_9C);
         }
         spF8.x = 0.0f;
         spF8.y = 100.0f;

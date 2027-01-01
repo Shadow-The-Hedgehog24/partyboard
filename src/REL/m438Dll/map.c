@@ -68,7 +68,55 @@ void fn_1_D3FC(HU3DMODEL *model, HU3DPARTICLE *particle, Mtx matrix);
 void fn_1_D57C(Vec *, f32);
 void fn_1_E034(Mtx, Vec *);
 
-void fn_1_B4D8(Process *arg0)
+/* v17z91 (Kyle: "Bowser's platform should look like molten rock not an
+ * orange blob"). His platform was the stage's lava bubble made big. Now it
+ * is a small copy of the stage's own rock (a link of the stage model, so it
+ * shares the mesh and textures and costs almost no memory, and keeps all
+ * its edge pieces whatever the Chomp bites off the real one). It is only
+ * shrunk sideways, so its sides still reach down into the lava.
+ * dist = how far behind the middle of the stage it stands, want = the size
+ * asked for (radius to the middle of the edge pieces). Returns the model,
+ * or -1 while the stage is not built yet. */
+s16 M438RockCreate(float dist, float want)
+{
+    OMOBJ *map = lbl_1_bss_108C[0];
+    M438MapStruct3 *w;
+    float r2, rim = 0.0f, s;
+    s16 mdl;
+    s32 i;
+
+    if (map == NULL || map->objFunc != fn_1_BF20 || map->mdlId[0] == -1 || map->data == NULL) {
+        return -1;
+    }
+    w = map->data;
+    for (i = 0; i < 32; i++) {
+        r2 = w->unk4[i].unk24.x * w->unk4[i].unk24.x + w->unk4[i].unk24.z * w->unk4[i].unk24.z;
+        if (r2 > rim) {
+            rim = r2;
+        }
+    }
+    rim = sqrtf(rim);
+    if (rim < 100.0f) {
+        rim = 700.0f; /* no edge pieces found: a usual stage size */
+    }
+    /* keep a gap between the two rocks */
+    if (want > dist - rim - 130.0f) {
+        want = dist - rim - 130.0f;
+    }
+    if (want < 120.0f) {
+        want = 120.0f;
+    }
+    mdl = Hu3DModelLink(map->mdlId[0]);
+    if (mdl == -1) {
+        return -1;
+    }
+    s = want / rim;
+    Hu3DModelLayerSet(mdl, 0);
+    Hu3DModelScaleSet(mdl, s, 1.0f, s);
+    return mdl;
+}
+
+void fn_1_B4D8(HUPROCESS *arg0)
 {
     omObjData *var_r31;
 

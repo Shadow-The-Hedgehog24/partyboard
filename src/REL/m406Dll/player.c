@@ -1,5 +1,6 @@
 #include "ext_math.h"
 #include "game/audio.h"
+#include "game/charhook.h"
 #include "game/chrman.h"
 #include "game/gamework_data.h"
 #include "game/hsfload.h"
@@ -365,6 +366,7 @@ void fn_1_D90C(omObjData *object)
     M406PlayerWork *var_r31;
     s32 var_r29;
     s32 var_r28;
+    const char *bodyHook;
 
     object->data = var_r31 = HuMemDirectMallocNum(HEAP_SYSTEM, sizeof(M406PlayerWork), MEMORY_DEFAULT_NUM);
     memset(var_r31, 0, sizeof(M406PlayerWork));
@@ -380,12 +382,16 @@ void fn_1_D90C(omObjData *object)
         object->model[var_r29 + 1] = Hu3DModelCreateFile(lbl_1_data_10A0[var_r28][var_r29]);
         Hu3DModelHookSet(object->model[0], lbl_1_data_1068[var_r29], object->model[var_r29 + 1]);
     }
-    Hu3DModelShadowSet(object->model[0]);
-    CharEffectLayerSet(Hu3DData[object->model[0]].layerNo + 1);
-    object->model[5] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M406, 32));
-    Hu3DModelHookSet(object->model[0], "test11_tex_we-itemhook-body", object->model[5]);
-    Hu3DModelAttrSet(object->model[5], HU3D_ATTR_DISPOFF);
-    fn_1_13A88(object->model[0], "test11_tex_we-itemhook-body", sp8);
+    Hu3DModelShadowSet(object->mdlId[0]);
+    CharEffectLayerSet(Hu3DData[object->mdlId[0]].layerNo + 1);
+    object->mdlId[5] = Hu3DModelCreateFile(DATA_MAKE_NUM(DATADIR_M406, 32));
+    Hu3DModelHookSet(object->mdlId[0], "test11_tex_we-itemhook-body", object->mdlId[5]);
+    Hu3DModelAttrSet(object->mdlId[5], HU3D_ATTR_DISPOFF);
+    bodyHook = CharHookNameGet(var_r28, CHAR_HOOK_BODY);
+    if (bodyHook == NULL) {
+        bodyHook = "test11_tex_we-itemhook-body";
+    }
+    fn_1_13A88(object->mdlId[0], (char *)bodyHook, sp8);
     var_r31->unk_68 = sp8[0][3];
     var_r31->unk_6C = sp8[1][3];
     var_r31->unk_70 = sp8[2][3];
@@ -1864,6 +1870,7 @@ void fn_1_13A88(s16 arg0, char *arg1, Mtx arg2)
 
     var_r31 = &Hu3DData[arg0];
     var_r30 = var_r31->hsf;
+    MTXIdentity(arg2);
     MTXIdentity(sp14);
     fn_1_136AC(var_r30->root, sp14, arg1, arg2);
 }

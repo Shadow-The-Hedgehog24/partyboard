@@ -18,6 +18,7 @@
 
 #include "game/board/tutorial.h"
 #include "game/hsfex.h"
+#include "game/bowser_mode.h"
 
 // bss
 static s16 houseMdl[6];
@@ -151,7 +152,11 @@ void BoardBooHouseCreate(void)
     if ((GWBoardGet() == BOARD_ID_EXTRA1) || (GWBoardGet() == BOARD_ID_EXTRA2)) {
         return;
     }
-    BoardSpaceLinkTransformGet(0x08000000, &sp14, &sp8, 0);
+    if (GWBoardCustomIsPic() || BoardSpaceLinkTransformGet(0x08000000, &sp14, &sp8, 0) == -1) {
+        houseMdl[0] = -1; /* v17z378: no Boo house space (Mario Party 3 boards run their own Boo) */
+        HuDataDirClose(DATADIR_BYOKODORI);
+        return;
+    }
     houseMdl[0] = BoardModelCreateParam(&houseMdlTbl[0], &sp14, &sp8);
     if (hostMdl != -1) {
         BoardModelVisibilitySet(hostMdl, 0);
@@ -227,6 +232,8 @@ static void ExecBooHouse(void)
             var_r26 += GWStarsGet(var_r31);
         }
     }
+
+    var_r26 += BowserModeBooVault(); /* Bowser Mode v17z90: the stars in Bowser's vault can be stolen back */
 
     for (var_r27 = var_r31 = 0; var_r31 < 4; var_r31++) {
         if (currPlayer != var_r31) {

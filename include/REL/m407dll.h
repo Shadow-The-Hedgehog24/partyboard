@@ -56,4 +56,9 @@ void fn_1_5C5C(Process *arg0, s16 arg1);
 void fn_1_5ECC(void);
 void fn_1_5F40(s32 arg0);
 
+/* v17z35 Bowser Mode: Bowser plays lane 4, in the middle */
+extern s32 m407Bowser;
+extern s32 m407Lanes;
+float M407LaneX(s32 lane);
+
 #endif

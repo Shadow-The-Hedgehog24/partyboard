@@ -1,9 +1,19 @@
 #ifndef _BOARD_SPACE_H
 #define _BOARD_SPACE_H
+#include "version.h"
 
 #include "dolphin.h"
 
 #define BOARD_SPACE_LINKMAX 4
+
+/* Grand Canal only (v17z93): how a player crosses a link, as Mario Party 7 marks it. The board
+   puts these into the low flag bits, which belong to the board. A link is a jump when its first
+   space has JUMPFROM and its second JUMPTO, and a ladder with CLIMBFROM and CLIMBTO. Never read
+   these on another board: there the low bits mean other things. */
+#define BOARD_SPACE_MOVE_JUMPTO 0x1
+#define BOARD_SPACE_MOVE_JUMPFROM 0x2
+#define BOARD_SPACE_MOVE_CLIMBTO 0x4
+#define BOARD_SPACE_MOVE_CLIMBFROM 0x8
 
 typedef s32 (*BoardSpaceEventFunc)(void);
 
@@ -45,6 +55,7 @@ void BoardSpaceHostSet(s32 space);
 void BoardSpaceHide(s32 value);
 void BoardSpaceStarSetIndex(s32 index);
 s32 BoardSpaceStarGetNext(void);
+void BoardSpaceStarSlotNumSet(s32 num); /* MP5 boards: star spots in use (6), 8 = all; reset to 8 at board end */
 s32 BoardSpaceStarGetRandom(s32 excl_pos);
 void BoardSpaceStarMove(void);
 s32 BoardSpaceStarGet(s32 index);
@@ -58,6 +69,6 @@ void BoardSpaceInit(s32 data_num);
 void BoardSpaceDestroy(void);
 s32 BoardSpaceRead(s32 layer, s32 data_num);
 
-extern s16 boardSpaceStarTbl[8];
+SHARED_SYM extern s16 boardSpaceStarTbl[8];
 
 #endif

@@ -4,13 +4,14 @@
 #include <port/byteswap.h>
 #endif
 
-static void *MessData_MesDataGet(void *messdata, u32 id)
+static void*
+MessData_MesDataGet(void* messdata, u32 id)
 {
     s32 i;
     s32 max_bank;
-    u16 *banks;
+    u16* banks;
     u16 bank;
-    s32 *data;
+    s32* data;
 #ifdef TARGET_PC
     s32 ofs;
     u16 bank_pc;
@@ -25,24 +26,24 @@ static void *MessData_MesDataGet(void *messdata, u32 id)
 #ifdef TARGET_PC
     ofs = *data;
     byteswap_s32(&ofs);
-    banks = (u16 *)(((u8 *)messdata) + ofs);
+    banks = (u16*)(((u8*)messdata) + ofs);
 #else
-    banks = (u16 *)(((u8 *)messdata)+(*data));
+    banks = (u16*)(((u8*)messdata) + (*data));
 #endif
-    for(i = max_bank; i != 0; i--, banks += 2) {
+    for (i = max_bank; i != 0; i--, banks += 2) {
 #ifdef TARGET_PC
         bank_pc = *banks;
         byteswap_u16(&bank_pc);
-        if(bank_pc == bank) {
+        if (bank_pc == bank) {
             break;
         }
 #else
-        if(*banks == bank) {
+        if (*banks == bank) {
             break;
         }
 #endif
     }
-    if (i == 0) {
+    if (i <= 0) {
         return NULL;
     }
 #ifdef TARGET_PC
@@ -50,18 +51,19 @@ static void *MessData_MesDataGet(void *messdata, u32 id)
     byteswap_u16(&bank_pc);
     ofs = data[bank_pc];
     byteswap_s32(&ofs);
-    return (((u8 *)messdata) + ofs);
+    return (((u8*)messdata) + ofs);
 #else
     data += banks[1];
-    return (((u8 *)messdata) + (*data));
+    return (((u8*)messdata) + (*data));
 #endif
 }
 
-static void *_MessData_MesPtrGet(void *messbank, u32 id)
+static void*
+_MessData_MesPtrGet(void* messbank, u32 id)
 {
     u16 index;
     s32 max_index;
-    s32 *data;
+    s32* data;
 #ifdef TARGET_PC
     s32 ofs;
 #endif
@@ -73,24 +75,43 @@ static void *_MessData_MesPtrGet(void *messbank, u32 id)
     byteswap_s32(&max_index);
 #endif
     data++;
-    if(max_index <= index) {
+    if (max_index <= index) {
         return NULL;
-    } else {
-        data =  data+index;
+    }
+    else {
+        data = data + index;
 #ifdef TARGET_PC
         ofs = *data;
         byteswap_s32(&ofs);
-        return (((u8 *)messbank)+(ofs));
+        return (((u8*)messbank) + (ofs));
 #else
-        return (((u8 *)messbank)+(*data));
+        return (((u8*)messbank) + (*data));
 #endif
     }
 }
 
-void *MessData_MesPtrGet(void *messdata, u32 id)
+extern void* messDataPtr; /* window.c */
+extern s32
+HuWinMesDataNoGet(void); /* window.c: 1 = mess/board*.dat */
+extern void*
+ItemDxMesPtr(u32 id); /* board/itemdx.c: Mario Party 4 Deluxe's text, NULL = none */
+
+void*
+MessData_MesPtrGet(void* messdata, u32 id)
 {
-    void *bank = MessData_MesDataGet(messdata, id);
-    if(bank) {
+    void* bank;
+
+    if (messdata == NULL) {
+        return NULL;
+    }
+    if (messdata == messDataPtr && HuWinMesDataNoGet() == 1) {
+        bank = ItemDxMesPtr(id); /* Deluxe items (Kyle 2026-12-16): Deluxe's lines for the banks it changed */
+        if (bank != NULL) {
+            return bank;
+        }
+    }
+    bank = MessData_MesDataGet(messdata, id);
+    if (bank) {
         return _MessData_MesPtrGet(bank, id);
     }
     return NULL;

@@ -1,16 +1,265 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 
 #include <dolphin.h>
+#include "types.h"
+#include "version.h"
 
 #define MEM_SIZE (64 * 1024 * 1024)
+
+/*
+ * Unified 320 MB PPC-addressable arena for 64-bit PC port:
+ *   0x80000000..0x80FFFFFF ( 16 MB): main.dol PPC global shadows + PpcOmObj32 shadows
+ *   0x81000000..0x8FFFFFFF (240 MB): HuMem heaps (HEAP_SYSTEM, HEAP_SOUND, HEAP_MODEL, HEAP_DVD, HEAP_SPACE)
+ *   0x90000000..0x93FFFFFF ( 64 MB): ppcrecomp64 simulated PPC stacks & REL data/bss sections
+ * Mapped above 4 GB (hint 0x200000000) so (host_ptr >> 32) != 0 unambiguously distinguishes
+ * 64-bit host pointers from 32-bit PPC virtual addresses (0x80000000..0x93FFFFFF) and message IDs (< 0x10000000).
+ */
+#define PPC_ARENA_TOTAL_SIZE 0x14000000ULL /* 320 MB */
+#define PPC_ARENA_HEAP_BASE  0x01000000U   /* offset for 0x81000000 */
+#define PPC_ARENA_HEAP_END   0x10000000U   /* offset for 0x90000000 */
+#define PPC_ARENA_HIGH_BASE  0x10000000U   /* offset for 0x90000000 */
+#define PPC_ARENA_HIGH_END   0x14000000U   /* offset for 0x94000000 */
+
+SHARED_SYM u8 *g_ppcArenaBase = NULL;
+static u32 g_ppcHeapCursor = PPC_ARENA_HEAP_BASE;
+static u32 g_ppcHighCursor = PPC_ARENA_HIGH_BASE;
+
+void PpcArenaInit(void)
+{
+    if (g_ppcArenaBase != NULL) {
+        return;
+    }
+#ifdef _WIN32
+    {
+        uintptr_t hint;
+        for (hint = 0x200000000ULL; hint <= 0x2000000000ULL && g_ppcArenaBase == NULL; hint += 0x40000000ULL) {
+            g_ppcArenaBase = (u8 *)VirtualAlloc((LPVOID)hint, (SIZE_T)PPC_ARENA_TOTAL_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        }
+        if (g_ppcArenaBase == NULL) {
+            g_ppcArenaBase = (u8 *)VirtualAlloc(NULL, (SIZE_T)PPC_ARENA_TOTAL_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        }
+    }
+#else
+    {
+        void *p = mmap((void *)0x200000000ULL, (size_t)PPC_ARENA_TOTAL_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p != MAP_FAILED) {
+            g_ppcArenaBase = (u8 *)p;
+        }
+    }
+#endif
+    if (g_ppcArenaBase == NULL) {
+        g_ppcArenaBase = (u8 *)calloc(1, (size_t)PPC_ARENA_TOTAL_SIZE);
+    }
+    g_ppcHeapCursor = PPC_ARENA_HEAP_BASE;
+    g_ppcHighCursor = PPC_ARENA_HIGH_BASE;
+}
+
+void *PpcArenaAllocHeap(u32 size)
+{
+    u32 aligned;
+    void *out;
+    PpcArenaInit();
+    if (g_ppcArenaBase == NULL) {
+        return malloc(size);
+    }
+    aligned = (size + 63U) & ~63U;
+    if (g_ppcHeapCursor + aligned > PPC_ARENA_HEAP_END) {
+        return malloc(size);
+    }
+    out = g_ppcArenaBase + g_ppcHeapCursor;
+    g_ppcHeapCursor += aligned;
+    return out;
+}
+
+u32 PpcArenaAllocHigh(u32 size, u32 align)
+{
+    u32 cur, aligned_size;
+    PpcArenaInit();
+    if (align < 16U) {
+        align = 16U;
+    }
+    cur = (g_ppcHighCursor + (align - 1U)) & ~(align - 1U);
+    aligned_size = (size + 15U) & ~15U;
+    if (cur + aligned_size > PPC_ARENA_HIGH_END) {
+        OSReport("PpcArenaAllocHigh: out of high arena memory (req=%u)\n", size);
+        return 0;
+    }
+    g_ppcHighCursor = cur + aligned_size;
+    return 0x80000000U + cur;
+}
+
+u32 PpcHostToAddr(const void *ptr)
+{
+    uintptr_t p, base;
+    if (ptr == NULL) {
+        return 0;
+    }
+    PpcArenaInit();
+    p = (uintptr_t)ptr;
+    base = (uintptr_t)g_ppcArenaBase;
+    if (base != 0 && p >= base && p < base + PPC_ARENA_TOTAL_SIZE) {
+        return 0x80000000U + (u32)(p - base);
+    }
+    if (p >= 0x80000000ULL && p < 0x94000000ULL) {
+        return (u32)p;
+    }
+    return 0;
+}
+
+u32 PpcHostToBe32(const void *ptr)
+{
+    u32 a = PpcHostToAddr(ptr);
+    return ((a & 0x000000FFU) << 24) |
+           ((a & 0x0000FF00U) << 8)  |
+           ((a & 0x00FF0000U) >> 8)  |
+           ((a & 0xFF000000U) >> 24);
+}
+
+void *PpcAddrToHost(u32 addr)
+{
+    if (addr == 0) {
+        return NULL;
+    }
+    PpcArenaInit();
+    if (addr >= 0x80000000U && addr < 0x94000000U && g_ppcArenaBase != NULL) {
+        return (void *)(g_ppcArenaBase + (addr - 0x80000000U));
+    }
+    return NULL;
+}
+
+void *PpcResolvePtrOrHost(uintptr_t val)
+{
+    if (val == 0) {
+        return NULL;
+    }
+    if (val >= 0x80000000ULL && val < 0x94000000ULL) {
+        return PpcAddrToHost((u32)val);
+    }
+    return (void *)val;
+}
+
+#define PPC_INTERN_BASE 0x00A00000U /* 0x80A00000..0x80AFFFFF (1 MB permanent table) */
+#define PPC_INTERN_SIZE 0x00100000U
+#define PPC_RING_BASE   0x00B00000U /* 0x80B00000..0x80EFFFFF (4 MB ring buffer) */
+#define PPC_RING_SIZE   0x00400000U
+#define PPC_INTERN_SLOTS 4096U
+
+typedef struct {
+    const void *host;
+    u32 addr;
+} PpcInternEntry;
+
+static PpcInternEntry g_ppcInternTbl[PPC_INTERN_SLOTS];
+static u32 g_ppcInternCursor = 0;
+static u32 g_ppcRingCursor = 0;
+
+u32 PpcInternMesPtr(const void *str)
+{
+    u32 existing;
+    uintptr_t h;
+    u32 slot, probes;
+    size_t len;
+
+    if (str == NULL) {
+        return 0;
+    }
+    existing = PpcHostToAddr(str);
+    if (existing != 0) {
+        return existing;
+    }
+    PpcArenaInit();
+    if (g_ppcArenaBase == NULL) {
+        return 0;
+    }
+    h = (uintptr_t)str;
+    slot = (u32)(((h >> 3) ^ (h >> 17)) & (PPC_INTERN_SLOTS - 1U));
+    for (probes = 0; probes < PPC_INTERN_SLOTS; probes++) {
+        if (g_ppcInternTbl[slot].host == str) {
+            return g_ppcInternTbl[slot].addr;
+        }
+        if (g_ppcInternTbl[slot].host == NULL) {
+            break;
+        }
+        slot = (slot + 1U) & (PPC_INTERN_SLOTS - 1U);
+    }
+    len = strlen((const char *)str) + 1U;
+    if (len > 4096U) {
+        len = 4096U;
+    }
+    if (g_ppcInternCursor + (u32)len > PPC_INTERN_SIZE) {
+        return PpcMesPtr(str);
+    }
+    memcpy(g_ppcArenaBase + PPC_INTERN_BASE + g_ppcInternCursor, str, len);
+    g_ppcArenaBase[PPC_INTERN_BASE + g_ppcInternCursor + len - 1U] = 0;
+    existing = 0x80000000U + PPC_INTERN_BASE + g_ppcInternCursor;
+    g_ppcInternCursor = (g_ppcInternCursor + (u32)len + 3U) & ~3U;
+    if (g_ppcInternTbl[slot].host == NULL) {
+        g_ppcInternTbl[slot].host = str;
+        g_ppcInternTbl[slot].addr = existing;
+    }
+    return existing;
+}
+
+u32 PpcMesPtr(const void *str)
+{
+    u32 existing;
+    size_t len;
+    u32 off;
+
+    if (str == NULL) {
+        return 0;
+    }
+    existing = PpcHostToAddr(str);
+    if (existing != 0) {
+        return existing;
+    }
+    PpcArenaInit();
+    if (g_ppcArenaBase == NULL) {
+        return 0;
+    }
+    len = strlen((const char *)str) + 1U;
+    if (len > 4096U) {
+        len = 4096U;
+    }
+    if (g_ppcRingCursor + (u32)len > PPC_RING_SIZE) {
+        g_ppcRingCursor = 0;
+    }
+    off = g_ppcRingCursor;
+    memcpy(g_ppcArenaBase + PPC_RING_BASE + off, str, len);
+    g_ppcArenaBase[PPC_RING_BASE + off + len - 1U] = 0;
+    g_ppcRingCursor = (off + (u32)len + 3U) & ~3U;
+    return 0x80000000U + PPC_RING_BASE + off;
+}
+
+BOOL PpcPtrValidAlign(const void *ptr, u32 align)
+{
+    uintptr_t p = (uintptr_t)ptr;
+    if (p < 0x10000ULL || p == (uintptr_t)-1) {
+        return FALSE;
+    }
+    if ((p >> 32) == 0xFFFFFFFFULL || ((p >> 32) == 0ULL && (p < 0x80000000ULL || p >= 0x94000000ULL))) {
+        return FALSE;
+    }
+    if (align > 1U && (p & (uintptr_t)(align - 1U)) != 0) {
+        return FALSE;
+    }
+    return TRUE;
+}
 
 u8 LC_CACHE_BASE[4096];
 
 u32 OSGetConsoleSimulatedMemSize(void)
 {
-    puts("OSGetSimulatedMemSize is a stub");
-    return 60000000;
+    return 0x02000000U;
 }
 
 

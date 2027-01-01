@@ -1,3 +1,5 @@
+#include "game/bowser_mode.h"
+#include "game/board/item2.h"
 #include "game/board/main.h"
 #include "game/board/model.h"
 #include "game/board/player.h"
@@ -127,9 +129,7 @@ s32 BoardBowserExec(s32 player, s32 space)
         }
         GWPlayer[player].color = 2;
     }
-#ifdef NON_MATCHING
     return 0;
-#endif
 }
 
 typedef struct bowser_work {
@@ -170,7 +170,7 @@ static void ExecBowser(void)
         }
         BoardAudSeqPause(0, 1, 1000);
         //20% of bowser, 80% chance of koopa kid
-        if(BoardRandMod(100) < 20) {
+        if(BowserHook_RandEvent(100) < 20) {
             eventType = BOWSER_EVENT;
         } else {
             eventType = MINI_BOWSER_EVENT;
@@ -454,7 +454,7 @@ static void ExecBowserGame(void)
     KillBowserFire();
     HuPrcSleep(60);
     BoardModelMotionStart(bowserMdl, 1, 0);
-    mg = (s16)mgTbl[BoardRandMod(3)];
+    mg = (s16)mgTbl[BowserHook_RandGame(3)];
     GWMGAvailSet(mg);
     GWSystem.mg_next = mg-401;
     _SetFlag(0x10003);
@@ -481,6 +481,9 @@ static void DoMGReturnEffect(void)
         if(GWPlayerCoinWinGet(player) == 1) { 
             break;
         }
+    }
+    if(player >= 4) {
+        player = eventPlayer;
     }
     mess = messTbl[GWSystem.bowser_loss];
     mess_char = BoardPlayerGetCharMess(player);
@@ -527,6 +530,11 @@ static void DoMGReturnEffect(void)
 
 static void ExecBowserShuffle(void)
 {
+    static const s8 derange[9][4] = {
+        { 1, 0, 3, 2 }, { 1, 2, 3, 0 }, { 1, 3, 0, 2 },
+        { 2, 0, 3, 1 }, { 2, 3, 0, 1 }, { 2, 3, 1, 0 },
+        { 3, 0, 1, 2 }, { 3, 2, 0, 1 }, { 3, 2, 1, 0 },
+    };
     Vec pos;
     Vec target;
     s16 space_old[4];
@@ -541,15 +549,9 @@ static void ExecBowserShuffle(void)
     for(i=0; i<4; i++) {
         space_old[i] = GWPlayer[i].space_curr;
     }
-    player=0;
-    while(player<4) {
-        player_new = BoardRandMod(4);
-        if(player_new == player || space_old[player_new] == -1) {
-            continue;
-        }
-        space[player] = space_old[player_new];
-        space_old[player_new] = -1;
-        player++;
+    player_new = BoardRandMod(9);
+    for(player=0; player<4; player++) {
+        space[player] = space_old[derange[player_new][player]];
     }
     HuAudFXPlay(857);
     BoardModelMotionShiftSet(bowserMdl, 4, 0.0f, 10.0f, HU3D_MOTATTR_NONE);
@@ -1217,14 +1219,14 @@ static void ConfigBowserEvent(void)
     s32 coins;
     s32 item_full;
     item_full = 0;
-    if(BoardPlayerItemCount(eventPlayer) == 3) {
+    if(BoardItemFull(eventPlayer)) { /* MP2 items: one at a time (item2.c) */
         item_full = 1;
     }
     for(coins=i=0; i<4; i++) {
         coins += BoardPlayerCoinsGet(i);
     }
     while(1) {
-        chance = BoardRandMod(100);
+        chance = BowserHook_RandConfig(100);
         if(chance >= 95) {
             if(item_full) {
                 continue;
@@ -1245,7 +1247,7 @@ static void ConfigBowserEvent(void)
                 continue;
             }
             GWSystem.bowser_event = 0;
-            GWSystem.bowser_loss = BoardRandMod(3);
+            GWSystem.bowser_loss = BowserHook_RandConfig(3);
             break;
         }
     }
@@ -1391,13 +1393,13 @@ static s32 CheckBowserFire(HU3DPARTICLEDATA *arg0)
     arg0->vel.x += arg0->accel.x;
     arg0->vel.y += arg0->accel.y;
     arg0->vel.z += arg0->accel.z;
-    arg0->color.a -= 8;
     arg0->scale *= arg0->colorIdx;
-    if(arg0->color.a == 0.0f) {
+    if(arg0->color.a <= 8) {
         arg0->color.a = 0;
         arg0->scale = 0.0f;
         return 1;
     }
+    arg0->color.a -= 8;
     return 0;
 }
 
@@ -1505,11 +1507,13 @@ static void MiniBowserTake(void)
     s32 turn_max;
     turn = GWSystem.turn-1;
     turn_max = GWSystem.max_turn;
-    game_part = turn/(turn_max/3);
-    if(game_part >= 3) {
+    game_part = (turn_max >= 3) ? (turn/(turn_max/3)) : 0;
+    if(game_part < 0) {
+        game_part = 0;
+    } else if(game_part >= 3) {
         game_part = 2;
     }
-    steal = (u8)coinSteal[GWPlayer[eventPlayer].rank][game_part];
+    steal = (u8)coinSteal[(GWPlayer[eventPlayer].rank >= 0 && GWPlayer[eventPlayer].rank < 4) ? GWPlayer[eventPlayer].rank : 0][game_part];
     sprintf(coinStealStrAll, "%d", steal);
     SetMiniBowserMotion(2, 10, 0);
     if(steal >= 20) {
@@ -1579,8 +1583,10 @@ static void MiniBowserTakeAll(void)
     s32 turn_max;
     turn = GWSystem.turn-1;
     turn_max = GWSystem.max_turn;
-    game_part = turn/(turn_max/3);
-    if(game_part >= 3) {
+    game_part = (turn_max >= 3) ? (turn/(turn_max/3)) : 0;
+    if(game_part < 0) {
+        game_part = 0;
+    } else if(game_part >= 3) {
         game_part = 2;
     }
     steal = (u8)coinSteal[game_part];

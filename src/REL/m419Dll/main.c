@@ -13,6 +13,7 @@
 #include "game/process.h"
 #include "game/sprite.h"
 #include "game/wipe.h"
+#include "game/bowser_mode.h"
 
 #include "ext_math.h"
 #include "version.h"
@@ -159,10 +160,20 @@ s32 lbl_1_data_4C[] = { DATA_MAKE_NUM(DATADIR_MARIOMOT, 79), DATA_MAKE_NUM(DATAD
 Vec lbl_1_data_5C[] = { { 0.0f, 0.0f, 35.0f }, { 0.0f, 0.0f, 35.0f }, { 0.0f, 0.0f, 35.0f }, { 0.0f, 0.0f, 35.0f }, { 0.0f, 0.0f, 35.0f },
     { 0.0f, 0.0f, 35.0f }, { 0.0f, 0.0f, 35.0f }, { 0.0f, 0.0f, 35.0f } };
 
+/* v17z37: Tree Stomp, Bowser Mode (the code is at the end of this file) */
+s32 m419Bowser;
+static void M419PlayersCreate(void);
+static void M419BananaProc(void);
+static void M419BowserMain(void);
+
 void ObjectSetup(void)
 {
     Process *temp_r3;
 
+    m419Bowser = BowserModeMGTake(BOWSER_MG_HAZARD) && bowserModeWork.mg_no == 419;
+    if (m419Bowser) {
+        BowserModePadLive(1); /* Bowser's controller streams in from the app */
+    }
     temp_r3 = omInitObjMan(50, 0x2000);
     omGameSysInit(temp_r3);
     Hu3DCameraCreate(1);
@@ -334,6 +345,25 @@ void fn_1_AD0(s16 arg0)
 #endif
 }
 
+/* QA11: a guest (Toad, Boo, Bowser, Lancelot, Koopa Troopa...) wears a hero's number, but his skeleton has other joint names:
+ * this game's own moves (one file per hero in m419.bin) leave most of his joints in the bind pose (T-pose).
+ * He plays the closest move of his own folder instead. Heroes and their N64 bodies (same joint names) keep the
+ * game's moves, and so does a guest whose art archive brings a refit of the file. */
+static s32 M419GuestMot(s16 charNo, s32 dataNum)
+{
+    s32 file = dataNum & 0xFFFF;
+
+    if ((dataNum & 0xFFFF0000) != DATADIR_M419 || CharGuestGet(charNo) < 0 || HuDataRedirectHas(dataNum)) {
+        return dataNum;
+    }
+    switch (file >> 3) { /* eight files per move, one for each hero */
+        case 0: /* slips and falls; move 25 gets up from there */
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 13);
+        default:
+            return DATA_MAKE_NUM(DATADIR_MARIOMOT, 0);
+    }
+}
+
 void fn_1_F58(void)
 {
     void *var_r29;
@@ -435,7 +465,10 @@ void fn_1_F58(void)
     Hu3DModelLayerSet(var_r30, 1);
     Hu3DModelAttrSet(var_r30, 1);
     Hu3DModelAttrSet(var_r30, HU3D_MOTATTR_LOOP);
-    for (i = 0, var_r22 = 0; i < 4; i++) {
+    if (m419Bowser) {
+        M419PlayersCreate();
+    }
+    for (i = 0, var_r22 = 0; i < 4 && !m419Bowser; i++) {
         temp_r31 = &lbl_1_bss_200[i];
         temp_r31->unk28 = i;
         temp_r31->unk2C = i;
@@ -460,7 +493,8 @@ void fn_1_F58(void)
                 if ((var_r23 & 0xFFFF0000) == DATADIR_M419) {
                     var_r23 += GWPlayerCfg[i].character;
                 }
-                temp_r31->unk06[j] = CharMotionCreate(lbl_1_data_0[GWPlayerCfg[i].character], var_r23);
+                temp_r31->unk06[j] = CharMotionCreate(
+                    lbl_1_data_0[GWPlayerCfg[i].character], M419GuestMot(lbl_1_data_0[GWPlayerCfg[i].character], var_r23));
             }
             CharMotionSet(lbl_1_data_0[GWPlayerCfg[i].character], temp_r31->unk06[0]);
             Hu3DModelAttrSet(temp_r31->unk00, HU3D_MOTATTR_LOOP);
@@ -550,7 +584,11 @@ void fn_1_F58(void)
     lbl_1_bss_584[0] = frandmod(5) * REFRESH_RATE + REFRESH_RATE * 10;
     lbl_1_bss_584[1] = frandmod(5) * REFRESH_RATE + REFRESH_RATE * 23;
     lbl_1_bss_584[2] = REFRESH_RATE * 46;
-    Hu3DModelLayerSet(Hu3DHookFuncCreate(fn_1_848), 1);
+    lbl_1_bss_584[3] = 0x7FFFFFFF; /* v17z37: no 4th golden banana (Bowser Mode lasts past 46 s) */
+    if (!m419Bowser) {
+        /* the runner's speed trail; Bowser Mode has 4 runners and no trail */
+        Hu3DModelLayerSet(Hu3DHookFuncCreate(fn_1_848), 1);
+    }
     HuPrcChildCreate(fn_1_104A0, 0x1000, 0x1000, 0, HuPrcCurrentGet());
 }
 
@@ -1101,7 +1139,7 @@ void fn_1_47E4(void)
             var_r27--;
         }
         HuAudFXPlay(0x5E4);
-        temp_r3 = HuPrcChildCreate(fn_1_344C, 0x2010, 0x3000, 0, HuPrcCurrentGet());
+        temp_r3 = HuPrcChildCreate(m419Bowser ? M419BananaProc : fn_1_344C, 0x2010, 0x3000, 0, HuPrcCurrentGet());
         temp_r3->user_data = var_r30;
         temp_r29 = &Hu3DData[lbl_1_bss_1E8[0].unk00];
         var_r30->unk14 = temp_r29->pos.x + 640.0f;
@@ -1168,7 +1206,7 @@ void fn_1_4B20(void)
             var_r27--;
         }
         HuAudFXPlay(0x5E4);
-        temp_r3 = HuPrcChildCreate(fn_1_344C, 0x2010, 0x3000, 0, HuPrcCurrentGet());
+        temp_r3 = HuPrcChildCreate(m419Bowser ? M419BananaProc : fn_1_344C, 0x2010, 0x3000, 0, HuPrcCurrentGet());
         temp_r3->user_data = var_r30;
         temp_r29 = &Hu3DData[lbl_1_bss_1E8->unk00];
         var_r30->unk14 = -(temp_r29->pos.x + 640.0f);
@@ -3012,6 +3050,9 @@ void fn_1_104A0(void)
 {
     while (TRUE) {
         if (omSysExitReq == 1) {
+            if (m419Bowser) {
+                BowserModePadLive(0);
+            }
             WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
             HuAudFadeOut(1000);
             HuPrcSleep(60);
@@ -3035,6 +3076,9 @@ void fn_1_10500(void)
     s32 sp8[3];
     s32 i;
 
+    if (m419Bowser) {
+        M419BowserMain(); /* never returns */
+    }
     lbl_1_bss_5B4 = 0;
     lbl_1_bss_5A8 = -1;
     fn_1_F9BC();
@@ -3090,6 +3134,1496 @@ void fn_1_10500(void)
     HuPrcSleep(210);
     WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
     HuPrcSleep(60);
+    HuAudFadeOut(1);
+    MGSeqKillAll();
+    omOvlReturnEx(1, 1);
+    while (TRUE) {
+        HuPrcVSleep();
+    }
+}
+
+/* ---- v17z37: Tree Stomp, Bowser Mode ---------------------------------------
+ * (Kyle 2026-11-27) All 4 heroes are runners on foot. Bowser takes the place
+ * of the 3 stump robots: one big Bowser (the Beach Volley Folly model, m433
+ * extra character 0, scaled to a stump robot's size), driven like a stump
+ * from his own controller: A forward, B backward, stick (or D-pad) turns.
+ * Y = jump stomp: heroes on the ground near him when he lands are stunned
+ * (the game's own slip-and-get-up), heroes under him are crushed. No ring,
+ * no shockwave. Heroes move with the stick and jump with A (the standard
+ * jump and landing motions); a hero high enough in a jump is out of his
+ * reach, so a well-timed jump hops over him. A hero Bowser touches is out for
+ * the rest of the game (the runner's vanilla fly-away). Bowser has 60
+ * seconds to get all 4; one survivor and the heroes win (10 coins each
+ * survivor). The Ukikis still throw banana peels (anyone on the ground
+ * slips, Bowser too) and golden bananas (speed boost for whoever gets it).
+ * With no controller synced to the app the computer plays him (v17z40).
+ * Everything below is new; the vanilla game is unchanged when m419Bowser is 0. */
+#define M419_SECONDS 60
+#define M419_BOWSER_SCALE 1.5f   /* guess: about a stump robot's size, tune on the TV */
+#define M419_BOWSER_R 150.0f     /* Bowser's body radius (a stump robot is 200) */
+#define M419_BOWSER_FWD 3.0f     /* A: forward per frame (v17z66 Kyle "slightly faster": was 2.25, the vanilla stump) */
+#define M419_BOWSER_BACK 2.0f    /* B: backward per frame (v17z66, was 1.5) */
+#define M419_BOWSER_TURN 1.75f   /* stick: degrees per frame (a stump robot is 0.66; v17z66, was 1.5) */
+#define M419_BOWSER_GOLD 3.0f    /* golden banana: x3 for 5 seconds, like the vanilla stump (6.75) */
+#define M419_HERO_SPEED 8.0f     /* heroes' top speed (the vanilla runner has 10) */
+#define M419_HERO_GOLD 1.6f      /* golden banana: hero x1.6 (vanilla runner x3) */
+#define M419_JUMP_VY 28.0f       /* hero jump: 47 frames in the air, 330 high */
+#define M419_JUMP_G 1.2f
+#define M419_HOP_SAFE 80.0f      /* a hero higher than this is over Bowser's reach */
+#define M419_STOMP_WIND 12       /* frames crouching before he leaves the ground */
+#define M419_STOMP_AIR 36        /* frames in the air */
+#define M419_STOMP_HEIGHT 300.0f
+#define M419_STOMP_RECOVER 20
+#define M419_STOMP_COOL 40       /* frames after the recovery before the next stomp */
+#define M419_STUN_R 650.0f       /* v17z66: on-ground heroes this close to his landing are stunned (was 420, which a fleeing hero never got inside) */
+#define M419_CRUSH_EXTRA 60.0f   /* v17z53: crush reach past touching (body 150 + hero 50 + this) */
+#define M419_RING_FRAMES 26      /* the shockwave spreads from 0 to M419_STUN_R over this many frames (v17z66, was 18) */
+#define M419_RING_SAFE 60.0f     /* v17z66: a hero must be this high to be over the shockwave (was 1) */
+#define M419_STUN_EXTRA 45       /* v17z53: a stomp stun lasts this much longer than a banana slip */
+#define M419_COM_IDLE (REFRESH_RATE * 5)
+
+#define M419_HERO_AIR 20         /* hero states (vanilla uses 0-7) */
+#define M419_HERO_LAND 21
+#define M419_B_SLIP 4            /* Bowser states */
+#define M419_B_SLIPWAIT 5
+#define M419_B_WIND 10
+#define M419_B_AIR 11
+#define M419_B_RECOVER 12
+
+/* m433 motions of extra character 0 (Bowser): lbl_1_data_208[slot] in m433 */
+#define M419_BMOT_IDLE 0  /* slot 0 */
+#define M419_BMOT_WALK 1  /* slot 1 */
+#define M419_BMOT_RUN 2   /* slot 2 */
+#define M419_BMOT_JUMP 3  /* slot 12: spike jump (m433 state 10 starts it at frame 22 as he leaves the ground) */
+#define M419_BMOT_SLAM 4  /* slot 8: spike swing, arms come down hard */
+#define M419_BMOT_SAD 5   /* slot 14: point lost */
+#define M419_BMOT_WIN 6   /* slot 15: match won */
+#define M419_BMOT_MAX 7
+static const s32 m419BowserMotFile[M419_BMOT_MAX] = {
+    DATA_MAKE_NUM(DATADIR_M433, 0x67), DATA_MAKE_NUM(DATADIR_M433, 0x6D), DATA_MAKE_NUM(DATADIR_M433, 0x73),
+    DATA_MAKE_NUM(DATADIR_M433, 0xAF), DATA_MAKE_NUM(DATADIR_M433, 0x97), DATA_MAKE_NUM(DATADIR_M433, 0xC1),
+    DATA_MAKE_NUM(DATADIR_M433, 0xBB),
+};
+static const float m419StartX[4] = { -300.0f, -100.0f, 100.0f, 300.0f };
+#define M419_START_Z 200.0f
+#define M419_BOWSER_START_Z (-1000.0f)
+#define M419_BOWSER_ENTER_Z (-560.0f)
+
+static StructBss200 m419BowserW; /* Bowser, kept in a player struct so bananas can hit him */
+static s16 m419BowserMdl = -1;
+static s16 m419BowserMot[M419_BMOT_MAX];
+static s32 m419BowserMotCur;
+static s32 m419BowserMotRev;
+static s16 m419JumpMot[4];
+static s16 m419LandMot[4];
+static float m419Vy[4];
+static s32 m419Out;        /* bit per hero who is out */
+static s32 m419Time;       /* frames left */
+static s32 m419Idle;
+static s32 m419Com;
+static s32 m419StompCool;
+static s32 m419StompMove;  /* -1 back, 0 still, 1 forward: his drift through the air */
+static s32 m419Shake;
+static float m419CamY;
+/* v17z53: the stomp shockwave and the stomp clock the computer heroes read */
+static s32 m419StompT;     /* frames into his jump while in M419_B_AIR */
+static s32 m419Ring;       /* frames since he landed (0 = no shockwave) */
+static s32 m419RingHit;    /* bit per hero this shockwave already stunned */
+static float m419RingX, m419RingZ;
+static s32 m419StunExtra[4];
+/* v17z66: each computer hero decides once per stomp whether it dodges */
+static s32 m419StompId;
+static s32 m419ComDodgeId[4];
+static s32 m419ComDodge[4];
+/* v17z53: computer heroes commit to a heading instead of re-aiming every frame */
+static float m419ComAng[4];  /* the heading the stick points now */
+static float m419ComGoal[4]; /* the heading it turns toward */
+static float m419ComMag[4];
+static s32 m419ComHold[4];   /* frames before a new heading is picked */
+static s32 m419ComMode[4];   /* 0 calm, 1 fleeing */
+static s32 m419ComSide[4];   /* -1/1: which way along a wall, 0 = not at a wall */
+
+static float M419Abs(float x)
+{
+    return (x < 0.0f) ? -x : x;
+}
+
+/* -180..180 */
+static float M419AngDiff(float to, float from)
+{
+    float d = fn_1_21D4(to - from);
+
+    if (d > 180.0f) {
+        d -= 360.0f;
+    }
+    return d;
+}
+
+static void *M419BowserRead(s32 file)
+{
+    return HuDataReadNumHeapShortForce(file, HU_MEMNUM_OVL, HEAP_MODEL);
+}
+
+static void M419BowserMotion(s32 n, s32 rev)
+{
+    u32 attr;
+
+    if (m419BowserMdl == -1 || m419BowserMot[n] == -1) {
+        return;
+    }
+    if (m419BowserMotCur == n && m419BowserMotRev == rev) {
+        return;
+    }
+    m419BowserMotCur = n;
+    m419BowserMotRev = rev;
+    attr = (n == M419_BMOT_IDLE || n == M419_BMOT_WALK || n == M419_BMOT_RUN) ? HU3D_MOTATTR_LOOP : HU3D_MOTATTR_NONE;
+    if (rev) {
+        attr |= HU3D_MOTATTR_REV;
+    }
+    Hu3DMotionShiftSet(m419BowserMdl, m419BowserMot[n], (n == M419_BMOT_JUMP) ? 10.0f : 0.0f,
+        (n == M419_BMOT_SLAM || n == M419_BMOT_JUMP) ? 4.0f : 8.0f, attr);
+}
+
+static void M419BowserCreate(void)
+{
+    StructBss200 *b = &m419BowserW;
+    void *data;
+    s32 i;
+
+    b->unk24 = 0;
+    b->unk28 = b->unk2C = 4;
+    b->unk34 = 0;
+    b->unk38 = 0;
+    b->unk3C = 0;
+    b->unk48 = 0;
+    b->unk54 = 0.0f;
+    b->unk58 = 0.0f;
+    b->unk5C = M419_BOWSER_START_Z;
+    b->unk60 = b->unk54;
+    b->unk64 = b->unk5C;
+    b->unk68 = b->unk6C = b->unk70 = b->unk9C = 0.0f;
+    b->unk8C = M419_BOWSER_R;
+    b->unk90 = M419_BOWSER_FWD;
+    b->unk94 = 1.0f;
+    m419BowserMdl = -1;
+    m419BowserMotCur = -1;
+    m419BowserMotRev = 0;
+    for (i = 0; i < M419_BMOT_MAX; i++) {
+        m419BowserMot[i] = -1;
+    }
+    data = M419BowserRead(DATA_MAKE_NUM(DATADIR_M433, 97));
+    if (data == NULL) {
+        return;
+    }
+    m419BowserMdl = Hu3DModelCreate(data);
+    if (m419BowserMdl == -1) {
+        return;
+    }
+    for (i = 0; i < M419_BMOT_MAX; i++) {
+        data = M419BowserRead(m419BowserMotFile[i]);
+        if (data != NULL) {
+            m419BowserMot[i] = Hu3DJointMotion(m419BowserMdl, data);
+        }
+    }
+    if (m419BowserMot[M419_BMOT_IDLE] != -1) {
+        Hu3DMotionSet(m419BowserMdl, m419BowserMot[M419_BMOT_IDLE]);
+        Hu3DModelAttrSet(m419BowserMdl, HU3D_MOTATTR_LOOP);
+        m419BowserMotCur = M419_BMOT_IDLE;
+    }
+    Hu3DModelLayerSet(m419BowserMdl, 1);
+    Hu3DModelShadowSet(m419BowserMdl);
+    Hu3DModelScaleSet(m419BowserMdl, M419_BOWSER_SCALE, M419_BOWSER_SCALE, M419_BOWSER_SCALE);
+    Hu3DModelPosSet(m419BowserMdl, b->unk54, b->unk58, b->unk5C);
+    Hu3DModelRotSet(m419BowserMdl, 0.0f, b->unk6C, 0.0f);
+}
+
+static void M419HeroProc(void);
+static void M419BowserProc(void);
+
+/* fn_1_F58 in Bowser Mode: 4 runners and Bowser, no stump robots */
+static void M419PlayersCreate(void)
+{
+    StructBss200 *w;
+    HUPROCESS *proc;
+    s32 i, j, mot, chr;
+
+    m419Out = 0;
+    m419Time = M419_SECONDS * REFRESH_RATE;
+    m419Idle = m419Com = 0;
+    m419StompCool = m419StompMove = m419Shake = 0;
+    m419CamY = 0.0f;
+    m419StompT = m419Ring = m419RingHit = 0;
+    m419StompId = 0;
+    for (i = 0; i < 4; i++) {
+        m419StunExtra[i] = 0;
+        m419ComDodgeId[i] = 0;
+        m419ComDodge[i] = 0;
+        m419ComAng[i] = m419ComGoal[i] = 180.0f;
+        m419ComMag[i] = 0.0f;
+        m419ComHold[i] = 0;
+        m419ComMode[i] = m419ComSide[i] = 0;
+    }
+    lbl_1_bss_5AC = 0;
+    for (i = 0; i < 4; i++) {
+        w = &lbl_1_bss_200[i];
+        w->unk28 = i;
+        w->unk2C = i;
+        w->unk30 = GWPlayerCfg[i].pad_idx;
+        chr = lbl_1_data_0[GWPlayerCfg[i].character];
+        w->unk00 = CharModelCreate(chr, 2);
+        if (i == 0) {
+            lbl_1_bss_5BE = w->unk00;
+        }
+        Hu3DModelLayerSet(w->unk00, 0);
+        CharEffectLayerSet(2);
+        w->unk68 = w->unk70 = w->unk6C = 0.0f;
+        w->unk9C = 0.0f;
+        w->unk54 = m419StartX[i];
+        w->unk58 = 0.0f;
+        w->unk5C = M419_START_Z;
+        w->unk60 = w->unk54;
+        w->unk64 = w->unk5C;
+        w->unk8C = 50.0f;
+        w->unk90 = 0.0f;
+        w->unk94 = 1.0f;
+        m419Vy[i] = 0.0f;
+        Hu3DModelPosSet(w->unk00, w->unk54, w->unk58, w->unk5C);
+        Hu3DModelRotSet(w->unk00, w->unk68, w->unk6C, w->unk70);
+        Hu3DModelShadowSet(w->unk00);
+        for (j = 0; j < 11; j++) {
+            /* the runner's 11 motions: unk06[0-7], then unk16, unk18, unk1A (vanilla layout) */
+            mot = lbl_1_data_20[j];
+            if ((mot & 0xFFFF0000) == DATADIR_M419) {
+                mot += GWPlayerCfg[i].character;
+            }
+            w->unk06[j] = CharMotionCreate(chr, M419GuestMot(chr, mot));
+        }
+        m419JumpMot[i] = CharMotionCreate(chr, DATA_MAKE_NUM(DATADIR_MARIOMOT, 5));
+        m419LandMot[i] = CharMotionCreate(chr, DATA_MAKE_NUM(DATADIR_MARIOMOT, 6));
+        CharMotionSet(chr, w->unk06[0]);
+        Hu3DModelAttrSet(w->unk00, HU3D_MOTATTR_LOOP);
+        CharMotionDataClose(chr);
+        proc = HuPrcChildCreate(M419HeroProc, 0x2000, 0x3000, 0, HuPrcCurrentGet());
+        proc->user_data = w;
+        lbl_1_bss_180[i] = proc;
+    }
+    M419BowserCreate();
+    HuPrcChildCreate(M419BowserProc, 0x2000, 0x3000, 0, HuPrcCurrentGet());
+}
+
+/* the vanilla arena edge (fn_1_52E8 without its player check) */
+static void M419Clamp(StructBss200 *w)
+{
+    float lx = fn_1_1F84(w->unk5C, w->unk8C);
+    float lz = fn_1_1F84(w->unk54, w->unk8C);
+
+    if (w->unk54 > lx - w->unk8C) {
+        w->unk54 = lx - w->unk8C;
+    }
+    if (w->unk54 < -(lx - w->unk8C)) {
+        w->unk54 = -(lx - w->unk8C);
+    }
+    if (w->unk5C > lz - w->unk8C) {
+        w->unk5C = lz - w->unk8C;
+    }
+    if (w->unk5C < -(lz - w->unk8C)) {
+        w->unk5C = -(lz - w->unk8C);
+    }
+}
+
+/* heroes push each other apart (in the vanilla game touching = caught) */
+static void M419HeroBlock(StructBss200 *w)
+{
+    StructBss200 *o;
+    float dx, dz, d, min;
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        o = &lbl_1_bss_200[i];
+        if (o == w || (m419Out & (1 << i))) {
+            continue;
+        }
+        if (M419Abs(w->unk58 - o->unk58) > 100.0f) {
+            continue; /* one of them is jumping over the other */
+        }
+        dx = w->unk54 - o->unk54;
+        dz = w->unk5C - o->unk5C;
+        min = w->unk8C + o->unk8C;
+        d = dx * dx + dz * dz;
+        if (d < min * min) {
+            d = sqrtf(d);
+            if (d < 0.01f) {
+                dx = (w->unk28 < o->unk28) ? -1.0f : 1.0f;
+                dz = 0.0f;
+                d = 1.0f;
+            }
+            w->unk54 += dx / d * (min - d);
+            w->unk5C += dz / d * (min - d);
+        }
+    }
+}
+
+/* a hero out: Bowser got them */
+static void M419Catch(s32 i)
+{
+    StructBss200 *h = &lbl_1_bss_200[i];
+
+    if (m419Out & (1 << i)) {
+        return;
+    }
+    m419Out |= 1 << i;
+    h->unk40 = 4;
+    h->unk24 = 1;
+    BowserModeHeroOut(i);
+}
+
+/* the hero's stick and A, from the pad or from the COM (vanilla stick
+ * mapping: stick x moves +x, stick up moves -z) */
+static void M419HeroMove(StructBss200 *w, s32 chr, s32 anim)
+{
+    Vec v;
+    float max = M419_HERO_SPEED;
+
+    HuSetVecF(&v, fn_1_4E54(w->unk28, 0) / 4.0f, 0.0, -fn_1_4E54(w->unk28, 1) / 4.0f);
+    w->unk90 = VECMagXYZ(&v);
+    if (w->unk90 >= 0.5f) {
+        if (w->unk90 >= max) {
+            v.x = max * v.x / w->unk90;
+            v.z = max * v.z / w->unk90;
+            w->unk90 = max;
+        }
+        w->unk6C = fn_1_5858(w->unk6C, atan2d(v.x, v.z), 0.4f);
+        if (anim) {
+            CharMotionSpeedSet(chr, 1.0f);
+            if (w->unk90 >= max * 0.8f) {
+                if (w->unk34 != 3) {
+                    w->unk34 = 3;
+                    CharMotionShiftSet(chr, w->unk06[2], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+                }
+            }
+            else if (w->unk34 != 2) {
+                w->unk34 = 2;
+                CharMotionShiftSet(chr, w->unk06[1], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+            }
+        }
+        w->unk54 += v.x * w->unk94;
+        w->unk5C += v.z * w->unk94;
+    }
+    else if (anim && w->unk34 != 0) {
+        w->unk34 = 0;
+        CharMotionSet(chr, w->unk06[4]);
+        CharMotionSpeedSet(chr, 2.0f);
+        Hu3DModelAttrSet(w->unk00, HU3D_MOTATTR_LOOP);
+    }
+}
+
+/* a computer hero: run from Bowser, turn along the walls, jump his stomp
+ * and sometimes jump over him when he gets close.
+ * v17z53 (Kyle: they "rapidly changed directions"): the old version re-aimed
+ * every frame, flipped wall sides frame to frame and bounced between "go to
+ * the middle" and "flee" at 700. Now a hero picks a heading, holds it for
+ * 0.4-0.8 s, turns the stick toward it at most 6 degrees a frame, keeps the
+ * same wall side until clear of the wall, and uses 600/900 hysteresis. It
+ * only re-picks early when the heading would run into Bowser. */
+static void M419HeroCom(StructBss200 *w)
+{
+    StructBss200 *b = &m419BowserW;
+    float dx, dz, d, away, toC, diff, ex, ez, arrive;
+    s32 chance, dodge, me, stomping, mode, wall;
+
+    me = w->unk28;
+    w->unkA0 = w->unkA1 = 0;
+    w->unkA2 = w->unkA3 = 0;
+    w->unkA4 = w->unkA6 = 0;
+    switch (GWPlayerCfg[me].diff) {
+        case 0:
+            chance = 2;
+            dodge = 25;
+            break;
+        case 1:
+            chance = 4;
+            dodge = 40;
+            break;
+        case 2:
+            chance = 8;
+            dodge = 60;
+            break;
+        default:
+            chance = 20;
+            dodge = 80;
+            break;
+    }
+    dx = w->unk54 - b->unk54;
+    dz = w->unk5C - b->unk5C;
+    d = sqrtf(dx * dx + dz * dz);
+    away = atan2d(dx, dz);
+    toC = atan2d(-w->unk54, -w->unk5C);
+    stomping = b->unk34 == M419_B_WIND || b->unk34 == M419_B_AIR || m419Ring != 0;
+
+    mode = m419ComMode[me];
+    /* v17z66: no extra "run from the stomp" trigger any more. Heroes ran
+     * 8 units a frame for the whole 0.8 s wind-up and were always outside
+     * the shockwave when it landed. Now jumping is the way to beat it. */
+    if (mode == 0 && d < 600.0f) {
+        mode = 1;
+    }
+    else if (mode == 1 && d > 900.0f && !stomping) {
+        mode = 0;
+    }
+    if (mode != m419ComMode[me]) {
+        m419ComMode[me] = mode;
+        m419ComHold[me] = 0;
+    }
+
+    /* the wall side sticks until the hero is well clear of the wall */
+    wall = M419Abs(w->unk54) > 480.0f || M419Abs(w->unk5C) > 480.0f;
+    if (!wall && M419Abs(w->unk54) < 400.0f && M419Abs(w->unk5C) < 400.0f) {
+        m419ComSide[me] = 0;
+    }
+
+    /* about to run into him: pick again now */
+    if (mode == 1 && d < 380.0f && M419Abs(M419AngDiff(m419ComGoal[me], away)) > 100.0f) {
+        m419ComHold[me] = 0;
+    }
+
+    if (--m419ComHold[me] <= 0) {
+        if (mode == 1) {
+            m419ComGoal[me] = away + (float)((s32)frandmod(41) - 20);
+            if (wall) {
+                if (m419ComSide[me] == 0) {
+                    diff = M419AngDiff(toC, away);
+                    if (M419Abs(diff) < 10.0f) {
+                        m419ComSide[me] = frandmod(2) ? 1 : -1;
+                    }
+                    else {
+                        m419ComSide[me] = (diff > 0.0f) ? 1 : -1;
+                    }
+                }
+                m419ComGoal[me] = away + m419ComSide[me] * 80.0f;
+            }
+            m419ComMag[me] = 72.0f;
+            m419ComHold[me] = 24 + frandmod(24);
+        }
+        else if (w->unk54 * w->unk54 + w->unk5C * w->unk5C < 300.0f * 300.0f) {
+            m419ComMag[me] = 0.0f; /* safe and near the middle: wait */
+            m419ComHold[me] = 30 + frandmod(30);
+        }
+        else {
+            m419ComGoal[me] = toC + (float)((s32)frandmod(31) - 15);
+            m419ComMag[me] = 44.0f;
+            m419ComHold[me] = 40 + frandmod(30);
+        }
+        m419ComGoal[me] = fn_1_21D4(m419ComGoal[me]);
+    }
+
+    if (m419ComMag[me] > 0.0f) {
+        diff = M419AngDiff(m419ComGoal[me], m419ComAng[me]);
+        if (diff > 6.0f) {
+            diff = 6.0f;
+        }
+        else if (diff < -6.0f) {
+            diff = -6.0f;
+        }
+        m419ComAng[me] = fn_1_21D4(m419ComAng[me] + diff);
+        w->unkA0 = (s8)(m419ComMag[me] * sind(m419ComAng[me]));
+        w->unkA1 = (s8)(-m419ComMag[me] * cosd(m419ComAng[me]));
+    }
+    else {
+        m419ComAng[me] = fn_1_21D4(w->unk6C); /* start the next run from where they face */
+    }
+
+    if (w->unk58 > 0.0f) {
+        return;
+    }
+    /* the stomp: be in the air when the shockwave reaches you. A 47-frame
+     * jump started 4-38 frames before it arrives clears it. */
+    if (d < M419_STUN_R + 60.0f && stomping) {
+        if (m419Ring != 0) {
+            ex = w->unk54 - m419RingX;
+            ez = w->unk5C - m419RingZ;
+            arrive = M419_RING_FRAMES * sqrtf(ex * ex + ez * ez) / M419_STUN_R - m419Ring;
+        }
+        else {
+            arrive = (M419_STOMP_AIR - ((b->unk34 == M419_B_AIR) ? m419StompT : 0))
+                + ((b->unk34 == M419_B_WIND) ? M419_STOMP_WIND : 0) + M419_RING_FRAMES * d / M419_STUN_R;
+        }
+        /* v17z66: the old per-frame roll (2-20% a frame over a 34-frame
+         * window) meant almost every computer hero cleared every stomp.
+         * Now each hero rolls once per stomp: easy 25%, normal 40%, hard
+         * 60%, very hard 80%. A hero that wins the roll jumps on time. */
+        if (m419ComDodgeId[me] != m419StompId) {
+            m419ComDodgeId[me] = m419StompId;
+            m419ComDodge[me] = frandmod(100) < dodge;
+        }
+        if (m419ComDodge[me]) {
+            if (arrive >= 6.0f && arrive <= 30.0f && frandmod(100) < 25) {
+                w->unkA6 |= PAD_BUTTON_A;
+            }
+            else if (arrive >= 3.0f && arrive < 6.0f) {
+                w->unkA6 |= PAD_BUTTON_A; /* last chance */
+            }
+        }
+        else if (arrive > 55.0f && frandmod(100) < 3) {
+            w->unkA6 |= PAD_BUTTON_A; /* panics and jumps far too early: lands before it hits */
+        }
+        return;
+    }
+    if (d < M419_BOWSER_R + 170.0f && frandmod(100) < chance) {
+        w->unkA6 |= PAD_BUTTON_A; /* hop over him */
+    }
+}
+
+static void M419HeroProc(void)
+{
+    StructBss200 *w;
+    StructBss200 *b = &m419BowserW;
+    float a, step, x, z, h, arc;
+    s32 me, chr, n, held;
+    u16 down;
+
+    w = HuPrcCurrentGet()->user_data;
+    me = w->unk28;
+    chr = lbl_1_data_0[GWPlayerCfg[me].character];
+    w->unk34 = 0;
+    w->unk24 = 0;
+    w->unk38 = 0;
+    w->unk3C = 0;
+    w->unk44 = 0;
+    w->unkBC = -1;
+    while (lbl_1_bss_5B4 == 0) {
+        HuPrcVSleep();
+    }
+    lbl_1_bss_5B4 = 2;
+    while (lbl_1_bss_5B4 == 2) {
+        HuPrcVSleep();
+    }
+    while (TRUE) {
+        w->unk60 = w->unk54;
+        w->unk64 = w->unk5C;
+        if (GWPlayerCfg[me].iscom == 1) {
+            M419HeroCom(w);
+        }
+        if (w->unk3C != 0 && w->unk48-- == 0) {
+            w->unk3C = 0;
+            w->unk94 = 1.0f;
+        }
+        if (w->unk24 != 0) {
+            break;
+        }
+        down = fn_1_4FCC(me);
+        switch (w->unk34) {
+            case 4: /* stunned: the vanilla banana slip */
+                w->unk58 = 0.0f;
+                m419Vy[me] = 0.0f;
+                omVibrate(me, 12, 6, 6);
+                CharMotionSpeedSet(chr, 1.0f);
+                CharMotionSet(chr, w->unk06[6]);
+                Hu3DModelAttrReset(w->unk00, HU3D_MOTATTR_LOOP);
+                w->unk44 = 60 + m419StunExtra[me];
+                m419StunExtra[me] = 0;
+                w->unk34 = 5;
+                break;
+            case 5:
+                if (w->unk44 != 0) {
+                    if (w->unk44 == 20) {
+                        PlayerFXPlay(me, 0x119);
+                    }
+                    w->unk44--;
+                }
+                else {
+                    CharMotionShiftSet(chr, w->unk06[7], 0.0f, 10.0f, HU3D_MOTATTR_NONE);
+                    w->unk44 = 20;
+                    w->unk34 = 6;
+                }
+                break;
+            case 6:
+                if (w->unk44 != 0) {
+                    Hu3DModelAttrReset(w->unk00, HU3D_MOTATTR_LOOP);
+                    w->unk44--;
+                }
+                else if (Hu3DMotionEndCheck(w->unk00) == 1) {
+                    CharMotionShiftSet(chr, w->unk06[4], 0.0f, 8.0f, HU3D_MOTATTR_LOOP);
+                    w->unk44 = 10;
+                    w->unk34 = 7;
+                }
+                break;
+            case 7:
+                if (w->unk44 != 0) {
+                    w->unk44--;
+                }
+                else {
+                    CharMotionSpeedSet(chr, 2.0f);
+                    w->unk34 = 0;
+                }
+                break;
+            case M419_HERO_AIR:
+                M419HeroMove(w, chr, 0);
+                w->unk58 += m419Vy[me];
+                m419Vy[me] -= M419_JUMP_G;
+                if (w->unk58 <= 0.0f) {
+                    w->unk58 = 0.0f;
+                    m419Vy[me] = 0.0f;
+                    CharMotionShiftSet(chr, m419LandMot[me], 0.0f, 4.0f, HU3D_MOTATTR_NONE);
+                    w->unk44 = 8;
+                    w->unk34 = M419_HERO_LAND;
+                }
+                break;
+            case M419_HERO_LAND:
+                M419HeroMove(w, chr, 0);
+                if (w->unk44 != 0) {
+                    w->unk44--;
+                }
+                else {
+                    w->unk34 = 1; /* not a vanilla motion state: the next frame picks idle, walk or run */
+                }
+                break;
+            default:
+                if (down & PAD_BUTTON_A) {
+                    m419Vy[me] = M419_JUMP_VY;
+                    w->unk58 = m419Vy[me];
+                    m419Vy[me] -= M419_JUMP_G;
+                    CharMotionSpeedSet(chr, 1.0f);
+                    CharMotionShiftSet(chr, m419JumpMot[me], 0.0f, 4.0f, HU3D_MOTATTR_NONE);
+                    w->unk34 = M419_HERO_AIR;
+                    M419HeroMove(w, chr, 0);
+                    break;
+                }
+                M419HeroMove(w, chr, 1);
+                break;
+        }
+        M419Clamp(w);
+        M419HeroBlock(w);
+        M419Clamp(w);
+        Hu3DModelPosSet(w->unk00, w->unk54, w->unk58, w->unk5C);
+        Hu3DModelRotSet(w->unk00, w->unk68, w->unk6C, w->unk70);
+        HuPrcVSleep();
+    }
+    if (!(m419Out & (1 << me))) {
+        /* time is up and this hero made it: come down, face the camera */
+        while (w->unk58 > 0.0f) {
+            w->unk58 += m419Vy[me];
+            m419Vy[me] -= M419_JUMP_G;
+            if (w->unk58 < 0.0f) {
+                w->unk58 = 0.0f;
+            }
+            Hu3DModelPosSet(w->unk00, w->unk54, w->unk58, w->unk5C);
+            HuPrcVSleep();
+        }
+        step = 10.0f;
+        CharMotionSpeedSet(chr, 1.0f);
+        Hu3DMotionShiftSet(w->unk00, w->unk06[0], 0.0f, 5.0f, HU3D_MOTATTR_LOOP);
+        a = fn_1_21D4(w->unk6C);
+        n = (360.0f - a) / step;
+        if (a < 180.0f) {
+            n = a / step;
+            step = -step;
+        }
+        for (; n != 0; n--) {
+            w->unk6C += step;
+            Hu3DModelRotSet(w->unk00, w->unk68, w->unk6C, w->unk70);
+            HuPrcVSleep();
+        }
+        w->unk6C = 0.0f;
+        Hu3DModelRotSet(w->unk00, w->unk68, 0.0f, w->unk70);
+    }
+    else {
+        /* caught: the vanilla runner's flight out of the arena, away from Bowser */
+        omVibrate(me, 12, 4, 2);
+        PlayerFXPlay(me, 0x123);
+        HuAudFXPlay(0x5EC);
+        w->unk9C = atan2d(w->unk54 - b->unk54, w->unk5C - b->unk5C);
+        x = w->unk54;
+        z = w->unk5C;
+        for (n = 0; n < 200; n++) {
+            x += 20.0 * sind(w->unk9C);
+            z += 20.0 * cosd(w->unk9C);
+            if (ABS_INV(x) > 1200.0f || z > 1200.0f || z < -2000.0f) {
+                break;
+            }
+        }
+        if (n < 1) {
+            n = 1;
+        }
+        a = fn_1_21D4(atan2d(w->unk54 - b->unk54, w->unk5C - b->unk5C));
+        if (ABS_INV(a - w->unk6C) > 90.0f && ABS_INV(a - w->unk6C) < 270.0f) {
+            CharMotionShiftSet(chr, w->unk18, 0.0f, 5.0f, HU3D_MOTATTR_NONE);
+        }
+        else {
+            CharMotionShiftSet(chr, w->unk1A, 0.0f, 5.0f, HU3D_MOTATTR_NONE);
+        }
+        h = w->unk58;
+        arc = 0.0f;
+        step = 180.0f / n;
+        held = 0;
+        for (; n != 0; n--) {
+            w->unk54 += 20.0 * sind(w->unk9C);
+            w->unk58 = h + 700.0 * sind(arc);
+            w->unk5C += 20.0 * cosd(w->unk9C);
+            arc += step;
+            Hu3DModelPosSet(w->unk00, w->unk54, w->unk58, w->unk5C);
+            if (Hu3DMotionTimeGet(w->unk00) == 20.0f && held == 0) {
+                held = 1;
+                Hu3DModelAttrSet(w->unk00, HU3D_MOTATTR_PAUSE);
+            }
+            HuPrcVSleep();
+        }
+        Hu3DModelPosSet(w->unk00, w->unk54, -1000.0f, w->unk5C);
+        Hu3DModelAttrSet(w->unk00, HU3D_ATTR_DISPOFF);
+    }
+    while (TRUE) {
+        HuPrcVSleep();
+    }
+}
+
+/* Bowser's buttons, or the computer.s when no controller is synced (v17z40) */
+static void M419BowserInput(s32 *turn, s32 *fwd, s32 *back, s32 *stomp)
+{
+    StructBss200 *b = &m419BowserW;
+    StructBss200 *h;
+    float dx, dz, d, best, diff;
+    s32 x, y, i, tgt;
+
+    *turn = *fwd = *back = *stomp = 0;
+    BowserModePadUpdate();
+    x = bowserPadStkX;
+    y = bowserPadStkY;
+    if (bowserPadBtn & PAD_BUTTON_LEFT) {
+        x = -72;
+    }
+    if (bowserPadBtn & PAD_BUTTON_RIGHT) {
+        x = 72;
+    }
+    if ((bowserPadBtn & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_Y | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) || x > 20 || x < -20 || y > 20
+        || y < -20) {
+        m419Idle = 0;
+    }
+    else if (m419Idle < 10000) {
+        m419Idle++;
+    }
+    if (BowserModePadSynced()) { /* v17z40 (Kyle): a synced controller = never the computer */
+        m419Com = 0;
+        *turn = (x > 20) ? 1 : ((x < -20) ? -1 : 0);
+        *fwd = (bowserPadBtn & PAD_BUTTON_A) != 0;
+        *back = !*fwd && (bowserPadBtn & PAD_BUTTON_B) != 0;
+        *stomp = (bowserPadBtnDown & PAD_BUTTON_Y) != 0;
+        return;
+    }
+    /* the computer: chase the nearest hero, stomp when close */
+    m419Com = 1;
+    for (i = 0, tgt = -1, best = 100000.0f; i < 4; i++) {
+        h = &lbl_1_bss_200[i];
+        if ((m419Out & (1 << i)) || h->unk24) {
+            continue;
+        }
+        dx = h->unk54 - b->unk54;
+        dz = h->unk5C - b->unk5C;
+        d = sqrtf(dx * dx + dz * dz);
+        if (d < best) {
+            best = d;
+            tgt = i;
+        }
+    }
+    if (tgt < 0) {
+        return;
+    }
+    h = &lbl_1_bss_200[tgt];
+    diff = M419AngDiff(atan2d(h->unk54 - b->unk54, h->unk5C - b->unk5C), b->unk9C);
+    /* turn +1 (stick right) lowers the angle, as on a stump robot */
+    *turn = (diff > 8.0f) ? -1 : ((diff < -8.0f) ? 1 : 0);
+    *fwd = M419Abs(diff) < 70.0f;
+    *stomp = best < 550.0f && frandmod(100) < 4; /* v17z66: was 350, the shockwave reaches 650 now */
+}
+
+/* Bowser lands from his stomp: crush under him, stun around him */
+static void M419StompLand(void)
+{
+    StructBss200 *b = &m419BowserW;
+    StructBss200 *h;
+    float dx, dz, d;
+    s32 i;
+
+    HuAudFXPlay(0x5DF);
+    for (i = 0; i < 4; i++) {
+        omVibrate(i, 12, 12, 0);
+    }
+    m419Shake = 12;
+    for (i = 0; i < 4; i++) {
+        h = &lbl_1_bss_200[i];
+        if ((m419Out & (1 << i)) || h->unk24) {
+            continue;
+        }
+        dx = h->unk54 - b->unk54;
+        dz = h->unk5C - b->unk5C;
+        d = sqrtf(dx * dx + dz * dz);
+        if (d < b->unk8C + h->unk8C + M419_CRUSH_EXTRA && h->unk58 < M419_HOP_SAFE) {
+            M419Catch(i);
+        }
+    }
+    /* v17z53: the stun used to be checked on this one frame only, and the
+     * computer heroes jumped during his wind-up every time, so it never hit
+     * anyone. Now a shockwave spreads out over M419_RING_FRAMES and stuns
+     * every hero it finds on the ground (M419StompRing). */
+    m419Ring = 1;
+    m419RingHit = 0;
+    m419RingX = b->unk54;
+    m419RingZ = b->unk5C;
+}
+
+/* v17z53: one frame of the stomp shockwave */
+static void M419StompRing(void)
+{
+    StructBss200 *h;
+    float dx, dz, r;
+    s32 i;
+
+    if (m419Ring == 0) {
+        return;
+    }
+    r = M419_STUN_R * m419Ring / M419_RING_FRAMES;
+    for (i = 0; i < 4; i++) {
+        h = &lbl_1_bss_200[i];
+        if ((m419Out & (1 << i)) || h->unk24 || (m419RingHit & (1 << i))) {
+            continue;
+        }
+        if (h->unk58 > M419_RING_SAFE || (h->unk34 >= 4 && h->unk34 <= 7)) {
+            continue; /* in the air, or already down */
+        }
+        dx = h->unk54 - m419RingX;
+        dz = h->unk5C - m419RingZ;
+        if (dx * dx + dz * dz < r * r) {
+            m419RingHit |= 1 << i;
+            m419StunExtra[i] = M419_STUN_EXTRA;
+            h->unk34 = 4;
+            PlayerFXPlay(i, 0x128);
+        }
+    }
+    if (++m419Ring > M419_RING_FRAMES) {
+        m419Ring = 0;
+    }
+}
+
+static void M419BowserProc(void)
+{
+    StructBss200 *b = &m419BowserW;
+    StructBss200 *h;
+    float spd, f, dx, dz, min;
+    s32 turn, fwd, back, stomp, t, step, i, moving;
+
+    t = 0;
+    step = 0;
+    while (lbl_1_bss_5B4 == 0) {
+        HuPrcVSleep();
+    }
+    lbl_1_bss_5B4 = 2;
+    while (lbl_1_bss_5B4 == 2) {
+        HuPrcVSleep();
+    }
+    while (lbl_1_bss_5B4 < 4) {
+        b->unk60 = b->unk54;
+        b->unk64 = b->unk5C;
+        M419BowserInput(&turn, &fwd, &back, &stomp);
+        if (b->unk3C != 0) {
+            if (b->unk48-- == 0) {
+                b->unk3C = 0;
+            }
+            if (m419BowserMdl != -1) {
+                if (b->unk3C != 0 && (b->unk48 & 8)) {
+                    Hu3DModelAmbSet(m419BowserMdl, 1.0f, 0.4f, 0.4f);
+                }
+                else {
+                    Hu3DModelAmbSet(m419BowserMdl, 1.0f, 1.0f, 1.0f);
+                }
+            }
+        }
+        spd = (b->unk3C != 0) ? M419_BOWSER_GOLD : 1.0f;
+        if (m419StompCool != 0) {
+            m419StompCool--;
+        }
+        switch (b->unk34) {
+            case M419_B_SLIP: /* a banana peel */
+                HuAudFXPlay(0x5ED);
+                M419BowserMotion(M419_BMOT_SAD, 0);
+                t = 90;
+                b->unk34 = M419_B_SLIPWAIT;
+                break;
+            case M419_B_SLIPWAIT:
+                if (--t <= 0) {
+                    b->unk34 = 0;
+                    M419BowserMotion(M419_BMOT_IDLE, 0);
+                }
+                break;
+            case M419_B_WIND:
+                if (++t >= M419_STOMP_WIND) {
+                    t = 0;
+                    m419StompMove = fwd ? 1 : (back ? -1 : 0);
+                    m419StompT = 0;
+                    b->unk34 = M419_B_AIR;
+                    HuAudFXPlay(BOWSER_SE_GRUNT);
+                }
+                break;
+            case M419_B_AIR:
+                t++;
+                m419StompT = t;
+                if (turn != 0) {
+                    b->unk9C = fn_1_21D4(b->unk9C - turn * M419_BOWSER_TURN * 0.5f);
+                    b->unk6C = b->unk9C;
+                }
+                if (m419StompMove > 0) {
+                    b->unk54 += M419_BOWSER_FWD * spd * sind(b->unk9C);
+                    b->unk5C += M419_BOWSER_FWD * spd * cosd(b->unk9C);
+                }
+                else if (m419StompMove < 0) {
+                    b->unk54 -= M419_BOWSER_BACK * spd * sind(b->unk9C);
+                    b->unk5C -= M419_BOWSER_BACK * spd * cosd(b->unk9C);
+                }
+                f = (float)t / M419_STOMP_AIR;
+                b->unk58 = 4.0f * M419_STOMP_HEIGHT * f * (1.0f - f);
+                if (t == M419_STOMP_AIR / 2) {
+                    M419BowserMotion(M419_BMOT_SLAM, 0);
+                }
+                if (t >= M419_STOMP_AIR) {
+                    b->unk58 = 0.0f;
+                    t = 0;
+                    b->unk34 = M419_B_RECOVER;
+                    M419StompLand();
+                }
+                break;
+            case M419_B_RECOVER:
+                if (++t >= M419_STOMP_RECOVER) {
+                    t = 0;
+                    b->unk34 = 0;
+                    m419StompCool = M419_STOMP_COOL;
+                    M419BowserMotion(M419_BMOT_IDLE, 0);
+                }
+                break;
+            default: /* driven like a stump robot */
+                if (stomp && m419StompCool == 0) {
+                    t = 0;
+                    m419StompId++;
+                    b->unk34 = M419_B_WIND;
+                    M419BowserMotion(M419_BMOT_JUMP, 0);
+                    break;
+                }
+                if (turn != 0) {
+                    b->unk9C = fn_1_21D4(b->unk9C - turn * M419_BOWSER_TURN);
+                    b->unk6C = b->unk9C;
+                }
+                moving = 0;
+                if (fwd) {
+                    b->unk54 += M419_BOWSER_FWD * spd * sind(b->unk9C);
+                    b->unk5C += M419_BOWSER_FWD * spd * cosd(b->unk9C);
+                    M419BowserMotion((b->unk3C != 0) ? M419_BMOT_RUN : M419_BMOT_WALK, 0);
+                    moving = 1;
+                }
+                else if (back) {
+                    b->unk54 -= M419_BOWSER_BACK * spd * sind(b->unk9C);
+                    b->unk5C -= M419_BOWSER_BACK * spd * cosd(b->unk9C);
+                    M419BowserMotion(M419_BMOT_WALK, 1);
+                    moving = 1;
+                }
+                else if (turn != 0) {
+                    M419BowserMotion(M419_BMOT_WALK, 0);
+                }
+                else {
+                    M419BowserMotion(M419_BMOT_IDLE, 0);
+                }
+                if (moving) {
+                    if (step % 25 == 8) {
+                        HuAudFXPlay(0x5E0); /* the stump robot's footstep */
+                    }
+                    step++;
+                }
+                else {
+                    step = 0;
+                }
+                break;
+        }
+        M419Clamp(b);
+        M419StompRing();
+        /* touching a hero on the ground (or in a low jump) catches them; a
+         * hero high in a jump goes over him. While he is in the air only
+         * his landing counts. */
+        if (b->unk58 < M419_HOP_SAFE) {
+            for (i = 0; i < 4; i++) {
+                h = &lbl_1_bss_200[i];
+                if ((m419Out & (1 << i)) || h->unk24 || h->unk58 >= M419_HOP_SAFE) {
+                    continue;
+                }
+                dx = h->unk54 - b->unk54;
+                dz = h->unk5C - b->unk5C;
+                min = b->unk8C + h->unk8C;
+                if (dx * dx + dz * dz < min * min) {
+                    M419Catch(i);
+                }
+            }
+        }
+        if (m419Shake > 0) {
+            m419Shake--;
+            CenterM->y = m419CamY + ((m419Shake & 1) ? 1.0f : -1.0f) * m419Shake * 2.0f;
+            if (m419Shake == 0) {
+                CenterM->y = m419CamY;
+            }
+        }
+        if (m419BowserMdl != -1) {
+            Hu3DModelPosSet(m419BowserMdl, b->unk54, b->unk58, b->unk5C);
+            Hu3DModelRotSet(m419BowserMdl, 0.0f, b->unk6C, 0.0f);
+        }
+        BowserModeLiveInfo(0, (m419Time + REFRESH_RATE - 1) / REFRESH_RATE);
+        BowserModeLiveInfo(1, m419Out & 15);
+        BowserModeLiveInfo(2, (m419StompCool == 0 && b->unk34 < 4) ? 1 : 0);
+        BowserModeLiveInfo(3, m419Com);
+        HuPrcVSleep();
+    }
+    if (m419Shake > 0) {
+        m419Shake = 0;
+        CenterM->y = m419CamY;
+    }
+    while (b->unk58 > 0.0f) {
+        b->unk58 -= 15.0f;
+        if (b->unk58 < 0.0f) {
+            b->unk58 = 0.0f;
+        }
+        if (m419BowserMdl != -1) {
+            Hu3DModelPosSet(m419BowserMdl, b->unk54, b->unk58, b->unk5C);
+        }
+        HuPrcVSleep();
+    }
+    if (m419BowserMdl != -1) {
+        Hu3DModelAmbSet(m419BowserMdl, 1.0f, 1.0f, 1.0f);
+    }
+    M419BowserMotion(M419_BMOT_IDLE, 0);
+    while (TRUE) {
+        HuPrcVSleep();
+    }
+}
+
+/* bananas in Bowser Mode: the nearest live hero or Bowser within reach */
+static StructBss200 *M419BananaNear(float x, float z)
+{
+    StructBss200 *w;
+    StructBss200 *best = NULL;
+    float dx, dz, d, bestD = 10000.0f;
+    s32 i;
+
+    for (i = 0; i < 5; i++) {
+        if (i < 4) {
+            if (m419Out & (1 << i)) {
+                continue;
+            }
+            w = &lbl_1_bss_200[i];
+        }
+        else {
+            w = &m419BowserW;
+        }
+        dx = x - w->unk54;
+        dz = z - w->unk5C;
+        d = sqrtf(dx * dx + dz * dz);
+        if (d < 50.0f + w->unk8C && d < bestD) {
+            bestD = d;
+            best = w;
+        }
+    }
+    return best;
+}
+
+/* 1 = the banana is used up */
+static s32 M419BananaTake(StructBss190 *ban, StructBss200 *w)
+{
+    if (w == &m419BowserW) {
+        if (ban->unk08 != 0) {
+            w->unk3C = 1;
+            w->unk48 = 300;
+            HuAudFXPlay(0x5E2);
+            return 1;
+        }
+        if (w->unk34 >= M419_B_WIND || w->unk58 > 0.0f) {
+            return 0; /* mid-stomp: he goes over it */
+        }
+        if (w->unk34 < M419_B_SLIP) {
+            w->unk34 = M419_B_SLIP;
+            HuAudFXPlay(0x5E9);
+        }
+        return 1;
+    }
+    if (ban->unk08 != 0) {
+        w->unk3C = 1;
+        w->unk48 = 300;
+        w->unk94 = M419_HERO_GOLD;
+        HuAudFXPlay(0x5E6);
+        return 1;
+    }
+    if (w->unk58 > 0.0f) {
+        return 0; /* jumping over the peel */
+    }
+    if (w->unk24 == 0) {
+        w->unk34 = 4;
+        PlayerFXPlay(w->unk28, 0x128);
+        HuAudFXPlay(0x5E9);
+    }
+    return 1;
+}
+
+/* fn_1_344C for Bowser Mode: the same throw, bounce and landing, with
+ * Bowser as a target and out heroes left alone */
+static void M419BananaProc(void)
+{
+    StructBss190 *ban;
+    StructBss200 *hit;
+    Vec p0, p1, dv;
+    float px, py, pz, y, vy, g, top, ang, fade, rise;
+    s32 steps, ended, n, blink, i;
+    s16 mdl;
+
+    ban = HuPrcCurrentGet()->user_data;
+    HuPrcSleep(25);
+    ended = 0;
+    hit = NULL;
+    ban->unk0A = 0;
+    steps = 0;
+    y = ban->unk18;
+    vy = 15.0f;
+    g = 0.9f;
+    while (y > 50.0f) {
+        vy -= g;
+        y += vy;
+        steps++;
+    }
+    if (steps < 1) {
+        steps = 1;
+    }
+    if (ban->unk08 == 0) {
+        Hu3DMotionSet(ban->unk00, ban->unk04);
+        Hu3DModelAttrSet(ban->unk00, HU3D_MOTATTR_LOOP);
+        Hu3DModelTPLvlSet(ban->unk00, 1.0f);
+    }
+    else {
+        Hu3DModelAttrReset(ban->unk02, 1);
+    }
+    Hu3DModelAttrReset(ban->unk00, 1);
+    ban->unk0C = atan2d(ban->unk24 - ban->unk14, ban->unk28 - ban->unk1C);
+    HuSetVecF(&p0, ban->unk24, 0.0, ban->unk28);
+    HuSetVecF(&p1, ban->unk14, 0.0, ban->unk1C);
+    HuSubVecF(&dv, &p0, &p1);
+    ban->unk10 = VECMagXYZ(&dv) / steps;
+    y = ban->unk18;
+    vy = 15.0f;
+    g = 0.9f;
+    while (y > 50.0f) {
+        px = ban->unk14;
+        py = ban->unk18;
+        pz = ban->unk1C;
+        ban->unk14 += ban->unk10 * sind(ban->unk0C);
+        ban->unk18 = y;
+        ban->unk1C += ban->unk10 * cosd(ban->unk0C);
+        if ((hit = M419BananaNear(ban->unk14, ban->unk1C)) != NULL) {
+            top = (hit == &m419BowserW) ? 400.0f : 150.0f;
+            if (ban->unk18 < top + hit->unk58) {
+                if (ban->unk18 > top + hit->unk58 - 50.0f) {
+                    vy = 15.0f; /* off the top of a head */
+                    g = 0.9f;
+                }
+                else {
+                    ang = atan2d(ban->unk14 - hit->unk54, ban->unk1C - hit->unk5C);
+                    ban->unk0C = fn_1_21D4(180.0f + ban->unk0C);
+                    ban->unk0C = ang - (ban->unk0C - ang);
+                }
+                ban->unk14 = px;
+                ban->unk18 = py;
+                ban->unk1C = pz;
+            }
+        }
+        fn_1_2DFC(ban);
+        Hu3DModelPosSet(ban->unk00, ban->unk14, ban->unk18, ban->unk1C);
+        if (ban->unk08 != 0) {
+            ban->unk20 += 10.0f;
+            Hu3DModelPosSet(ban->unk02, ban->unk14, ban->unk18, ban->unk1C);
+            Hu3DModelRotSet(ban->unk02, 0.0f, 0.0f, ban->unk20);
+        }
+        Hu3DModelRotSet(ban->unk00, 0.0f, 0.0f, ban->unk20);
+        if (lbl_1_bss_5B4 >= 4) {
+            ended = 1;
+            break;
+        }
+        HuPrcVSleep();
+        vy -= g;
+        y += vy;
+    }
+    hit = NULL;
+    if (!ended) {
+        Hu3DModelPosSet(ban->unk00, ban->unk14, 50.0f, ban->unk1C);
+        if (ban->unk08 != 0) {
+            Hu3DModelPosSet(ban->unk02, ban->unk14, 50.0f, ban->unk1C);
+        }
+        if (ban->unk08 == 0) {
+            Hu3DModelAttrSet(ban->unk00, 1);
+            Hu3DModelAttrReset(ban->unk02, 1);
+            Hu3DModelPosSet(ban->unk02, ban->unk14, 0.0f, ban->unk1C);
+            Hu3DModelRotSet(ban->unk02, 0.0f, 0.0f, 0.0f);
+            Hu3DMotionSet(ban->unk02, ban->unk06);
+            Hu3DModelAttrReset(ban->unk02, HU3D_MOTATTR_LOOP);
+            Hu3DModelTPLvlSet(ban->unk02, 1.0f);
+        }
+        for (n = REFRESH_RATE * 5, blink = 0; n != 0; n--) {
+            if (ban->unk08 != 0 && 0.0f != ban->unk20) {
+                ban->unk20 += 10.0f;
+                if (ban->unk20 > 360.0f) {
+                    ban->unk20 = 0.0f;
+                }
+                Hu3DModelRotSet(ban->unk00, 0.0f, 0.0f, ban->unk20);
+                Hu3DModelRotSet(ban->unk02, 0.0f, 0.0f, ban->unk20);
+            }
+            hit = M419BananaNear(ban->unk14, ban->unk1C);
+            if (hit != NULL && M419BananaTake(ban, hit)) {
+                ban->unk0A = 1;
+                break;
+            }
+            hit = NULL;
+            if (n < REFRESH_RATE) {
+                mdl = (ban->unk08 == 0) ? ban->unk02 : ban->unk00;
+                if (blink & 1) {
+                    Hu3DModelAttrReset(mdl, 1);
+                }
+                else {
+                    Hu3DModelAttrSet(mdl, 1);
+                }
+                blink++;
+            }
+            HuPrcVSleep();
+            if (lbl_1_bss_5B4 >= 4) {
+                ended = 1;
+                break;
+            }
+        }
+    }
+    if (ended) {
+        for (i = 0, fade = 1.0f; i < 30; i++) {
+            fade -= 0.033333335f;
+            Hu3DModelScaleSet(ban->unk00, fade, fade, fade);
+            HuPrcVSleep();
+        }
+        Hu3DModelAttrSet(ban->unk00, 1);
+        Hu3DModelAttrSet(ban->unk02, 1);
+    }
+    else {
+        if (ban->unk08 == 0) {
+            /* the peel flies off whoever slipped (or anywhere if nobody did) */
+            ang = (hit != NULL) ? atan2d(ban->unk14 - hit->unk54, ban->unk1C - hit->unk5C) : frandmod(360);
+            fade = 1.0f;
+            ban->unk20 = 0.0f;
+            for (i = 0, rise = 0.0f; i < 10; i++, rise += 9.0f, fade -= 0.1f) {
+                ban->unk14 += 2.0 * sind(ang);
+                ban->unk18 += 10.0f;
+                ban->unk1C += 2.0 * cosd(ang);
+                Hu3DModelPosSet(ban->unk02, ban->unk14, ban->unk18, ban->unk1C);
+                ban->unk20 += 10.0f;
+                Hu3DModelRotSet(ban->unk02, 0.0f, 0.0f, ban->unk20);
+                Hu3DModelTPLvlSet(ban->unk02, fade);
+                HuPrcVSleep();
+            }
+        }
+        Hu3DModelAttrSet(ban->unk00, 1);
+        if (ban->unk08 != 0) {
+            Hu3DModelAttrSet(ban->unk02, 1);
+        }
+        ban->unk20 = 0.0f;
+        HuPrcCurrentGet()->user_data = NULL;
+        HuPrcKill(HuPrcCurrentGet());
+    }
+    while (TRUE) {
+        HuPrcVSleep();
+    }
+}
+
+/* Bowser stomps in from the far side during the intro (fn_1_F73C's job) */
+static void M419BowserWalkIn(void)
+{
+    StructBss200 *b = &m419BowserW;
+    s32 i;
+
+    M419BowserMotion(M419_BMOT_WALK, 0);
+    for (i = 0; i < 60; i++) {
+        b->unk5C += (M419_BOWSER_ENTER_Z - M419_BOWSER_START_Z) / 60.0f;
+        if (m419BowserMdl != -1) {
+            Hu3DModelPosSet(m419BowserMdl, b->unk54, b->unk58, b->unk5C);
+        }
+        HuPrcVSleep();
+    }
+    b->unk5C = M419_BOWSER_ENTER_Z;
+    M419BowserMotion(M419_BMOT_IDLE, 0);
+    HuAudFXPlay(BOWSER_SE_ROAR);
+    HuPrcKill(HuPrcCurrentGet());
+    while (TRUE) {
+        HuPrcVSleep();
+    }
+}
+
+static void M419HeroesMotion(s32 slot, float shift, u32 attr)
+{
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        CharMotionShiftSet(lbl_1_data_0[GWPlayerCfg[i].character], lbl_1_bss_200[i].unk06[slot], 0.0f, shift, attr);
+    }
+}
+
+/* fn_1_F9BC for Bowser Mode: the same thumps and camera, all 4 heroes react */
+static void M419Intro(void)
+{
+    float rx, cy, cz, zoom, a, d1, d2;
+    s32 i, j, k;
+
+    HuAudFXPlay(0x5E5);
+    M419HeroesMotion(4, 10.0f, HU3D_MOTATTR_LOOP);
+    d1 = ((CenterM->z - 687.0f) / 180) * 40.0f / 60.0f;
+    d2 = ((CenterM->z - 687.0f) / 180) * 20.0f / 60.0f;
+    cy = CenterM->y;
+    for (i = 0; i < 3; i++) {
+        for (j = 30, a = 0.0f; j != 0; j--, a += 3.0f) {
+            CenterM->y = cy + 50.0 * sind(a);
+            CenterM->z -= 2.0f * d1;
+            HuPrcVSleep();
+        }
+        for (j = 20, a = 90.0f; j != 0; j--, a += 4.5f) {
+            CenterM->y = cy + 50.0 * sind(a);
+            CenterM->z -= 2.0f * d2 * 1.5f;
+            HuPrcVSleep();
+        }
+        HuAudFXPlay(0x5DF);
+        for (k = 0; k < 4; k++) {
+            omVibrate(k, 12, 12, 0);
+        }
+        HuPrcSleep(5);
+        for (j = 10, a = 180.0f; j != 0; j--, a += 18.0f) {
+            CenterM->y = cy + 10.0 * sind(a);
+            HuPrcVSleep();
+        }
+        HuPrcSleep(10);
+    }
+    HuPrcChildCreate(M419BowserWalkIn, 0x2000, 0x1000, 0, HuPrcCurrentGet());
+    rx = CRotM->x;
+    cy = CenterM->y;
+    cz = CenterM->z;
+    zoom = CZoomM[0];
+    for (i = 0; i < 60; i++) {
+        CRotM->x += (-45.0f - rx) / 60.0f;
+        CenterM->y += (100.0f - cy) / 60.0f;
+        CenterM->z += (70.0f - cz) / 60.0f;
+        CZoomM[0] += (2130.0f - zoom) / 60.0f;
+        HuPrcVSleep();
+    }
+    HuAudFXPlay(0x5DF);
+    for (k = 0; k < 4; k++) {
+        omVibrate(k, 12, 12, 0);
+    }
+    Hu3DModelAttrSet(lbl_1_bss_5B8, 1);
+    for (k = 0; k < 4; k++) {
+        PlayerFXPlay(k, 0x128);
+    }
+    M419HeroesMotion(5, 10.0f, HU3D_MOTATTR_NONE);
+    HuPrcSleep(60);
+    M419HeroesMotion(0, 10.0f, HU3D_MOTATTR_LOOP);
+    HuPrcSleep(60);
+    rx = CRotM->x;
+    cy = CenterM->y;
+    cz = CenterM->z;
+    zoom = CZoomM[0];
+    for (i = 0; i < 60; i++) {
+        CRotM->x += (-35.0f - rx) / 60.0f;
+        CenterM->y += -cy / 60.0f;
+        CenterM->z += (-250.0f - cz) / 60.0f;
+        CZoomM[0] += (4820.0f - zoom) / 60.0f;
+        HuPrcVSleep();
+    }
+    HuPrcSleep(30);
+    M419HeroesMotion(4, 10.0f, HU3D_MOTATTR_LOOP);
+    HuPrcSleep(15);
+    for (k = 0; k < 4; k++) {
+        CharMotionSpeedSet(lbl_1_data_0[GWPlayerCfg[k].character], 2.0f);
+    }
+}
+
+/* fn_1_10500 for Bowser Mode */
+static void M419BowserMain(void)
+{
+    StructBss200 *w;
+    s16 seq;
+    s16 timer;
+    s32 music, t, i, n;
+    s32 chars[4];
+
+    lbl_1_bss_5B4 = 0;
+    lbl_1_bss_5A8 = -1;
+    M419Intro();
+    HuPrcSleep(30);
+    lbl_1_bss_5B4 = 1;
+    while (lbl_1_bss_5B4 == 1) {
+        HuPrcVSleep();
+    }
+    music = HuAudSeqPlay(0x49);
+    seq = MGSeqStartCreate();
+    while (MGSeqStatGet(seq) != 0) {
+        HuPrcVSleep();
+    }
+    t = M419_SECONDS * REFRESH_RATE + REFRESH_RATE - 1;
+    timer = MGSeqTimerCreate(t / REFRESH_RATE);
+    m419CamY = CenterM->y;
+    m419Time = t;
+    lbl_1_bss_5B4 = 3;
+    while (TRUE) {
+        if ((m419Out & 15) == 15) {
+            break;
+        }
+        if (t < REFRESH_RATE - 1) {
+            break;
+        }
+        MGSeqParamSet(timer, 1, t-- / REFRESH_RATE);
+        m419Time = t;
+        lbl_1_bss_5B0++;
+        HuPrcVSleep();
+    }
+    for (i = 0; i < 4; i++) {
+        lbl_1_bss_200[i].unk24 = 1;
+    }
+    lbl_1_bss_5B4 = 4;
+    HuAudSeqFadeOut(music, 100);
+    MGSeqParamSet(timer, 2, -1);
+    seq = MGSeqFinishCreate();
+    while (MGSeqStatGet(seq) != 0) {
+        HuPrcVSleep();
+    }
+    HuPrcSleep(60);
+    if ((m419Out & 15) == 15) {
+        for (i = 0; i < 4; i++) {
+            GWPlayerCoinWinSet(i, 0);
+        }
+        M419BowserMotion(M419_BMOT_WIN, 0);
+        HuAudFXPlay(BOWSER_SE_LAUGH);
+        HuAudSStreamPlay(4);
+        seq = MGSeqCreate(5, 3, 8, -1, -1, -1); /* Bowser wins */
+    }
+    else {
+        M419BowserMotion(M419_BMOT_SAD, 0);
+        HuAudFXPlay(BOWSER_SE_UPSET); /* v17z57 */
+        for (i = 0, n = 0; i < 4; i++) {
+            chars[i] = -1;
+        }
+        for (i = 0; i < 4; i++) {
+            w = &lbl_1_bss_200[i];
+            if (m419Out & (1 << i)) {
+                GWPlayerCoinWinSet(i, 0);
+                continue;
+            }
+            GWPlayerCoinWinSet(i, 10);
+            chars[n++] = GWPlayerCfg[i].character;
+            Hu3DMotionShiftSet(w->unk00, w->unk16, 0.0f, 5.0f, HU3D_MOTATTR_NONE);
+        }
+        HuAudSStreamPlay(1);
+        seq = MGSeqWinCreate(chars[0], chars[1], chars[2], chars[3]);
+    }
+    HuPrcSleep(210);
+    WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 60);
+    HuPrcSleep(60);
+    BowserModePadLive(0);
     HuAudFadeOut(1);
     MGSeqKillAll();
     omOvlReturnEx(1, 1);

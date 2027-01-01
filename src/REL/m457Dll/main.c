@@ -19,6 +19,7 @@
 
 #include "ext_math.h"
 #include "version.h"
+#include "game/bowser_mode.h"
 
 extern s32 rand8(void);
 
@@ -1518,7 +1519,35 @@ static void M457GameSetup(omObjData *object)
     object->func = M457GameExec;
 }
 
-static void M457PlayerSetup(omObjData *object)
+/* v17i Bowser Mode: on Bowser's Gnarly Party the Mega hero wrestles
+ * Bowser, and the game played him. Now Bowser's player does, on his own
+ * controller (BowserModeLendPort), when he has one. */
+static s32 M457BowserPort(void)
+{
+    s32 i, heroPort = -1;
+    s32 hero = 0, port;
+
+    if (!BowserModeIsActive()) {
+        return PAD_IDX_COM;
+    }
+    for (i = 0; i < 4; i++) {
+        if (GWPlayerCfg[i].group == 0) {
+            if (!GWPlayerCfg[i].iscom) {
+                heroPort = GWPlayerCfg[i].pad_idx;
+            }
+            hero = i;
+            break;
+        }
+    }
+    port = BowserModeLendPort(heroPort);
+    if (port >= 0 && port < 4) {
+        BowserModeEventSet(BOWSER_EVT_MEGA_WRESTLE, hero); /* the app tells him to grab his controller */
+    }
+    i = port;
+    return (i >= 0 && i < 4) ? i : PAD_IDX_COM;
+}
+
+static void M457PlayerSetup(OMOBJ *object)
 {
     s32 opponentPlayerGroup;
     PlayerData *playerData;
@@ -1545,9 +1574,9 @@ static void M457PlayerSetup(omObjData *object)
     }
     if (playerData->group == 1 && againstBrowserF) {
         playerData->character = -1;
-        playerData->padIdx = PAD_IDX_COM;
+        playerData->padIdx = M457BowserPort();
         playerData->player = -1;
-        playerData->diff = 1;
+        playerData->diff = (playerData->padIdx != PAD_IDX_COM) ? 0 : 1;
     }
     else {
         playerData->character = GWPlayerCfg[playerData->player].character;
@@ -1685,6 +1714,7 @@ static void M457Exit(omObjData *object)
         }
         MGSeqKillAll();
         HuAudAllStop();
+        BowserModePortReturn(); /* v17i: the lent port goes back */
         omOvlReturnEx(1, 1);
     }
 }

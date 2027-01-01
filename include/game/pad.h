@@ -20,10 +20,12 @@ SHARED_SYM extern u8 HuPadTrigL[4];
 SHARED_SYM extern u8 HuPadTrigR[4];
 SHARED_SYM extern u8 HuPadDStk[4];
 SHARED_SYM extern u8 HuPadDStkRep[4];
-extern s8 HuPadErr[4];
-extern u16 _PadBtn[4];
-extern u16 _PadBtnDown[4];
-extern s32 VCounter;
+SHARED_SYM extern u16 Mp7PadBtn[4];
+SHARED_SYM extern u16 Mp7PadBtnDown[4];
+SHARED_SYM extern s8 HuPadErr[4];
+SHARED_SYM extern u16 _PadBtn[4];
+SHARED_SYM extern u16 _PadBtnDown[4];
+SHARED_SYM extern s32 VCounter;
 
 void HuPadInit(void);
 void HuPadRead(void);

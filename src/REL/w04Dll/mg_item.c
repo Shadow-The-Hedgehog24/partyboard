@@ -1,3 +1,4 @@
+#include "game/board/orb.h"
 #include "REL/w04Dll.h"
 #include "game/audio.h"
 #include "game/data.h"
@@ -435,7 +436,8 @@ static void fn_1_A7E8(void) {
         HuPrcVSleep();
     }
     BoardWinCreate(2, MAKE_MESSID(32, 15), 3);
-    BoardWinInsertMesSet(MAKE_MESSID(8, lbl_1_bss_2A6[temp_r29]), 0);
+    lbl_1_bss_2A6[temp_r29] = OrbItemConvert(lbl_1_bss_2A6[temp_r29]); /* MP7 items: name the orb handed over */
+    BoardWinInsertMesSet(OrbItemMesGet(lbl_1_bss_2A6[temp_r29]), 0);
     BoardWinWait();
     BoardWinKill();
     HuAudFXPlay(0x30D);

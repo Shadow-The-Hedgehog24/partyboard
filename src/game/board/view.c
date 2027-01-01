@@ -1,4 +1,5 @@
 #include "game/board/view.h"
+#include "game/board/mpsboard.h" /* Mario Party Superstars boards */
 #include "game/audio.h"
 #include "game/disp.h"
 #include "game/gamework.h"
@@ -14,6 +15,8 @@
 #include "game/board/player.h"
 #include "game/board/space.h"
 #include "game/board/ui.h"
+#include "game/board/mp6hook.h"
+#include "game/board/mp3board.h"
 
 #include "ext_math.h"
 
@@ -26,18 +29,30 @@ typedef struct {
     s16 unk04;
 } OverheadWork;
 
-static void ExecMapView(void);
-static void ExecStarView(void);
-static void ExecOverheadView(void);
-static void DestroyView(void);
-static void SetTargetView(void);
-static void DestroyFocus(void);
-static void CreateButtonWin(void);
-static void DestroyButtonWin(void);
-static void InitOverheadView(void);
-static void DestroyOverheadView(void);
-static void UpdateOverheadView(omObjData *arg0);
-static void WaitOverheadView(void);
+static void
+ExecMapView(void);
+static void
+ExecStarView(void);
+static void
+ExecOverheadView(void);
+static void
+DestroyView(void);
+static void
+SetTargetView(void);
+static void
+DestroyFocus(void);
+static void
+CreateButtonWin(void);
+static void
+DestroyButtonWin(void);
+static void
+InitOverheadView(void);
+static void
+DestroyOverheadView(void);
+static void
+UpdateOverheadView(omObjData* arg0);
+static void
+WaitOverheadView(void);
 
 static Vec focusPos;
 static Vec focusPosTarget;
@@ -47,15 +62,14 @@ static s8 viewPlayer;
 static s8 viewMoveF;
 static s8 focusDestroyF;
 static u16 focusTimer;
-static omObjData *overheadObj;
+static omObjData* overheadObj;
 static s8 pauseDisableF;
-static Process *viewProc;
+static Process* viewProc;
 
 static s16 buttonWin = -1;
 static s16 focusMdl = -1;
 
-static float overhead2DPos[][2] = { { 48.0f, 72.0f }, { HU_DISP_WIDTH - 48, 72.0f }, { 48.0f, HU_DISP_HEIGHT - 72 },
-    { HU_DISP_WIDTH - 48, HU_DISP_HEIGHT - 72 }, { HU_DISP_CENTERX, 72.0f } };
+static float overhead2DPos[][2] = { { 48.0f, 72.0f }, { HU_DISP_WIDTH - 48, 72.0f }, { 48.0f, HU_DISP_HEIGHT - 72 }, { HU_DISP_WIDTH - 48, HU_DISP_HEIGHT - 72 }, { HU_DISP_CENTERX, 72.0f } };
 
 static float mapViewMinZ[] = { -2000.0f, -1500.0f, -2200.0f, -1800.0f, -2100.0f, -3000.0f, -3000.0f, -1800.0f, -1800.0f };
 
@@ -69,7 +83,8 @@ static float overheadCamZoom[] = { 14370.0f, 14500.0f, 15000.0f, 15000.0f, 13000
 
 static float overheadCamPosZ[] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -160.0f, 0.0f };
 
-void BoardViewOverheadExec(s32 arg0)
+void
+BoardViewOverheadExec(s32 arg0)
 {
     if (BoardPauseDisableGet() == 0) {
         BoardPauseDisableSet(1);
@@ -101,14 +116,16 @@ void BoardViewOverheadExec(s32 arg0)
     _ClearFlag(0x1001C);
 }
 
-void BoardViewFocusGetPos(Vec *arg0)
+void
+BoardViewFocusGetPos(Vec* arg0)
 {
     if (arg0) {
         BoardModelPosGet(focusMdl, arg0);
     }
 }
 
-static inline void BoardViewInlineFunc00(Vec *arg0, Vec *arg1, u16 arg2)
+static inline void
+BoardViewInlineFunc00(Vec* arg0, Vec* arg1, u16 arg2)
 {
     if (arg2 == 0) {
         arg2 = 1;
@@ -125,7 +142,8 @@ static inline void BoardViewInlineFunc00(Vec *arg0, Vec *arg1, u16 arg2)
     }
 }
 
-void BoardViewFocusSet(Vec *arg0, u16 arg1)
+void
+BoardViewFocusSet(Vec* arg0, u16 arg1)
 {
     if (BoardPauseDisableGet() == 0) {
         BoardPauseDisableSet(1);
@@ -139,8 +157,28 @@ void BoardViewFocusSet(Vec *arg0, u16 arg1)
     HuPrcSleep(2);
 }
 
-void BoardViewMoveStart(Vec *arg0, Vec *arg1, u16 arg2)
+void
+BoardViewMoveStart(Vec* arg0, Vec* arg1, u16 arg2)
 {
+    u16 var_r31;
+    Vec starTarget;
+
+    /* v17z118 (Kyle: on Grand Canal the new-star camera "doesn't quite go far
+     * enough to show the star location when stars are at the top of the map").
+     * The only caller, BoardStarShowNext, aims at the star but keeps the hero's
+     * height, fine on Mario Party 4's flat boards. Grand Canal's top stars sit
+     * about 800 units above the start, so the view ended under the hill. On
+     * Grand Canal and the Inferno it now ends at the star's own height (Pagoda
+     * Peak has its own climb in star.c since v17z117). */
+    if (arg1 && (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL || GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO || GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL || GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON /* v17z127 */
+                 || GWBoardCustomIsMP6() || GWBoardCustomIsMP5() || GWBoardCustomIsSMP() || GWBoardCustomIsMPS() || GWBoardCustomIsSMJ()) &&
+        BoardSpaceStarGetCurr() > 0) {
+        BoardSpacePosGet(0, BoardSpaceStarGetCurr(), &starTarget);
+        starTarget.x = arg1->x;
+        starTarget.z = arg1->z;
+        arg1 = &starTarget;
+    }
+
     if (BoardPauseDisableGet() == 0) {
         BoardPauseDisableSet(1);
         pauseDisableF = 1;
@@ -155,17 +193,20 @@ void BoardViewMoveStart(Vec *arg0, Vec *arg1, u16 arg2)
     HuPrcSleep(2);
 }
 
-BOOL BoardViewMoveCheck(void)
+BOOL
+BoardViewMoveCheck(void)
 {
     return (viewMoveF != 0) ? TRUE : FALSE;
 }
 
-void BoardViewMoveEnd(void)
+void
+BoardViewMoveEnd(void)
 {
     viewMoveF = 0;
 }
 
-void BoardViewWait(void)
+void
+BoardViewWait(void)
 {
     viewMoveF = 0;
     while (viewProc != NULL) {
@@ -173,7 +214,8 @@ void BoardViewWait(void)
     }
 }
 
-void BoardViewMapExec(s32 arg0)
+void
+BoardViewMapExec(s32 arg0)
 {
     if (BoardPauseDisableGet() == 0) {
         BoardPauseDisableSet(1);
@@ -194,7 +236,12 @@ void BoardViewMapExec(s32 arg0)
     }
 }
 
-static void ExecMapView(void)
+/* v17z316: MP6 board hook (include/game/board/mp6hook.h) */
+void (*boardMapHook)(s32 on) = NULL;
+static s32 mapHookOn;
+
+static void
+ExecMapView(void)
 {
     Vec spC;
     float var_f29;
@@ -209,10 +256,79 @@ static void ExecMapView(void)
 
     SetTargetView();
     CreateButtonWin();
+    if (boardMapHook != NULL) {
+        mapHookOn = 1;
+        boardMapHook(1);
+    }
     temp_f25 = mapViewMaxZ[GWBoardGet()];
     temp_f24 = mapViewMinZ[GWBoardGet()];
     temp_f27 = mapViewMaxX[GWBoardGet()];
     temp_f26 = mapViewMinX[GWBoardGet()];
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL) {
+        /* Grand Canal is wider and more than twice as deep as a Mario Party 4 board */
+        temp_f25 = 3400.0f;
+        temp_f24 = -6200.0f;
+        temp_f27 = 3800.0f;
+        temp_f26 = -3800.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+        /* Bowser's Enchanted Inferno: four islands round a centre, the cannons at the edges */
+        temp_f25 = 4900.0f;
+        temp_f24 = -5100.0f;
+        temp_f27 = 5200.0f;
+        temp_f26 = -5200.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON) {
+        /* v17z127 Neon Heights: the start plaza in the south to the rocket pad in the north */
+        temp_f25 = 1200.0f;
+        temp_f24 = -6000.0f;
+        temp_f27 = 4800.0f;
+        temp_f26 = -4800.0f;
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL) {
+        /* Windmillville: the village is wide, the river in the west, the start in the south */
+        temp_f25 = 6200.0f;
+        temp_f24 = -3300.0f;
+        temp_f27 = 7000.0f;
+        temp_f26 = -7300.0f;
+    }
+    if (GWBoardCustomIsMP6() || GWBoardCustomIsMP5() || GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID) {
+        /* Mario Party 5/6 boards and Pyramid Park: wide bounds so map scroll covers whole board */
+        temp_f25 = 6000.0f;
+        temp_f24 = -6000.0f;
+        temp_f27 = 6000.0f;
+        temp_f26 = -6000.0f;
+    }
+    if (GWBoardCustomIsSMP()) { /* Super Mario Party boards: from the outermost space to the outermost space */
+        s32 smpNo;
+        Vec smpPos;
+        temp_f25 = temp_f27 = -100000.0f;
+        temp_f24 = temp_f26 = 100000.0f;
+        for (smpNo = 1; smpNo <= BoardSpaceCountGet(0); smpNo++) {
+            BoardSpacePosGet(0, smpNo, &smpPos);
+            if (smpPos.x < temp_f26)
+                temp_f26 = smpPos.x;
+            if (smpPos.x > temp_f27)
+                temp_f27 = smpPos.x;
+            if (smpPos.z < temp_f24)
+                temp_f24 = smpPos.z;
+            if (smpPos.z > temp_f25)
+                temp_f25 = smpPos.z;
+        }
+    }
+    if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA) {
+        /* Pagoda Peak: the mountain from the courtyard in the south to the summit in the north */
+        temp_f25 = 5000.0f;
+        temp_f24 = -5400.0f;
+        temp_f27 = 3400.0f;
+        temp_f26 = -3700.0f;
+    }
+    if (MpsCameraGet() != NULL) { /* Superstars boards */
+        temp_f25 = MpsCameraGet()->mapMaxZ;
+        temp_f24 = MpsCameraGet()->mapMinZ;
+        temp_f27 = MpsCameraGet()->mapMaxX;
+        temp_f26 = MpsCameraGet()->mapMinX;
+    }
     while (1) {
         var_r28 = HuPadBtnDown[GWPlayer[viewPlayer].port];
         if (var_r28 == 0x200) {
@@ -256,15 +372,28 @@ static void ExecMapView(void)
     HuPrcEnd();
 }
 
-static void ExecStarView(void)
+static void
+ExecStarView(void)
 {
     Vec sp8;
     float temp_f30;
+
+    Vec arcPos;
+    float arcLift;
+    float arcTotal;
+    float arcT;
 
     SetTargetView();
     do {
         OSu16tof32(&focusTimer, &temp_f30);
         VECSubtract(&focusPosTarget, &focusPos, &sp8);
+        /* v17z117 Pagoda Peak: a big climb (the Star at the summit) arcs up over the
+           mountain instead of cutting straight through it */
+        arcLift = 0.0f;
+        if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA && (sp8.y > 1000.0f || sp8.y < -1000.0f)) {
+            arcLift = 1500.0f;
+        }
+        arcTotal = temp_f30;
         sp8.x /= temp_f30;
         sp8.y /= temp_f30;
         sp8.z /= temp_f30;
@@ -275,7 +404,15 @@ static void ExecStarView(void)
         focusDestroyF = 0;
         while (focusTimer != 0) {
             VECAdd(&sp8, &focusPos, &focusPos);
-            BoardModelPosSetV(focusMdl, &focusPos);
+            if (arcLift > 0.0f) {
+                arcT = (arcTotal - (float)focusTimer + 1.0f) / arcTotal;
+                arcPos = focusPos;
+                arcPos.y += arcLift * sin(M_PI * arcT);
+                BoardModelPosSetV(focusMdl, &arcPos);
+            }
+            else {
+                BoardModelPosSetV(focusMdl, &focusPos);
+            }
             HuPrcVSleep();
             focusTimer--;
         }
@@ -290,17 +427,23 @@ static void ExecStarView(void)
     HuPrcEnd();
 }
 
-static void ExecOverheadView(void)
+static void
+ExecOverheadView(void)
 {
     u32 var_r31;
 
-    if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6) && boardLightResetHook) {
+    if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6 || GWBoardCustomIsMP6() /* v17z309 MP6 boards (mbLightFuncSet) */) && boardLightResetHook) {
         boardLightResetHook();
     }
     InitOverheadView();
     CreateButtonWin();
     HuPrcVSleep();
     SetTargetView();
+    if (boardMapHook != NULL) {
+        mapHookOn = 1;
+        boardMapHook(2); /* v17z427: MP6's map is this view (DestroyView calls it with 0) */
+    }
+    Mp3MapViewSet(TRUE); /* Kyle 12-20: MP3 boards show MP3's own board map (nothing elsewhere) */
     WipeColorSet(0xFF, 0xFF, 0xFF);
     WipeCreate(WIPE_MODE_IN, WIPE_TYPE_CROSS, 10);
     while (WipeStatGet() != 0) {
@@ -314,15 +457,17 @@ static void ExecOverheadView(void)
         }
         HuPrcVSleep();
     }
-    if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6) && boardLightSetHook) {
+    if ((GWBoardGet() == BOARD_ID_MAIN3 || GWBoardGet() == BOARD_ID_MAIN6 || GWBoardCustomIsMP6() /* v17z309 MP6 boards (mbLightFuncSet) */) && boardLightSetHook) {
         boardLightSetHook();
     }
+    Mp3MapViewSet(FALSE);
     DestroyButtonWin();
     DestroyFocus();
     HuPrcEnd();
 }
 
-static void DestroyView(void)
+static void
+DestroyView(void)
 {
     if (focusMdl != -1) {
         BoardModelKill(focusMdl);
@@ -330,6 +475,13 @@ static void DestroyView(void)
     }
     DestroyOverheadView();
     DestroyButtonWin();
+    Mp3MapViewSet(FALSE);
+    if (mapHookOn) {
+        mapHookOn = 0;
+        if (boardMapHook != NULL) {
+            boardMapHook(0);
+        }
+    }
     viewMoveF = 0;
     focusTimer = 0;
     viewPlayer = -1;
@@ -340,7 +492,8 @@ static void DestroyView(void)
     viewProc = NULL;
 }
 
-static void SetTargetView(void)
+static void
+SetTargetView(void)
 {
     Vec sp14;
     Vec sp8;
@@ -367,13 +520,63 @@ static void SetTargetView(void)
         sp8.z = 0.0f;
         sp14.z = overheadCamPosZ[GWBoardGet()];
         BoardCameraMoveSet(0);
-        BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, overheadCamZoom[GWBoardGet()], -1.0f, 1);
+        if (GWBoardCustomGet() == GW_BOARD_CUSTOM_GCANAL) {
+            /* Grand Canal: look at the middle of the board from far enough to see all of it */
+            sp14.z = -1400.0f;
+            BoardCameraNearFarSet(10.0f, 45000.0f);
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, 27000.0f, -1.0f, 1);
+        }
+        else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_INFERNO) {
+            /* Bowser's Enchanted Inferno: the centre island is the middle of the board */
+            sp14.z = 0.0f;
+            BoardCameraNearFarSet(10.0f, 45000.0f);
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, 28000.0f, -1.0f, 1);
+        }
+        else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_NEON) {
+            /* v17z127 Neon Heights: the middle of the town */
+            sp14.z = -2400.0f;
+            BoardCameraNearFarSet(10.0f, 45000.0f);
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, 26000.0f, -1.0f, 1);
+        }
+        else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_WINDMILL) {
+            /* Windmillville: the big windmill is the middle of the village */
+            sp14.z = 1400.0f;
+            BoardCameraNearFarSet(10.0f, 45000.0f);
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, 30000.0f, -1.0f, 1);
+        }
+        else if (GWBoardCustomGet() == GW_BOARD_CUSTOM_PAGODA) {
+            /* Pagoda Peak: the middle of the mountain */
+            sp14.z = -200.0f;
+            BoardCameraNearFarSet(10.0f, 45000.0f);
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, 28000.0f, -1.0f, 1);
+        }
+        else if (GWBoardCustomIsSMP()) {
+            /* Super Mario Party boards: 40 x 40 m, smaller than the others; the scenery ends behind them */
+            sp14.z = 0.0f;
+            BoardCameraNearFarSet(10.0f, 45000.0f);
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, 11000.0f, -1.0f, 1);
+        }
+        else if (GWBoardCustomIsMP6() || GWBoardCustomIsMP5() || GWBoardCustomGet() == GW_BOARD_CUSTOM_PYRAMID) {
+            /* Mario Party 5/6 boards and Pyramid Park: zoom out to cover whole board */
+            sp14.z = 0.0f;
+            BoardCameraNearFarSet(10.0f, 45000.0f);
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, 27000.0f, -1.0f, 1);
+        }
+        else if (MpsCameraGet() != NULL) { /* Superstars' own map view */
+            sp8.x = MpsCameraGet()->allRot;
+            sp14.z = MpsCameraGet()->allZ;
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, MpsCameraGet()->allZoom, -1.0f, 1);
+        }
+        else {
+            BoardCameraMotionStartEx(focusMdl, &sp8, &sp14, overheadCamZoom[GWBoardGet()], -1.0f, 1);
+        }
         BoardCameraMotionWait();
         BoardCameraMoveSet(1);
     }
 }
 
-static void DestroyFocus(void)
+static void
+DestroyFocus(void)
 {
     if (focusMdl != -1) {
         BoardModelKill(focusMdl);
@@ -384,7 +587,8 @@ static void DestroyFocus(void)
     BoardCameraMoveSet(1);
 }
 
-static void CreateButtonWin(void)
+static void
+CreateButtonWin(void)
 {
     float sp8[2];
     float posX;
@@ -418,7 +622,8 @@ static void CreateButtonWin(void)
     HuWinMesSet(buttonWin, var_r31);
 }
 
-static void DestroyButtonWin(void)
+static void
+DestroyButtonWin(void)
 {
     if (buttonWin != -1) {
         HuWinKill(buttonWin);
@@ -426,18 +631,17 @@ static void DestroyButtonWin(void)
     }
 }
 
-static void InitOverheadView(void)
+static void
+InitOverheadView(void)
 {
     Vec sp10;
     GXColor spA;
     s16 sp8;
-    omObjData *temp_r26;
-    OverheadWork *temp_r31;
-    float *temp_r30;
+    omObjData* temp_r26;
+    OverheadWork* temp_r31;
+    float* temp_r30;
     s32 i;
-    s32 sp1C[8] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x2E), DATA_MAKE_NUM(DATADIR_BOARD, 0x2F), DATA_MAKE_NUM(DATADIR_BOARD, 0x30),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x31), DATA_MAKE_NUM(DATADIR_BOARD, 0x32), DATA_MAKE_NUM(DATADIR_BOARD, 0x33),
-        DATA_MAKE_NUM(DATADIR_BOARD, 0x34), DATA_MAKE_NUM(DATADIR_BOARD, 0x35) };
+    s32 sp1C[8] = { DATA_MAKE_NUM(DATADIR_BOARD, 0x2E), DATA_MAKE_NUM(DATADIR_BOARD, 0x2F), DATA_MAKE_NUM(DATADIR_BOARD, 0x30), DATA_MAKE_NUM(DATADIR_BOARD, 0x31), DATA_MAKE_NUM(DATADIR_BOARD, 0x32), DATA_MAKE_NUM(DATADIR_BOARD, 0x33), DATA_MAKE_NUM(DATADIR_BOARD, 0x34), DATA_MAKE_NUM(DATADIR_BOARD, 0x35) };
 
     temp_r26 = omAddObjEx(boardObjMan, 0x1000, 0, 0, -1, UpdateOverheadView);
     overheadObj = temp_r26;
@@ -484,32 +688,34 @@ static void InitOverheadView(void)
     Hu3D2Dto3D(&sp10, 1, &sp10);
     BoardModelPosSetV(temp_r31->unk04, &sp10);
     HuSprGrpDrawNoSet(temp_r31->unk02, 0x40);
-    if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
+    if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2 || GWBoardStarHiddenCheck()) {
         BoardModelVisibilitySet(temp_r31->unk04, 0);
         HuSprTPLvlSet(temp_r31->unk02, 8, 0.0f);
     }
 }
 
-static void DestroyOverheadView(void)
+static void
+DestroyOverheadView(void)
 {
     if (overheadObj) {
         OM_GET_WORK_PTR(overheadObj, OverheadWork)->unk00_field0 = 1;
     }
 }
 
-static void UpdateOverheadView(omObjData *arg0)
+static void
+UpdateOverheadView(omObjData* arg0)
 {
     Vec sp20;
     Vec sp14;
     Vec sp8;
     float temp_f31;
     float temp_f30;
-    float *var_r29;
+    float* var_r29;
     s32 var_r28;
     s32 var_r27;
     s32 i;
     u32 var_r26;
-    OverheadWork *temp_r31;
+    OverheadWork* temp_r31;
     Mtx sp5C;
     Mtx sp2C;
 
@@ -530,7 +736,7 @@ static void UpdateOverheadView(omObjData *arg0)
         temp_r31->unk01 ^= 1;
         HuAudFXPlay(0x1C);
     }
-    if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2) {
+    if (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2 || GWBoardStarHiddenCheck()) {
         var_r27 = 1;
     }
     else {
@@ -566,7 +772,7 @@ static void UpdateOverheadView(omObjData *arg0)
         HuSprZRotSet(temp_r31->unk02, var_r28, temp_f30);
         HuSprScaleSet(temp_r31->unk02, var_r28, 0.5f, temp_f31);
         HuSprPosSet(temp_r31->unk02, var_r28, var_r29[0], var_r29[1]);
-        if (i == 4 && (GWBoardGet() == BOARD_ID_EXTRA1 || GWBoardGet() == BOARD_ID_EXTRA2)) {
+        if (i == 4 && var_r27 != 0) {
             BoardModelVisibilitySet(temp_r31->unk04, 0);
         }
         else if (temp_r31->unk01 != 0) {
@@ -596,7 +802,8 @@ static void UpdateOverheadView(omObjData *arg0)
     BoardModelPosSetV(temp_r31->unk04, &sp20);
 }
 
-static void WaitOverheadView(void)
+static void
+WaitOverheadView(void)
 {
     while (overheadObj) {
         HuPrcVSleep();

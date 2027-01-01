@@ -1,4 +1,9 @@
 #include "REL/mgmodedll.h"
+#include "game/chrman.h"
+extern u8 mgSelLancelot[4]; /* main.c: Lancelot picked (Z on Bowser) */
+extern u8 mgSelLnGame[4]; /* main.c v17z266: the skin last picked, kept between Free Play games */
+extern u8 mgSelPangoro[4]; /* main.c: Pangoro shown on Dry Bones's slot (Z on Dry Bones) */
+extern u8 mgSelPgGame[4]; /* main.c: Pangoro picked, kept between Free Play games */
 #include "game/audio.h"
 #include "game/disp.h"
 #ifndef __MWERKS__
@@ -55,6 +60,9 @@ void ObjectSetup(void)
     s32 glight;
 
     OSReport("******* MG ObjectSetup *********\n");
+    if (omovlevtno == 0) {
+        CharGuestReset(); /* v17z163: a fresh visit starts without guests; back from a minigame they stay */
+    }
     objman = omInitObjMan(50, 8192);
     lbl_1_bss_28C[0].x = -70;
     lbl_1_bss_28C[0].y = 0;
@@ -107,6 +115,13 @@ void fn_1_464(void)
         HuAudSeqPlay(44);
         for (i = 0; i < 4; i++) {
             lbl_1_bss_8.unk24[i].unk68 = GWPlayerCfg[i].character;
+            mgSelLancelot[i] = CharGuestIsShadow(GWPlayerCfg[i].character) ? 2 : CharGuestIsLancelot(GWPlayerCfg[i].character); /* back from a game: still Lancelot (2 = Shadow) */
+            mgSelLnGame[i] = mgSelLancelot[i];
+            mgSelPangoro[i] = mgSelPgGame[i] = CharGuestIsPangoro(GWPlayerCfg[i].character); /* back from a game: still Pangoro */
+            if (CharGuestGet(GWPlayerCfg[i].character) >= 0) {
+                /* v17z163: unk68 is the select slot; a guest's is 8 + guest, not its borrowed number */
+                lbl_1_bss_8.unk24[i].unk68 = 8 + CharGuestGet(GWPlayerCfg[i].character);
+            }
             lbl_1_bss_8.unk24[i].unk60 = GWPlayerCfg[i].iscom;
             lbl_1_bss_8.unk24[i].unk6C = GWPlayerCfg[i].pad_idx;
             lbl_1_bss_8.unk24[i].unk64 = GWPlayerCfg[i].diff;
@@ -254,6 +269,20 @@ s32 fn_1_21C4(void);
 s32 fn_1_2940(void);
 s32 fn_1_3150(void);
 
+static s32 MgPortedAvailCheck(s16 wantType)
+{
+    s16 i;
+
+    for (i = 0; mgInfoTbl[i].ovl != 65535; i++) {
+        if ((mgInfoTbl[i].flag & 0x80) && Mp7MgUsable(i)) {
+            if (wantType < 0 || MgListType(i) == wantType) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 void fn_1_DF0(void)
 {
     s16 exitF = 0;
@@ -345,7 +374,7 @@ void fn_1_DF0(void)
             if (HuPadBtnDown[0] & PAD_BUTTON_A) {
                 HuAudFXPlay(2);
                 if (lbl_1_bss_2A4 == 0 && lbl_1_bss_20AC[0] == 0 && lbl_1_bss_20AC[1] == 0 && lbl_1_bss_20AC[2] == 0 && lbl_1_bss_20AC[3] == 0
-                    && lbl_1_bss_20AC[4] == 0) {
+                    && lbl_1_bss_20AC[4] == 0 && !MgPortedAvailCheck(-1)) {
                     fn_1_25838(lbl_1_bss_2CE, 0x280031, -1, -1);
                     fn_1_25838(lbl_1_bss_2CE, lbl_1_bss_2A4 + 0x280008, -1, -999);
                     continue;
@@ -355,7 +384,8 @@ void fn_1_DF0(void)
                     fn_1_25838(lbl_1_bss_2CE, lbl_1_bss_2A4 + 0x280008, -1, -999);
                     continue;
                 }
-                if ((lbl_1_bss_2A4 == 1 || lbl_1_bss_2A4 == 3) && lbl_1_bss_20AC[2] == 0) {
+                if ((lbl_1_bss_2A4 == 1 || lbl_1_bss_2A4 == 3) && lbl_1_bss_20AC[2] == 0
+                    && (lbl_1_bss_2A4 == 3 || !MgPortedAvailCheck(2))) {
                     if (lbl_1_bss_2A4 == 1) {
                         fn_1_25838(lbl_1_bss_2CE, 0x280032, -1, -1);
                     }
@@ -487,9 +517,16 @@ s32 fn_1_1B0C(void)
         temp_r29 = 4;
         for (i = 0; i < 4; i++) {
             GWPlayerCfg[i].character = lbl_1_bss_8.unk24[i].unk68;
+            if (lbl_1_bss_8.unk24[i].unk68 == 14 && mgSelLnGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + ((mgSelLnGame[i] == 2) ? CHAR_GUEST_SHADOW : CHAR_GUEST_LANCELOT); /* Z on Bowser (main.c MgSelPick); Z + L/Y = Shadow */
+            }
+            if (lbl_1_bss_8.unk24[i].unk68 == 8 + CHAR_GUEST_DRYBONES && mgSelPgGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + CHAR_GUEST_PANGORO; /* Z on Dry Bones (main.c MgSelPick) */
+            }
             GWPlayerCfg[i].iscom = lbl_1_bss_8.unk24[i].unk60;
             GWPlayerCfg[i].diff = lbl_1_bss_8.unk24[i].unk64;
         }
+        CharGuestCfgAssign(); /* v17z163: slots 8-14 are guests; each borrows a free character number */
     }
     mgPracticeEnableF = 1;
     if (fn_1_6D28()) {
@@ -579,10 +616,17 @@ s32 fn_1_21C4(void)
         temp_r29 = 4;
         for (i = 0; i < 4; i++) {
             GWPlayerCfg[i].character = lbl_1_bss_8.unk24[i].unk68;
+            if (lbl_1_bss_8.unk24[i].unk68 == 14 && mgSelLnGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + ((mgSelLnGame[i] == 2) ? CHAR_GUEST_SHADOW : CHAR_GUEST_LANCELOT); /* Z on Bowser (main.c MgSelPick); Z + L/Y = Shadow */
+            }
+            if (lbl_1_bss_8.unk24[i].unk68 == 8 + CHAR_GUEST_DRYBONES && mgSelPgGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + CHAR_GUEST_PANGORO; /* Z on Dry Bones (main.c MgSelPick) */
+            }
             GWPlayerCfg[i].group = lbl_1_bss_8.unk24[i].unk5C;
             GWPlayerCfg[i].diff = lbl_1_bss_8.unk24[i].unk64;
             GWPlayerCfg[i].iscom = lbl_1_bss_8.unk24[i].unk60;
         }
+        CharGuestCfgAssign(); /* v17z163: slots 8-14 are guests; each borrows a free character number */
     }
     mgPracticeEnableF = 1;
     if (fn_1_6D28()) {
@@ -676,10 +720,17 @@ s32 fn_1_2940(void)
         temp_r29 = 4;
         for (i = 0; i < 4; i++) {
             GWPlayerCfg[i].character = lbl_1_bss_8.unk24[i].unk68;
+            if (lbl_1_bss_8.unk24[i].unk68 == 14 && mgSelLnGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + ((mgSelLnGame[i] == 2) ? CHAR_GUEST_SHADOW : CHAR_GUEST_LANCELOT); /* Z on Bowser (main.c MgSelPick); Z + L/Y = Shadow */
+            }
+            if (lbl_1_bss_8.unk24[i].unk68 == 8 + CHAR_GUEST_DRYBONES && mgSelPgGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + CHAR_GUEST_PANGORO; /* Z on Dry Bones (main.c MgSelPick) */
+            }
             GWPlayerCfg[i].group = lbl_1_bss_8.unk24[i].unk5C;
             GWPlayerCfg[i].iscom = lbl_1_bss_8.unk24[i].unk60;
             GWPlayerCfg[i].diff = lbl_1_bss_8.unk24[i].unk64;
         }
+        CharGuestCfgAssign(); /* v17z163: slots 8-14 are guests; each borrows a free character number */
         mgBattleStarMax = lbl_1_bss_8.unk20;
     }
 
@@ -773,10 +824,17 @@ s32 fn_1_3150(void)
         temp_r29 = 4;
         for (i = 0; i < 4; i++) {
             GWPlayerCfg[i].character = lbl_1_bss_8.unk24[i].unk68;
+            if (lbl_1_bss_8.unk24[i].unk68 == 14 && mgSelLnGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + ((mgSelLnGame[i] == 2) ? CHAR_GUEST_SHADOW : CHAR_GUEST_LANCELOT); /* Z on Bowser (main.c MgSelPick); Z + L/Y = Shadow */
+            }
+            if (lbl_1_bss_8.unk24[i].unk68 == 8 + CHAR_GUEST_DRYBONES && mgSelPgGame[i]) {
+                GWPlayerCfg[i].character = CHARNO_MAX + CHAR_GUEST_PANGORO; /* Z on Dry Bones (main.c MgSelPick) */
+            }
             GWPlayerCfg[i].group = lbl_1_bss_8.unk24[i].unk5C;
             GWPlayerCfg[i].iscom = lbl_1_bss_8.unk24[i].unk60;
             GWPlayerCfg[i].diff = lbl_1_bss_8.unk24[i].unk64;
         }
+        CharGuestCfgAssign(); /* v17z163: slots 8-14 are guests; each borrows a free character number */
         mgBattleStarMax = lbl_1_bss_8.unk20;
     }
 
@@ -1184,7 +1242,7 @@ void fn_1_54F4(void)
         HuPrcVSleep();
     }
     HuDataDirClose(DATADIR_INSTPIC);
-    if (memcmp(&mgGameStatBackup, &GWGameStat, sizeof(GWGameStat))) {
+    if (memcmp(&mgGameStatBackup, &GWGameStat, sizeof(GWGameStat)) || MgRecordChangedGet()) {
         fn_1_6C18();
     }
     BoardStatusKill();

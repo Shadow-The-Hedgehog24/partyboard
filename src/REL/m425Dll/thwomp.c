@@ -164,8 +164,9 @@ omObjData *fn_1_6A0C(Process *process, s32 sp8)
     lbl_1_bss_6E8 = 0;
     lbl_1_bss_6D0 = 0x40;
     lbl_1_bss_6CC = 0;
-    object->model[0] = fn_1_6EC4(350.0f, 350.0f, 0x10, 0x10);
-    object->model[1] = fn_1_6EC4(350.0f, 350.0f, 0x10, 0x10);
+    /* v17z32: in Bowser Mode the heroes' inflatable is made bigger to fit 4 */
+    object->mdlId[0] = m425Bowser ? fn_1_6EC4(M425_HERO_SIZE, M425_HERO_SIZE, 0x10, 0x10) : fn_1_6EC4(350.0f, 350.0f, 0x10, 0x10);
+    object->mdlId[1] = fn_1_6EC4(350.0f, 350.0f, 0x10, 0x10);
     fn_1_6CD0(0, &lbl_1_data_118[0]);
     fn_1_6CD0(1, &lbl_1_data_118[1]);
     fn_1_6DFC(0, 30.0f);
@@ -1754,7 +1755,9 @@ void fn_1_E210(s32 arg0)
 
         for (var_r30 = 0, var_r29 = 0, var_r31->unk_20 = 0.0f; var_r30 < 6; var_r30++) {
             if ((var_r31->unk_3C[var_r30] != -1) && (var_r31->unk_54[var_r30] > 0.0f) && (var_r31->unk_6C[var_r30] != 0)) {
-                var_r31->unk_20 += 0.8f * var_r31->unk_54[var_r30];
+                /* v17z32: a pound marked 2 is Bowser's: it counts as 2 characters
+                 * pounding together (the deflation grows with the square) */
+                var_r31->unk_20 += 0.8f * var_r31->unk_54[var_r30] * ((var_r31->unk_6C[var_r30] == 2) ? 2.0f : 1.0f);
                 var_r29++;
             }
         }
