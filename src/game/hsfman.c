@@ -597,6 +597,9 @@ s16 Hu3DModelCreate(void *arg0) {
         return -1;
     }
     var_r31->hsf = LoadHSF(arg0);
+    if (var_r31->hsf == NULL) {
+        return -1;
+    }
     var_r31->mallocNo = Hu3DMallocNo = (uintptr_t)var_r31->hsf;
     var_r31->attr = HU3D_ATTR_NONE;
     var_r31->motAttr = HU3D_ATTR_NONE;

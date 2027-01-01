@@ -165,7 +165,7 @@ static void BootTitleCharsSync(void);
 static void BootTitleCharsUpdate(OMOBJ *obj);
 
 s16 lbl_1_bss_4;
-#if VERSION_PAL
+#if VERSION_PAL || defined(TARGET_PC)
 static BOOL initLanguageF;
 #endif
 s32 debugCamOnF;
@@ -199,7 +199,7 @@ void ObjectSetup(void)
     Hu3DBGColorSet(0, 0, 0);
     history = omOvlHisGet(0);
     omOvlHisChg(0, history->ovl, 1, history->stat);
-    #if VERSION_PAL
+    #if VERSION_PAL || defined(TARGET_PC)
     if(SystemInitF == FALSE) {
         initLanguageF = FALSE;
     } else {
@@ -208,7 +208,7 @@ void ObjectSetup(void)
     #endif
 }
 
-#if VERSION_PAL
+#if VERSION_PAL || defined(TARGET_PC)
 s32 LanguageBootGet(void);
 BOOL LanguageMenuExec(void);
 #endif
@@ -243,7 +243,21 @@ void BootExec(void)
     s16 i;
     OSTick tick_prev;
     HUPROCESS *curr = HuPrcCurrentGet();
-    #if VERSION_NTSC && !defined(TARGET_PC)
+#ifdef TARGET_PC
+    if (partyboard_version_is_pal()) {
+        if (SystemInitF == FALSE) {
+            GwLanguage = LanguageBootGet();
+            if (GwLanguage == -1) {
+                if (LanguageMenuExec()) {
+                    SystemInitF = TRUE;
+                }
+            } else {
+                GWLanguageSet(GwLanguage);
+            }
+        }
+    }
+#else
+    #if VERSION_NTSC
     if (omovlevtno == 0) {
         BootProgExec();
     }
@@ -259,6 +273,7 @@ void BootExec(void)
         }
     }
     #endif
+#endif
 #ifdef TARGET_PC
     if (omovlevtno == 0 && partyboard_settings_skipBootSequence()) {
         for (i = 0; i < 4; i++) {
@@ -284,7 +299,7 @@ void BootExec(void)
     if (omovlevtno != 0) {
         HuAudSndGrpSetSet(0);
         HuAudMp3BoardBankSet(901);
-        data = HuSprAnimReadFile(TITLE_HUDSON_ANM);
+        data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_HUDSON_ANM));
         sprite_hudson = HuSprCreate(data, 0, 0);
         HuSprGrpMemberSet(group, 1, sprite_hudson);
         HuSprPosSet(group, 1, 288, 240);
@@ -303,7 +318,7 @@ void BootExec(void)
         }
         #if VERSION_PAL
         if(SystemInitF) {
-            data = HuSprAnimReadFile(TITLE_HUDSON_ANM);
+            data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_HUDSON_ANM));
             sprite_hudson = HuSprCreate(data, 0, 0);
             HuSprGrpMemberSet(group, 1, sprite_hudson);
             HuSprPosSet(group, 1, 288, 240);
@@ -327,7 +342,7 @@ void BootExec(void)
             MGSeqInit();
             HuWinInit(1);
             BootTitleCreate();
-            data = HuSprAnimReadFile(TITLE_HUDSON_ANM);
+            data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_HUDSON_ANM));
             sprite_hudson = HuSprCreate(data, 0, 0);
             HuSprGrpMemberSet(group, 1, sprite_hudson);
             HuSprPosSet(group, 1, 288, 240);
@@ -338,6 +353,17 @@ void BootExec(void)
         }
         else {
             for (i = 0; i < 180; i++) {
+#ifdef TARGET_PC
+                if (partyboard_version_is_ntsc()) {
+                    if (HuPadBtnDown[0] & (PAD_BUTTON_START | PAD_BUTTON_A)) {
+                        break;
+                    }
+                } else {
+                    if (initLanguageF && (HuPadBtnDown[0] & (PAD_BUTTON_START | PAD_BUTTON_A))) {
+                        break;
+                    }
+                }
+#else
                 #if VERSION_NTSC
                 if (HuPadBtnDown[0] & (PAD_BUTTON_START | PAD_BUTTON_A)) {
                     break;
@@ -347,6 +373,7 @@ void BootExec(void)
                     break;
                 } 
                 #endif
+#endif
                 HuPrcVSleep();
             }
         }
@@ -375,6 +402,17 @@ void BootExec(void)
         }
         else {
             for (i = 0; i < 180; i++) {
+#ifdef TARGET_PC
+                if (partyboard_version_is_ntsc()) {
+                    if (HuPadBtnDown[0] & (PAD_BUTTON_START | PAD_BUTTON_A)) {
+                        break;
+                    }
+                } else {
+                    if (initLanguageF && (HuPadBtnDown[0] & (PAD_BUTTON_START | PAD_BUTTON_A))) {
+                        break;
+                    }
+                }
+#else
                 #if VERSION_NTSC
                 if (HuPadBtnDown[0] & (PAD_BUTTON_START | PAD_BUTTON_A)) {
                     break;
@@ -384,10 +422,11 @@ void BootExec(void)
                     break;
                 } 
                 #endif
+#endif
                 HuPrcVSleep();
             }
         }
-        #if VERSION_PAL
+        #if VERSION_PAL || defined(TARGET_PC)
         initLanguageF = TRUE;
         #endif
         WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 30);
@@ -707,33 +746,75 @@ void BootTitleCreate(void)
     s16 sprite;
     ANIMDATA *sprite_data;
     s16 i;
-    titleMdlId[0] = model = Hu3DModelCreateFile(TITLE_CHAR_HSF);
+    titleMdlId[0] = model = Hu3DModelCreateFile(TITLE_ANM_VER_ADJUSTED(TITLE_CHAR_HSF));
     Hu3DModelAttrSet(model, HU3D_ATTR_DISPOFF);
     Hu3DModelAttrSet(model, HU3D_MOTATTR_LOOP);
-    titleMdlId[1] = model = Hu3DModelCreateFile(TITLE_CUBE_HSF);
+    titleMdlId[1] = model = Hu3DModelCreateFile(TITLE_ANM_VER_ADJUSTED(TITLE_CUBE_HSF));
     Hu3DModelAttrSet(model, HU3D_ATTR_DISPOFF);
     Hu3DModelAttrSet(model, HU3D_MOTATTR_LOOP);
-    titleMdlId[2] = model = Hu3DModelCreateFile(TITLE_SKY_HSF);
+    titleMdlId[2] = model = Hu3DModelCreateFile(TITLE_ANM_VER_ADJUSTED(TITLE_SKY_HSF));
     Hu3DModelAttrSet(model, HU3D_ATTR_DISPOFF);
     Hu3DModelAttrSet(model, HU3D_MOTATTR_LOOP);
     Hu3DModelCameraInfoSet(model, 1);
     Hu3DModelLightInfoSet(model, 1);
+#ifdef TARGET_PC
+    if (partyboard_version_is_ntsc()) {
+        bootGrpId = HuSprGrpCreate(4);
+    } else {
+        bootGrpId = HuSprGrpCreate(13);
+    }
+#else
     #if VERSION_NTSC
     bootGrpId = HuSprGrpCreate(4);
     #else
     bootGrpId = HuSprGrpCreate(13);
     #endif
-    sprite_data = HuSprAnimReadFile(TITLE_BG_ANM);
+#endif
+    sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_BG_ANM));
     sprite = HuSprCreate(sprite_data, 0, 0);
     HuSprGrpMemberSet(bootGrpId, 0, sprite);
     HuSprAttrSet(bootGrpId, 0, HUSPR_ATTR_DISPOFF);
     HuSprDrawNoSet(bootGrpId, 0, 127);
     HuSprPosSet(bootGrpId, 0, 288, 240);
-    sprite_data = HuSprAnimReadFile(TITLE_COPYRIGHT_ANM);
+    sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_COPYRIGHT_ANM));
     sprite = HuSprCreate(sprite_data, 1, 0);
     HuSprGrpMemberSet(bootGrpId, 1, sprite);
     HuSprAttrSet(bootGrpId, 1, HUSPR_ATTR_DISPOFF);
     HuSprPosSet(bootGrpId, 1, 288, 420);
+#ifdef TARGET_PC
+    if (partyboard_version_is_ntsc()) {
+        sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_PRESS_START_ANM));
+        sprite = HuSprCreate(sprite_data, 2, 0);
+        HuSprGrpMemberSet(bootGrpId, 2, sprite);
+        HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF | HUSPR_ATTR_LINEAR);
+        HuSprPosSet(bootGrpId, 2, 288, 380);
+        sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_LOGO_ANM));
+        sprite = HuSprCreate(sprite_data, 0, 0);
+        HuSprGrpMemberSet(bootGrpId, 3, sprite);
+        HuSprAttrSet(bootGrpId, 3, HUSPR_ATTR_DISPOFF | HUSPR_ATTR_LINEAR);
+        HuSprPosSet(bootGrpId, 3, 288, 200);
+    } else {
+        sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_LOGO_ANM));
+        sprite = HuSprCreate(sprite_data, 0, 0);
+        HuSprGrpMemberSet(bootGrpId, 2, sprite);
+        HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF | HUSPR_ATTR_LINEAR);
+        HuSprPosSet(bootGrpId, 2, 288, 200);
+        for(i=0; i<5; i++) {
+            sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_PRESS_START_EN_ANM+i));
+            sprite = HuSprCreate(sprite_data, 3+i, 0);
+            HuSprGrpMemberSet(bootGrpId, 3+i, sprite);
+            HuSprAttrSet(bootGrpId, 3+i, HUSPR_ATTR_DISPOFF | HUSPR_ATTR_LINEAR);
+            HuSprPosSet(bootGrpId, 3+i, 288, 340);
+        }
+        for(i=0; i<5; i++) {
+            sprite_data = HuSprAnimReadFile(TITLE_ANM_VER_ADJUSTED(TITLE_LANGUAGE_EN_ANM+i));
+            sprite = HuSprCreate(sprite_data, 8+i, 0);
+            HuSprGrpMemberSet(bootGrpId, 8+i, sprite);
+            HuSprAttrSet(bootGrpId, 8+i, HUSPR_ATTR_DISPOFF | HUSPR_ATTR_LINEAR);
+            HuSprPosSet(bootGrpId, 8+i, 288, 380);
+        }
+    }
+#else
     #if VERSION_NTSC
     sprite_data = HuSprAnimReadFile(TITLE_PRESS_START_ANM);
     sprite = HuSprCreate(sprite_data, 2, 0);
@@ -766,6 +847,7 @@ void BootTitleCreate(void)
         HuSprPosSet(bootGrpId, 8+i, 288, 380);
     }
     #endif
+#endif
     /* Preload the 8 randomized title characters during the boot logo wait so title entry is instant */
     BootTitleCharsSetup(TRUE);
 }
@@ -1280,6 +1362,46 @@ BOOL BootTitleExec(void)
     while (WipeStatGet()) {
         HuPrcVSleep();
     }
+#ifdef TARGET_PC
+    if (partyboard_version_is_ntsc()) {
+        /* Stream 20 starts at 1.88s of the track: 30f wipe (0.50s) flows straight into
+           the 0.70s rising swell during the 50f Mario Party Ultimate logo fly-in, so
+           the title card slams into place right on the beat drop at 1.32s (frame 80). */
+        HuSprAttrReset(bootGrpId, 3, HUSPR_ATTR_DISPOFF);
+        for (i = 1; i <= 50; i++) {
+            scale = (cosd(i * 1.8) * 10.0) + 1.0;
+            HuSprScaleSet(bootGrpId, 3, scale, scale);
+            HuSprTPLvlSet(bootGrpId, 3, i / 50.0);
+            HuPrcVSleep();
+        }
+        HuSprAttrReset(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+    } else {
+        HuSprAttrReset(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+        for (i = 1; i <= 50; i++) {
+            scale = (cosd(i * 1.8) * 10.0) + 1.0;
+            HuSprScaleSet(bootGrpId, 2, scale, scale);
+            HuSprTPLvlSet(bootGrpId, 2, i / 50.0);
+            HuPrcVSleep();
+        }
+        if(GwLanguage == -1) {
+            pressStartMemberNo = 3;
+            languageMemberNo = 8;
+        } else {
+            pressStartMemberNo = GwLanguage+3-1;
+            languageMemberNo = GwLanguage+8-1;
+        }
+        HuSprAttrReset(bootGrpId, pressStartMemberNo, HUSPR_ATTR_DISPOFF);
+        HuSprAttrReset(bootGrpId, languageMemberNo, HUSPR_ATTR_DISPOFF);
+        for(i=1; i<=20; i++) {
+            scale = sind(i*4.5);
+            HuSprScaleSet(bootGrpId, pressStartMemberNo, scale, scale);
+            HuSprScaleSet(bootGrpId, languageMemberNo, scale*0.7, scale*0.7);
+            HuPrcVSleep();
+        }
+        choice = 0;
+        scale_time = 0;
+    }
+#else
     #if VERSION_NTSC
     /* Stream 20 starts at 1.88s of the track: 30f wipe (0.50s) flows straight into
        the 0.70s rising swell during the 50f Mario Party Ultimate logo fly-in, so
@@ -1318,12 +1440,104 @@ BOOL BootTitleExec(void)
     choice = 0;
     scale_time = 0;
     #endif
-    
+#endif
+
+#ifdef TARGET_PC
+    temp = 0;
+#endif
     #if VERSION_NTSC
     for (i = scale_time = 0; i < 2400; i++) {
     #else
     for (i = temp = 0; i < 2400; i++) { 
     #endif
+#ifdef TARGET_PC
+        if (partyboard_version_is_pal()) {
+            if((choice == 0 && (HuPadDStkRep[0] & PAD_BUTTON_DOWN)) || (choice != 0 && (HuPadDStkRep[0] & PAD_BUTTON_UP))) {
+                HuAudFXPlay(0);
+                for(i=1; i<=10; i++) {
+                    scale = ((1-(i/10.0))*(((cosd(scale_time)*0.1)+0.9)-0.7))+0.7;
+                    if(choice == 0) {
+                        HuSprScaleSet(bootGrpId, pressStartMemberNo, scale, scale);
+                    } else {
+                        HuSprScaleSet(bootGrpId, languageMemberNo, scale, scale);
+                    }
+                    scale = ((1-(i/10.0))*(((cosd(scale_time/3.0)*0.05)+0.65)-1.0))+1.0;
+                    if(choice == 0) {
+                        HuSprScaleSet(bootGrpId, languageMemberNo, scale, scale);
+                    } else {
+                        HuSprScaleSet(bootGrpId, pressStartMemberNo, scale, scale);
+                    }
+                    HuPrcVSleep();
+                }
+                choice ^= 1;
+                scale_time = 0;
+            }
+            if (HuPadBtnDown[0] & (PAD_BUTTON_START|PAD_BUTTON_A)) {
+                if(choice == 0) {
+                    titleWelcomeHnd = BootTitlePlayWelcome();
+                    HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+                    return 1;
+                } else {
+                    HuAudFXPlay(1);
+                    HuAudSStreamAllFadeOut(500);
+                    WipeColorSet(255, 255, 255);
+                    WipeCreate(WIPE_MODE_OUT, WIPE_TYPE_NORMAL, 30);
+                    while (WipeStatGet()) {
+                        HuPrcVSleep();
+                    }
+                    BootTitleCharsKill();
+                    Hu3DModelAttrSet(titleMdlId[0], HU3D_ATTR_DISPOFF);
+                    Hu3DModelAttrSet(titleMdlId[1], HU3D_ATTR_DISPOFF);
+                    Hu3DModelAttrSet(titleMdlId[2], HU3D_ATTR_DISPOFF);
+                    HuSprAttrSet(bootGrpId, 0, HUSPR_ATTR_DISPOFF);
+                    HuSprAttrSet(bootGrpId, 1, HUSPR_ATTR_DISPOFF);
+                    HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+                    HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+                    for(i=0; i<5; i++) {
+                        HuSprAttrSet(bootGrpId, i+3, HUSPR_ATTR_DISPOFF);
+                    }
+                    for(i=0; i<5; i++) {
+                        HuSprAttrSet(bootGrpId, i+8, HUSPR_ATTR_DISPOFF);
+                    }
+                    LanguageMenuExec();
+                    Hu3DModelCameraInfoSet(titleMdlId[2], 1);
+                    Hu3DModelLightInfoSet(titleMdlId[2], 1);
+                    HuWinInit(1);
+                    goto repeat;
+                }
+            }
+            scale = (cosd(scale_time) * 0.1) + 0.9;
+            if(choice == 0) {
+                HuSprScaleSet(bootGrpId, pressStartMemberNo, scale, scale);
+            } else {
+                HuSprScaleSet(bootGrpId, languageMemberNo, scale, scale);
+            }
+            scale = (cosd(scale_time/3.0) * 0.05) + 0.65;
+            if(choice == 0) {
+                HuSprScaleSet(bootGrpId, languageMemberNo, scale, scale);
+            } else {
+                HuSprScaleSet(bootGrpId, pressStartMemberNo, scale, scale);
+            }
+            scale_time += 5;
+            HuPrcVSleep();
+        } else {
+            if (i <= 10) {
+                HuSprTPLvlSet(bootGrpId, 2, i / 10.0);
+            }
+            if (HuPadBtnDown[0] & PAD_BUTTON_START) {
+                titleWelcomeHnd = BootTitlePlayWelcome();
+                HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+                return 1;
+            }
+            scale = (sind(i * scale_time) * 0.1) + 0.9;
+            scale_time += 0.05;
+            if (scale_time > 5) {
+                scale_time = 5;
+            }
+            HuSprScaleSet(bootGrpId, 2, scale, scale);
+            HuPrcVSleep();
+        }
+#else
         #if VERSION_PAL
         if((choice == 0 && (HuPadDStkRep[0] & PAD_BUTTON_DOWN)) || (choice != 0 && (HuPadDStkRep[0] & PAD_BUTTON_UP))) {
             HuAudFXPlay(0);
@@ -1410,6 +1624,7 @@ BOOL BootTitleExec(void)
         HuSprScaleSet(bootGrpId, 2, scale, scale);
         HuPrcVSleep();
         #endif
+#endif
         
     }
     HuAudSStreamAllFadeOut(500);
@@ -1422,6 +1637,24 @@ BOOL BootTitleExec(void)
     Hu3DModelAttrSet(titleMdlId[0], HU3D_ATTR_DISPOFF);
     Hu3DModelAttrSet(titleMdlId[1], HU3D_ATTR_DISPOFF);
     Hu3DModelAttrSet(titleMdlId[2], HU3D_ATTR_DISPOFF);
+#ifdef TARGET_PC
+    if (partyboard_version_is_ntsc()) {
+        HuSprAttrSet(bootGrpId, 0, HUSPR_ATTR_DISPOFF);
+        HuSprAttrSet(bootGrpId, 1, HUSPR_ATTR_DISPOFF);
+        HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+        HuSprAttrSet(bootGrpId, 3, HUSPR_ATTR_DISPOFF);
+    } else {
+        HuSprAttrSet(bootGrpId, 0, HUSPR_ATTR_DISPOFF);
+        HuSprAttrSet(bootGrpId, 1, HUSPR_ATTR_DISPOFF);
+        HuSprAttrSet(bootGrpId, 2, HUSPR_ATTR_DISPOFF);
+        for(i=0; i<5; i++) {
+            HuSprAttrSet(bootGrpId, i+3, HUSPR_ATTR_DISPOFF);
+        }
+        for(i=0; i<5; i++) {
+            HuSprAttrSet(bootGrpId, i+8, HUSPR_ATTR_DISPOFF);
+        }
+    }
+#else
     #if VERSION_NTSC
     HuSprAttrSet(bootGrpId, 0, HUSPR_ATTR_DISPOFF);
     HuSprAttrSet(bootGrpId, 1, HUSPR_ATTR_DISPOFF);
@@ -1438,6 +1671,7 @@ BOOL BootTitleExec(void)
         HuSprAttrSet(bootGrpId, i+8, HUSPR_ATTR_DISPOFF);
     }
     #endif
+#endif
     return 0;
 }
 

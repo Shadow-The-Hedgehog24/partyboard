@@ -735,6 +735,14 @@ LoadHSF(void* data)
     if (!data) {
         return NULL;
     }
+    {
+        const char* magic = (const char*)data;
+        if (magic[0] != 'H' || magic[1] != 'S' || magic[2] != 'F') {
+            OSReport("LoadHSF: invalid HSF magic (%02x %02x %02x %02x)\n",
+                     (u8)magic[0], (u8)magic[1], (u8)magic[2], (u8)magic[3]);
+            return NULL;
+        }
+    }
     Model.root = NULL;
     objtop = NULL;
     FileLoad(data);

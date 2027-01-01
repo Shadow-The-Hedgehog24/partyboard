@@ -1060,7 +1060,7 @@ HuDataDVDdirDirectOpen(s32 dataNum, DVDFileInfo* fileInfo)
 static s32
 HuDataDVDdirDirectRead(DVDFileInfo* fileInfo, void* dest, s32 len, s32 offset);
 static s32*
-DataShortDirLookup(DVDFileInfo* fileInfo);
+DataShortDirLookup(DVDFileInfo* fileInfo, s32 entryNum);
 static void
 DataMp7CacheMakeRoom(s32 readLen, BOOL wantCacheSlot);
 
@@ -1086,7 +1086,7 @@ HuDataDirFileCountGet(s32 dataNum)
     if (d >= (s32)DataDirMax || DataDirStat[d].entryNum == -1 || !DVDFastOpen(DataDirStat[d].entryNum, &file)) {
         return 0;
     }
-    cached = DataShortDirLookup(&file);
+    cached = DataShortDirLookup(&file, DataDirStat[d].entryNum);
     if (cached != NULL) {
         s32 cnt = cached[0];
         DVDClose(&file);
@@ -1177,7 +1177,8 @@ HuDataDecodeIt(void* bufP, s32 bufOfs, s32 num, HeapID heap)
 
 /* v17z222 (Kyle: many MP7 games load slowly): file-wise reads (v17z192) read the archive's file table
  * from the disc for every file, then the file: two seeks each, and an MP7 game reads a few hundred
- * files. Two-tier static cache keyed by the archive's disc address/length:
+ * files. Two-tier static cache keyed by the archive's disc address/length (or entryNum on PC where
+ * Aurora sets DVDFileInfo.startAddr = 0 for all files):
  *  - 1 large slot (6144 files, ~24 KB) for mp5rt.bin (5226 files) & mp6rt.bin (2061 files)
  *  - 8 LRU small slots (1024 files each, ~32 KB total) for boards, orbs, motions, minigames, guestart
  * NULL = busy, table too big for the cache, or read error: the caller reads the entries itself. */
@@ -1185,30 +1186,42 @@ HuDataDecodeIt(void* bufP, s32 bufOfs, s32 num, HeapID heap)
 #define SHORT_DIR_SMALL_MAX 1024
 #define SHORT_DIR_SMALL_SLOTS 8
 
-static s32 ATTRIBUTE_ALIGN(32) shortDirHeadBuf[8];
-static s32 ATTRIBUTE_ALIGN(32) shortDirLargeBuf[SHORT_DIR_LARGE_MAX + 8];
+static ATTRIBUTE_ALIGN(32) s32 shortDirHeadBuf[8];
+static ATTRIBUTE_ALIGN(32) s32 shortDirLargeBuf[SHORT_DIR_LARGE_MAX + 8];
 static u32 shortDirLargeAddr;
 static u32 shortDirLargeLen;
 
-static s32 ATTRIBUTE_ALIGN(32) shortDirSmallBuf[SHORT_DIR_SMALL_SLOTS][SHORT_DIR_SMALL_MAX + 8];
+static ATTRIBUTE_ALIGN(32) s32 shortDirSmallBuf[SHORT_DIR_SMALL_SLOTS][SHORT_DIR_SMALL_MAX + 8];
 static u32 shortDirSmallAddr[SHORT_DIR_SMALL_SLOTS];
 static u32 shortDirSmallLen[SHORT_DIR_SMALL_SLOTS];
 static u32 shortDirSmallUse[SHORT_DIR_SMALL_SLOTS];
 static u32 shortDirSmallTick;
 static BOOL shortDirCacheBusy;
 
+static inline u32
+DataShortDirKey(DVDFileInfo* fileInfo, s32 entryNum)
+{
+#ifdef TARGET_PC
+    return (u32)entryNum;
+#else
+    (void)entryNum;
+    return fileInfo->startAddr;
+#endif
+}
+
 static s32*
-DataShortDirLookup(DVDFileInfo* fileInfo)
+DataShortDirLookup(DVDFileInfo* fileInfo, s32 entryNum)
 {
     s32 i;
+    u32 key = DataShortDirKey(fileInfo, entryNum);
     if (shortDirCacheBusy) {
         return NULL;
     }
-    if (shortDirLargeLen != 0 && fileInfo->startAddr == shortDirLargeAddr && fileInfo->length == shortDirLargeLen) {
+    if (shortDirLargeLen != 0 && key == shortDirLargeAddr && fileInfo->length == shortDirLargeLen) {
         return shortDirLargeBuf;
     }
     for (i = 0; i < SHORT_DIR_SMALL_SLOTS; i++) {
-        if (shortDirSmallLen[i] != 0 && fileInfo->startAddr == shortDirSmallAddr[i] && fileInfo->length == shortDirSmallLen[i]) {
+        if (shortDirSmallLen[i] != 0 && key == shortDirSmallAddr[i] && fileInfo->length == shortDirSmallLen[i]) {
             shortDirSmallUse[i] = ++shortDirSmallTick;
             return shortDirSmallBuf[i];
         }
@@ -1217,18 +1230,19 @@ DataShortDirLookup(DVDFileInfo* fileInfo)
 }
 
 static s32*
-DataShortDirGet(DVDFileInfo* fileInfo, s32 fileNum)
+DataShortDirGet(DVDFileInfo* fileInfo, s32 entryNum, s32 fileNum)
 {
     s32* cached;
     s32* dst;
     s32 fileCount;
     s32 len;
     s32 i;
+    u32 key = DataShortDirKey(fileInfo, entryNum);
 
     if (shortDirCacheBusy) {
         return NULL; /* another process is filling it (reads can sleep): read the table the old way */
     }
-    cached = DataShortDirLookup(fileInfo);
+    cached = DataShortDirLookup(fileInfo, entryNum);
     if (cached != NULL) {
         return cached; /* the caller takes its two entries before it can sleep */
     }
@@ -1253,7 +1267,7 @@ DataShortDirGet(DVDFileInfo* fileInfo, s32 fileNum)
             shortDirCacheBusy = FALSE;
             return NULL;
         }
-        shortDirLargeAddr = fileInfo->startAddr;
+        shortDirLargeAddr = key;
         shortDirLargeLen = fileInfo->length;
     }
     else {
@@ -1278,7 +1292,7 @@ DataShortDirGet(DVDFileInfo* fileInfo, s32 fileNum)
             shortDirCacheBusy = FALSE;
             return NULL;
         }
-        shortDirSmallAddr[victim] = fileInfo->startAddr;
+        shortDirSmallAddr[victim] = key;
         shortDirSmallLen[victim] = fileInfo->length;
         shortDirSmallUse[victim] = ++shortDirSmallTick;
     }
@@ -1304,12 +1318,13 @@ DataShortReadRaw(s32 dataNum, HeapID tmpHeap, s32* bufOfs, s32* bufLen, BOOL for
     s32 dvdLen;
     s32 fileNumMax;
     BOOL dirFromCache;
+    s32 dirId = (dataNum >> 16) & 0xFFFF;
 
     if (!HuDataDVDdirDirectOpen(dataNum, &fileInfo)) {
         return NULL;
     }
     fileNum = dataNum & 0xFFFF;
-    fileData = DataShortDirGet(&fileInfo, fileNum); /* v17z222: one disc read per file, not two */
+    fileData = DataShortDirGet(&fileInfo, DataDirStat[dirId].entryNum, fileNum); /* v17z222: one disc read per file, not two */
     if (fileData != NULL) {
         dirFromCache = TRUE;
     }
@@ -1622,13 +1637,14 @@ HuDataPackedSizeGet(s32 dataNum)
 {
     DVDFileInfo fileInfo;
     s32* tbl;
+    s32 dirId = (dataNum >> 16) & 0xFFFF;
     s32 fileNum = dataNum & 0xFFFF;
     s32 size = -1;
 
-    if (((dataNum >> 16) & 0xFFFF) >= (s32)DataDirMax || !HuDataDVDdirDirectOpen(dataNum, &fileInfo)) {
+    if (dirId >= (s32)DataDirMax || !HuDataDVDdirDirectOpen(dataNum, &fileInfo)) {
         return -1;
     }
-    tbl = DataShortDirGet(&fileInfo, fileNum);
+    tbl = DataShortDirGet(&fileInfo, DataDirStat[dirId].entryNum, fileNum);
     if (tbl != NULL) {
         s32 cnt = tbl[0];
 #ifdef BYTESWAPPING
